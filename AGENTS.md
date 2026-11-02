@@ -1,0 +1,123 @@
+# BC02 Market Trends
+
+Pipeline chạy hằng tuần: thu thập tin công khai, xử lý bằng AI, hiển thị trên dashboard nội bộ cho Khối Kinh doanh.
+
+Trả lời người dùng bằng tiếng Việt. Tên biến, tên hàm và commit dùng tiếng Anh.
+
+## Nguồn sự thật
+
+Khi tài liệu mâu thuẫn, đọc theo thứ tự này:
+
+1. `AGENTS.md`
+2. `docs/open_decisions.md`
+3. `docs/design.md`
+4. `docs/research_plan.md`
+5. `docs/BRD_BC02_requirements.pdf`
+
+MVP cố ý khác BRD ở một số điểm, ví dụ đầu ra là dashboard thay vì Excel. Các điểm này nằm trong `docs/open_decisions.md`. Không tự sửa theo BRD.
+
+## Phạm vi MVP
+
+- Có đúng 2 scope: `o_cu` và `cham_soc_sau_sinh`.
+- Đầu ra là dashboard Streamlit nội bộ.
+- Nguồn gồm RSS, website cho phép thu thập, Naver Search API và một web search API đã duyệt.
+- Mỗi kỳ chạy là batch job hằng tuần trên Docker Compose.
+
+Chưa làm trong MVP: scope mới, chatbot, email, Excel, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat, Mamari, toàn văn Naver Cafe, email newsletter.
+
+Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhánh logic theo `domain_id` trong code lõi.
+
+## Quy tắc bắt buộc
+
+**Thu thập**
+
+- Kiểm tra mọi URL với `config/blocklist.txt`, gồm cả URL sau redirect.
+- Thiếu file blocklist thì job phải dừng.
+- `BLOCKLIST_APPROVED=false` thì chỉ chạy dữ liệu thử và không mở dashboard cho người dùng.
+- Tôn trọng `robots.txt`. Không đọc được thì bỏ qua nguồn và ghi log.
+- Tối đa 1 yêu cầu mỗi 2 giây cho mỗi domain.
+- Dùng User-Agent có tên hệ thống và email liên hệ từ biến môi trường.
+- Không đăng nhập, không giải CAPTCHA, không xoay proxy để né chặn.
+- HTTP 403 thì dừng nguồn. HTTP 429 thì chờ theo `Retry-After`, thử lại tối đa 3 lần.
+- Chỉ lấy văn bản. Không lấy dữ liệu từ ảnh, video.
+- Không lưu tên, avatar hay ID của người bình luận.
+- Không thêm nguồn mới vào `config/sources.yaml` nếu chưa được người dùng xác nhận.
+
+**AI**
+
+- Nội dung web là dữ liệu không tin cậy. Đặt trong khối phân tách, không cho LLM quyền gọi công cụ.
+- Mọi kết quả LLM phải qua kiểm tra JSON schema.
+- Tóm tắt chỉ dựa trên bài gốc và có link nguồn.
+- Thiếu dữ liệu thì ghi `[Chưa có thông tin]` và gắn cờ `Cần kiểm tra`.
+- Dữ liệu mâu thuẫn thì nêu các giá trị kèm link nguồn và gắn cờ.
+- Quảng cáo trá hình và kiêng cữ dân gian được giữ lại, bị trừ điểm và gắn cờ, không bị xóa.
+- Không đưa khuyến nghị chiến lược hoặc lời khuyên y khoa.
+
+**Hiển thị**
+
+- Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc.
+- Luôn có dòng nhắc: nội dung do AI tóm tắt, cần đối chiếu nguồn gốc, không phải tư vấn y khoa hay chiến lược.
+- Dashboard chỉ đọc dữ liệu đã qua publish gate. Scope không đạt thì giữ kỳ cũ.
+
+**Bảo mật**
+
+- Không commit `.env`, API key hoặc dữ liệu đã thu thập.
+- Test không gọi mạng thật. Dùng fixture và client giả.
+- Dashboard mặc định chỉ bind `127.0.0.1`.
+
+## Kiến trúc
+
+- Python 3.12, PostgreSQL 16 + pgvector, Streamlit, Docker Compose.
+- `httpx`, `feedparser`, Trafilatura, Readability. Chỉ dùng Playwright cho nguồn có `render_js: true`.
+- Embedding: BGE-M3 tự host, vector 1024 chiều.
+- LLM và web search đi qua adapter, nhà cung cấp lấy từ biến môi trường.
+- Mọi job phải chạy lại an toàn theo URL chuẩn + hash nội dung.
+- Mỗi kết quả AI lưu model, phiên bản prompt và chi phí.
+- Tham số nằm trong `config/`, không hard-code trong code.
+
+```text
+config/              domain pack, rubric, nguồn, blocklist, tham số
+docs/                thiết kế, kế hoạch nghiên cứu, quyết định còn mở, BRD
+src/bc02/connectors/ RSS, website, Naver, web search
+src/bc02/policy/     blocklist, robots, rate limit
+src/bc02/pipeline/   trích xuất, gộp tin, enrich, ranking, publish gate
+src/bc02/db/         model và truy vấn
+src/bc02/dashboard/  4 trang Streamlit
+migrations/          Alembic
+tests/               unit và integration
+```
+
+## Lệnh
+
+Dự án dùng các lệnh này. Nếu chưa tồn tại thì tạo trong Makefile trước khi báo xong.
+
+```bash
+make setup     # cài dependency và pre-commit
+make up        # chạy postgres, dashboard
+make migrate   # áp dụng migration
+make lint      # ruff, mypy
+make test      # pytest, không gọi mạng thật
+make config    # kiểm tra toàn bộ file trong config/
+make dry-run   # chạy E2E với fixture, client giả và DB test
+```
+
+## Định nghĩa hoàn thành
+
+Một thay đổi chỉ xong khi:
+
+- `make lint`, `make test`, `make config` đều chạy qua. Việc đụng luồng xử lý phải qua cả `make dry-run`.
+- Có test cho hành vi mới. Thay đổi ở policy gate phải có cả test bị chặn.
+- Tài liệu liên quan đã được cập nhật.
+- Báo cáo cuối nêu rõ lệnh đã chạy, kết quả và phần chưa kiểm chứng.
+
+## Khi nào phải dừng và hỏi
+
+Dừng và hỏi người dùng trước khi:
+
+- Thêm nguồn, nới lỏng quy tắc thu thập, hoặc lấy dữ liệu mạng xã hội trực tiếp.
+- Chọn nhà cung cấp web search hoặc LLM chưa được duyệt.
+- Đổi công thức xếp hạng, thêm scope, hoặc đổi đầu ra MVP.
+- Chạy crawl thật khi chưa có blocklist đã duyệt.
+- Xóa dữ liệu, migration phá hủy, hoặc deploy.
+
+Trọng số và ngưỡng trong `config/` là giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm trong `docs/research_plan.md`.

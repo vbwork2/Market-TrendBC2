@@ -1,0 +1,389 @@
+# BC02 – Thiết kế tool thu thập dữ liệu và kiến trúc MVP dashboard
+
+> Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
+
+## Tóm tắt
+
+MVP BC02 là pipeline tự động chạy hằng tuần: thu thập tin công khai cho 2 scope, xử lý bằng AI và hiển thị trên dashboard nội bộ. MVP gồm ở cữ và chăm sóc sau sinh; mỗi scope là một cấu hình riêng, nên sau khi xong luồng MVP có thể thêm scope mà không sửa pipeline. Dự kiến hoàn thành trong 4 tuần, từ 03/11 đến 29/11/2026.
+
+| Quyết định | Lựa chọn cho MVP | Lý do |
+| --- | --- | --- |
+| Đầu ra | Dashboard web nội bộ | Chốt theo yêu cầu mới; email và Excel để sau |
+| Nguồn đợt đầu | RSS, website cho phép thu thập, Naver API, web search API | Có đường truy cập rõ ràng, ít rủi ro chặn |
+| Nguồn tạm hoãn | Xiaohongshu, Reddit, Douyin | Chưa có đường truy cập phù hợp cho mục đích thương mại |
+| Lưu trữ | PostgreSQL + pgvector | Một cơ sở dữ liệu cho cả dashboard và chatbot sau này |
+| Xếp hạng | Phân tầng nguồn + LLM chấm độ liên quan + điểm trọng số | Phiên bản V2 đã đề xuất; cần đối chiếu với V0 và V1 |
+| Nhiều scope | Domain pack dạng YAML | Từ khóa, nguồn, tiêu chí đổi theo scope; lõi dùng chung |
+
+**Giả định:** nhóm có 1–2 kỹ sư, được dùng một LLM API đã duyệt và một máy chủ nội bộ chạy Docker. BC02 hiện chỉ có một chủ đề pilot và xếp dashboard vào giai đoạn sau, nên BO cần duyệt thay đổi này.
+
+**Việc cần chốt trước khi làm:**
+
+- [ ] BO duyệt đưa dashboard và 2 scope vào phạm vi MVP
+- [ ] DPO và VinSOC cung cấp danh sách website bị cấm
+- [ ] DPO xác nhận cách dùng dữ liệu công khai và điều khoản từng nguồn
+- [ ] Khối Kinh doanh cử 2 người gán nhãn tin
+
+## Phần 1 – Phạm vi tool thu thập
+
+Tool chỉ thu thập văn bản công khai, không cần đăng nhập, từ các nguồn đã có đường truy cập rõ ràng. MVP chạy đủ 3 luồng đầu của BC02. Luồng mạng xã hội chỉ có đoạn tóm tắt từ Naver Cafe, chưa thu thập trực tiếp từ các nền tảng khó truy cập.
+
+**Trong phạm vi:** văn bản, ngày đăng, link gốc, nhà xuất bản, thông số sản phẩm và phản hồi nổi bật nếu bài có.
+
+**Ngoài phạm vi:** ảnh, video, nội dung cần đăng nhập, nội dung trả phí, website trong danh sách cấm.
+
+| Luồng BC02 | Nguồn | Đợt | Cách thu thập | Lưu ý |
+| --- | --- | --- | --- | --- |
+| Newsletter & website | Substack, blog femtech | MVP | RSS | [Substack có feed `/feed`](https://finder.wprssaggregator.com/rss-feeds/platform/substack), khoảng 20 bài mới nhất; bài trả phí chỉ có đoạn xem trước |
+| Web crawl định kỳ | Website chuỗi ở cữ, cẩm nang y khoa, trang báo cáo thị trường | MVP | Danh sách URL + HTML | Kiểm tra robots.txt và điều khoản từng website |
+| Search engine | Naver | MVP | Search API chính thức | [API HUB đang miễn phí tạm thời, giới hạn 775.000 lượt/tháng](https://guide.ncloud-docs.com/docs/en/apihub-overview); kiểm tra lại điều khoản lưu dữ liệu |
+| Search engine | Web toàn cầu (Việt, Anh, Trung, Nhật) | MVP | Web search API có quyền lưu kết quả | [Google Custom Search đã đóng với khách mới](https://www.firecrawl.dev/blog/google-search-json-api-alternative), không dùng được |
+| Newsletter & website | Email chuỗi bán lẻ | Sau MVP | Hộp thư đăng ký nhận tin | Cần hộp thư riêng và đồng ý của IT |
+| Search engine | Baidu, Sogou WeChat | Sau MVP | Chưa chọn | Chưa kiểm tra API và điều khoản |
+| Mạng xã hội & cộng đồng | Mamari QA, Naver Cafe toàn văn | Sau MVP | Chưa chọn | Chưa kiểm tra điều khoản; MVP chỉ lấy đoạn tóm tắt từ Naver API |
+| Mạng xã hội & cộng đồng | Reddit | Tạm hoãn | Data API có hợp đồng | [Dùng thương mại cần thỏa thuận riêng với Reddit](https://www.socialcrawl.dev/blog/reddit-data-api-2026) |
+| Mạng xã hội & cộng đồng | Xiaohongshu | Tạm hoãn | Nhà cung cấp dữ liệu được phê duyệt | [Được mô tả là không có API công khai và có cơ chế chống bot mạnh](https://dev.to/sami_8858131362756585e4f4/how-to-scrape-rednote-xiaohongshu-data-in-2026-the-complete-guide-25hk); nguồn này do nhà bán scraper viết nên cần xác minh |
+| Mạng xã hội & cộng đồng | Douyin | Tạm hoãn | Chưa chọn | Chủ yếu là video, trong khi BC02 chỉ lấy văn bản |
+
+**Chọn web search API:** Brave không phù hợp vì [điều khoản cấm lưu kết quả thành cơ sở dữ liệu](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026). Tui đề xuất so sánh Exa và Firecrawl bằng 100 truy vấn thật, sau khi DPO đọc điều khoản lưu dữ liệu của cả hai. Connector được thiết kế để đổi nhà cung cấp mà không sửa pipeline.
+
+**Từ khóa khởi tạo:**
+
+| Ngôn ngữ | Ở cữ | Chăm sóc sau sinh |
+| --- | --- | --- |
+| Tiếng Việt | ở cữ, trung tâm ở cữ | chăm sóc sau sinh, phục hồi sau sinh, dịch vụ hậu sản |
+| Tiếng Anh | confinement center, postnatal retreat | postpartum care, postnatal care |
+| Tiếng Trung | 月子中心, 坐月子 | 产后护理, 产后修复 |
+| Tiếng Hàn | 산후조리원 | 산후 관리 |
+| Tiếng Nhật | 産後ケア施設 | 産後ケア |
+
+Danh sách này là điểm khởi đầu để Khối Kinh doanh rà soát, chưa phải bộ từ khóa cuối. Scope mở rộng sau MVP sẽ có bộ từ khóa riêng.
+
+## Phần 1 – Thiết kế tool thu thập
+
+Mỗi nguồn là một connector riêng, nhưng tất cả đi qua cùng một lớp kiểm tra chính sách trước khi tải trang. Nhờ vậy, thêm nguồn mới chỉ cần viết connector và khai báo cấu hình, không sửa phần xử lý phía sau.
+
+```mermaid
+flowchart TD
+    A[URL từ connector] --> B{Qua policy gate?<br/>Blocklist, robots.txt, điều khoản nguồn}
+    B -- Không --> C[Dừng và ghi log]
+    B -- Có --> D[Tải trang<br/>HTTP trước, Playwright khi nguồn khai báo]
+    D --> E[Trích xuất văn bản và ngày đăng]
+    E --> F[Chuẩn hóa<br/>URL, ngôn ngữ, loại trang quá ngắn]
+    F --> G{Bài mới?<br/>URL chuẩn + hash nội dung}
+    G -- Không --> H[Bỏ qua, ghi số lần trùng]
+    G -- Có --> I[Lưu raw_documents]
+```
+
+URL không đạt policy gate dừng ngay và được ghi log; chỉ bài mới mới đi vào kho thô.
+
+### Giao diện connector
+
+```python
+class SourceConnector(Protocol):
+    def discover(self, plan: QueryPlan) -> Iterable[Candidate]:
+        """Tìm URL hoặc mục feed mới theo từ khóa và nguồn."""
+
+    def fetch(self, candidate: Candidate) -> FetchedDocument:
+        """Lấy nội dung sau khi URL đã qua policy gate."""
+```
+
+| Connector MVP | `discover` | `fetch` |
+| --- | --- | --- |
+| `RssConnector` | Đọc feed trong danh mục nguồn | Dùng nội dung feed, thiếu thì tải trang |
+| `WebListConnector` | Đọc sitemap hoặc trang danh sách đã khai báo | Tải HTML |
+| `NaverConnector` | Gọi Search API cho blog, tin tức, cafe | Giữ tiêu đề, link, đoạn tóm tắt |
+| `WebSearchConnector` | Gọi web search API qua adapter | Tải trang nếu nguồn cho phép |
+
+### Xử lý từng trang
+
+1. **Kiểm tra chính sách:** loại URL nếu nằm trong danh sách cấm, bị robots.txt chặn hoặc nguồn đã tắt.
+2. **Tải trang:** dùng HTTP trước. Playwright chỉ dùng cho nguồn được khai báo cần render JavaScript.
+3. **Trích xuất:** tiếng Anh dùng Trafilatura, tiếng Trung thử Readability trước; lấy lại ngày đăng từ metadata.
+4. **Chuẩn hóa:** làm sạch URL, nhận diện ngôn ngữ, loại trang quá ngắn. Thiếu ngày đăng thì ghi "[Chưa có thông tin]" và gắn cờ "Cần kiểm tra".
+5. **Loại trùng đơn giản:** so URL chuẩn và hash nội dung. Trùng thì chỉ cập nhật lần thấy gần nhất.
+6. **Lưu kho thô:** ghi văn bản, metadata, trạng thái và mã lần chạy.
+
+Chọn extractor theo ngôn ngữ vì [đánh giá tại SIGIR 2025](https://dias.users.greyc.fr/publications/sigir2025.pdf) cho thấy kết quả chênh mạnh: Trafilatura đạt F1 0,883 với tiếng Anh nhưng chỉ 0,555 với tiếng Trung, còn Readability đạt 0,672 với tiếng Trung. Nghiên cứu chưa kiểm tra tiếng Việt, Hàn và Nhật, nên cần tự chấm 30 trang cho mỗi ngôn ngữ.
+
+### Quy tắc tuân thủ
+
+| Quy tắc | Thiết lập đề xuất |
+| --- | --- |
+| Danh sách cấm | Kiểm tra mọi URL, gồm cả URL sau chuyển hướng |
+| Robots.txt | Tôn trọng; không đọc được thì bỏ qua nguồn và ghi log |
+| Tốc độ | Tối đa 1 yêu cầu mỗi 2 giây cho mỗi domain |
+| Danh tính | User-Agent ghi rõ tên hệ thống và email liên hệ |
+| Đăng nhập, CAPTCHA | Không đăng nhập, không giải CAPTCHA, không xoay proxy để né chặn |
+| HTTP 403 hoặc 429 | 403 dừng nguồn; 429 chờ theo `Retry-After` rồi thử lại tối đa 3 lần |
+| Dữ liệu cá nhân | Không lưu tên người dùng, avatar hay ID tài khoản từ bình luận |
+| Hiển thị | Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc |
+
+### Dữ liệu của tool
+
+| Bảng | Trường chính |
+| --- | --- |
+| `sources` | Tên, loại connector, domain, tầng tin cậy, trạng thái, cấu hình |
+| `crawl_runs` | Mã lần chạy, thời gian, số URL tìm thấy, tải được, bị loại, lỗi |
+| `raw_documents` | URL, URL chuẩn, hash, tiêu đề, văn bản, ngày đăng, ngôn ngữ, nguồn, lần chạy |
+
+Văn bản thô giữ 90 ngày để kiểm tra lỗi và chấm lại; thời hạn này chờ DPO xác nhận.
+
+### Vận hành
+
+Tool chạy lúc 01:00 thứ Hai theo giờ Việt Nam để có dữ liệu đầu tuần. Lần chạy lặp lại không tạo bản ghi trùng vì khóa chính dựa trên URL chuẩn và hash.
+
+| Theo dõi | Cảnh báo khi |
+| --- | --- |
+| Tỷ lệ tải thành công theo nguồn | Dưới 80% |
+| Số bài mới theo nguồn | Bằng 0 trong 2 kỳ liên tiếp |
+| Tỷ lệ trích xuất rỗng | Trên 20% |
+| Lượng gọi API | Vượt 80% hạn mức |
+
+Các ngưỡng này là giá trị khởi đầu, cần chỉnh sau 2 kỳ chạy thật.
+
+## Phần 2 – Kiến trúc E2E của MVP
+
+Hệ thống gồm 4 lớp chạy trên một cụm Docker Compose: thu thập, xử lý, lưu trữ và hiển thị. MVP là một batch job hằng tuần, chưa cần hàng đợi hay microservice. Dashboard chỉ đọc dữ liệu đã xử lý, nên lỗi pipeline không làm mất dữ liệu kỳ trước.
+
+```mermaid
+flowchart LR
+    subgraph N[Nguồn công khai]
+        N1[RSS]
+        N2[Website cho phép thu thập]
+        N3[Naver Search API]
+        N4[Web search API]
+    end
+    subgraph T[Thu thập]
+        T1[Scheduler] --> T2[Connector]
+        T2 --> T3[Policy gate]
+    end
+    subgraph X[Xử lý]
+        X1[Trích xuất] --> X2[Gộp tin]
+        X2 --> X3[LLM: tóm tắt, chiều thông tin, độ liên quan]
+        X3 --> X4[Xếp hạng]
+        X4 --> X5[Publish gate]
+    end
+    subgraph L[Lưu trữ]
+        L1[(PostgreSQL + pgvector)]
+    end
+    subgraph H[Hiển thị]
+        H1[Dashboard Streamlit]
+    end
+    DP[Domain pack YAML] --> T1
+    DP --> X3
+    DP --> X4
+    N1 & N2 & N3 & N4 --> T2
+    T3 --> L1
+    L1 --> X1
+    X5 --> L1
+    L1 --> H1
+    H1 -- Phản hồi --> L1
+```
+
+Domain pack quyết định lấy gì; policy gate quyết định được lấy hay không; cổng xuất bản quyết định dữ liệu nào lên dashboard.
+
+| Lớp | Thành phần | Công nghệ đề xuất | Lý do |
+| --- | --- | --- | --- |
+| Thu thập | Scheduler, connector, policy gate | Python, cron, httpx, feedparser, Playwright khi cần | Đủ cho danh mục nguồn nhỏ |
+| Xử lý | Trích xuất, gộp tin, làm giàu, xếp hạng | Python, Trafilatura, Readability, LLM API | Dễ thay từng bước |
+| Embedding | Vector đa ngôn ngữ | [BGE-M3](https://web3.arxiv.org/abs/2402.03216v3) tự host | [Giấy phép MIT](https://www.promptlayer.com/models/bge-m3/), hơn 100 ngôn ngữ, văn bản dài đến 8.192 token |
+| Lưu trữ | Kho tin, vector, phản hồi | PostgreSQL + pgvector | Một nơi lưu cho dashboard và chatbot |
+| Hiển thị | Dashboard nội bộ | Streamlit | Làm nhanh, phù hợp nhóm nhỏ |
+| Giám sát | Log và trang vận hành | Log JSON + bảng `crawl_runs` | Không cần thêm hệ thống riêng |
+
+### Luồng một kỳ chạy
+
+1. Scheduler tạo kế hoạch chạy từ các domain pack đang bật.
+2. Connector tìm và tải nội dung mới, rồi lưu vào `raw_documents`.
+3. Pipeline lọc nội dung, tạo embedding và gộp các bài cùng nội dung thành một tin.
+4. LLM tạo tóm tắt tiếng Việt, gắn chiều thông tin và chấm độ liên quan.
+5. Bộ xếp hạng tính điểm cho từng tin theo từng scope.
+6. Kỳ chạy chỉ được xuất bản khi vượt qua kiểm tra chất lượng tối thiểu.
+7. Dashboard chuyển sang kỳ mới; người dùng xem tin và gửi phản hồi.
+8. Phản hồi được lưu lại để chấm chất lượng và chỉnh trọng số kỳ sau.
+
+### Dữ liệu dùng chung
+
+| Bảng | Mục đích |
+| --- | --- |
+| `domains` | Danh sách scope và phiên bản domain pack |
+| `articles` | Bài đã làm sạch, gồm tiêu đề, tóm tắt, ngôn ngữ, quốc gia, embedding |
+| `stories` | Một tin gộp từ nhiều bài cùng nội dung |
+| `story_domains` | Điểm và chiều thông tin của tin theo từng scope |
+| `enrichment_runs` | Model, phiên bản prompt, chi phí, kết quả kiểm tra |
+| `feedback` | Hữu ích, không hữu ích, chọn dùng, người gửi, thời gian |
+
+### Mở sẵn cho chatbot
+
+Chatbot sau MVP sẽ dùng lại `articles`, `stories` và embedding, chỉ thêm một API đọc dữ liệu và lớp RAG. Việc thêm chatbot vì vậy không đổi pipeline thu thập. Tìm kiếm từ khóa cho tiếng Việt, Trung, Hàn và Nhật cần được thử riêng, vì tách từ khác nhau giữa các ngôn ngữ.
+
+## Phần 2 – Xử lý, ranking và dashboard
+
+Bước xử lý biến bài thô thành danh sách tin đã xếp hạng, có nguồn và có thể kiểm tra lại. LLM chỉ làm giàu dữ liệu theo khuôn định sẵn, còn điểm cuối do công thức tính để kết quả nhất quán.
+
+### Làm giàu dữ liệu
+
+| Bước | Cách làm | Kết quả |
+| --- | --- | --- |
+| Lọc sơ bộ | So từ khóa, độ dài, ngày đăng và ngôn ngữ | Bỏ bài lạc đề rõ ràng trước khi gọi LLM |
+| Gộp tin | So embedding trong cửa sổ 30 ngày; ngưỡng cosine khởi đầu 0,88 | Một `story` với nhiều link |
+| Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động | Tiêu đề và tóm tắt tiếng Việt, chiều thông tin, quốc gia, độ liên quan 0–3 |
+| Gắn cờ | LLM và luật cùng phát hiện | Nghi quảng cáo trá hình, kiêng cữ dân gian, thiếu dữ liệu |
+| Đếm nguồn độc lập | Đếm nhà xuất bản khác nhau trong `story`, loại bài đăng lại | Số nguồn độc lập |
+
+**An toàn LLM:** nội dung web được xem là dữ liệu không tin cậy, đặt trong khối phân tách và không được quyền gọi công cụ. Mọi kết quả phải trích được đoạn bằng chứng từ bài gốc; thiếu thì ghi "[Chưa có thông tin]" và gắn cờ "Cần kiểm tra".
+
+### Ranking
+
+Tin đi qua 3 bước: lọc, tính điểm, đa dạng hóa. Công thức thêm độ liên quan so với BC02, nên cần BO chốt cùng nội dung D3.
+
+**Bước 1 – Lọc và phân tầng.** Loại tin có độ liên quan 0, tin rác và seeding rõ ràng. Nguồn được chia tầng A, B, C do người quản lý. Tin nghi quảng cáo hoặc kiêng cữ dân gian vẫn được giữ, nhưng bị trừ điểm và gắn cờ theo đúng BC02.
+
+**Bước 2 – Tính điểm.**
+
+```text
+D = 0.4R + 0.3F + 0.3S - P
+```
+
+| Thành phần | Cách tính khởi đầu |
+| --- | --- |
+| R – Độ liên quan | Điểm LLM chia 3 |
+| F – Độ mới | Giảm một nửa sau mỗi 14 ngày kể từ ngày đăng: `0.5^(số_ngày / 14)` |
+| S – Số nguồn độc lập | Chuẩn hóa theo log, đạt tối đa ở 5 nguồn: `min(1, log(1+n) / log(1+5))` |
+| P – Điểm trừ | 0,1 với nguồn tầng C; 0,3 với tin bị gắn cờ nguồn kém tin cậy |
+
+**Bước 3 – Đa dạng hóa.** Dùng MMR với λ = 0,7 khi chọn top 5 và top 10, tối đa 2 tin cho mỗi chiều thông tin.
+
+Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh V0, V1, V2 và phiên bản có MMR trên cùng bộ nhãn trước khi chốt. Chỉ số chính là NDCG@10, cùng Precision@5 và số tin 0 điểm ở top 5.
+
+### Dashboard
+
+| Trang | Nội dung | Thay cho |
+| --- | --- | --- |
+| Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia | Nội dung email BC02 |
+| Danh sách tin | Bảng tin theo điểm, bộ lọc, chi tiết tóm tắt, link, ngày đăng, nguồn, cờ | Sheet 1 |
+| Xu hướng | Số tin theo tuần, chủ đề và quốc gia | Mở rộng so với BC02 |
+| Vận hành | Số tin thu được, bị loại, còn lại theo từng luồng; lỗi theo nguồn | Sheet 2 |
+
+**Bộ lọc chung:** scope, kỳ, chiều thông tin, quốc gia, ngôn ngữ gốc, tầng nguồn, cờ cần kiểm tra.
+
+**Phản hồi:** mỗi tin có nút Hữu ích, Không hữu ích và Chọn dùng. Đây là dữ liệu để đo tỷ lệ chọn dùng và chỉnh ranking.
+
+**Lưu ý hiển thị:** dashboard ghi rõ nội dung do AI tóm tắt, cần đối chiếu nguồn gốc trước khi sử dụng. Nội dung không phải khuyến cáo y khoa hay khuyến nghị chiến lược.
+
+### Điều kiện xuất bản kỳ mới
+
+Dashboard chỉ chuyển sang kỳ mới khi đạt đủ các điều kiện sau; nếu không, hệ thống giữ kỳ cũ và báo cho người vận hành:
+
+- Không có domain trong danh sách cấm
+- 100% tin có link nguồn
+- Tỷ lệ LLM lỗi dưới 10%
+- Có ít nhất 3 luồng nguồn trả dữ liệu; xét riêng từng scope, scope không đạt thì giữ kỳ cũ
+
+Tuần không có tin mới, dashboard hiện thông báo và gộp tin sang kỳ sau, đúng quy tắc của BC02.
+
+## Hai scope của MVP và cách mở rộng
+
+Mỗi scope là một domain pack: một file cấu hình, không phải một pipeline mới. MVP bật 2 pack trên cùng pipeline, gồm `o_cu` và `cham_soc_sau_sinh`; toàn bộ bảng dữ liệu và dashboard đều có trường `domain_id`. Các scope mở rộng chưa được BO xác định và sẽ làm sau khi xong luồng MVP.
+
+| Scope | Domain pack | Kế hoạch |
+| --- | --- | --- |
+| Ở cữ | `o_cu` | Bật từ tuần 1 |
+| Chăm sóc sau sinh | `cham_soc_sau_sinh` | Bật từ tuần 1 |
+| Scope mở rộng | Theo tên scope | Làm sau khi xong luồng MVP |
+
+```yaml
+domain_id: o_cu
+name: Ở cữ
+status: active
+languages: [vi, en, zh, ko, ja]
+dimensions:
+  - dich_vu_moi
+  - nhu_cau_khach_hang
+  - san_pham_cong_nghe
+  - thi_truong_chuyen_mon
+queries:
+  vi: ["ở cữ", "trung tâm ở cữ"]
+  ko: ["산후조리원"]
+  zh: ["月子中心", "坐月子"]
+source_groups: [global_health, o_cu_vendors]
+relevance_rubric: rubrics/o_cu_v1.md
+ranking: {relevance: 0.4, freshness: 0.3, sources: 0.3, half_life_days: 14}
+schedule: "0 1 * * 1"
+```
+
+| Thành phần | Dùng chung | Riêng theo scope |
+| --- | --- | --- |
+| Connector, policy gate, trích xuất | Có | Không |
+| Danh mục nguồn | Có thể dùng lại | Nhóm nguồn riêng |
+| Từ khóa, chiều thông tin | Không | Có |
+| Prompt khung và schema đầu ra | Có | Tiêu chí liên quan riêng |
+| Trọng số ranking | Công thức chung | Giá trị riêng |
+| Bộ nhãn đánh giá | Quy trình chung | Bộ nhãn riêng |
+| Dashboard | Giao diện chung | Bộ lọc scope |
+
+**Một tin có thể thuộc nhiều scope.** Bảng `story_domains` lưu điểm riêng cho từng cặp tin và scope, nên một bài không phải thu thập hai lần. Điều này quan trọng vì ở cữ và chăm sóc sau sinh có thể chồng lấn nhiều.
+
+**Quy trình bật một scope:**
+
+1. Tạo domain pack và danh mục nguồn.
+2. Chạy thử ở chế độ không xuất bản.
+3. Gán nhãn tối thiểu 50 tin và chỉnh tiêu chí liên quan.
+4. Bật `status: active` khi đạt ngưỡng chất lượng.
+
+Ước tính khoảng 3–5 ngày làm việc cho mỗi scope, nếu không cần connector mới.
+
+## Triển khai và nghiệm thu
+
+MVP chia 4 tuần, với mốc kiểm tra cuối tuần 2 và tuần 4. Kế hoạch này là ước tính cho nhóm 1–2 kỹ sư, vì BC02 chưa nêu mốc hoàn thành. Tuần 4 dành cho chạy thật và sửa lỗi thay vì thêm tính năng.
+
+| Tuần | Ngày | Việc chính | Mốc |
+| --- | --- | --- | --- |
+| 1 | 03/11–08/11 | Docker, PostgreSQL, 4 connector, policy gate, log | |
+| 2 | 09/11–15/11 | Trích xuất, gộp tin, LLM JSON, embedding, Ranking V1 | Mốc 1, 15/11: pipeline E2E chạy trên dữ liệu thật |
+| 3 | 16/11–22/11 | Chạy thật 16/11, 4 trang dashboard, phản hồi, gán nhãn, so sánh V0–V2 | |
+| 4 | 23/11–29/11 | Chạy thật 23/11, sửa lỗi, tinh chỉnh, kiểm tra cả 2 scope | Mốc 2, 29/11: nghiệm thu |
+
+Lần thu thập đầu lấy lùi 6 tuần để có đủ dữ liệu gán nhãn. Hai kỳ chạy thật 16/11 và 23/11 là căn cứ cho tiêu chí ổn định. MVP chạy ở cữ và chăm sóc sau sinh từ đầu; các scope khác làm sau khi xong luồng MVP.
+
+### Tiêu chí nghiệm thu
+
+| Nhóm | Tiêu chí | Mục tiêu đề xuất |
+| --- | --- | --- |
+| Ổn định | Pipeline chạy E2E không can thiệp tay | 2 kỳ liên tiếp |
+| Tuân thủ | URL thuộc danh sách cấm trong dữ liệu đã xuất bản | 0 |
+| Dữ liệu | Tin có link nguồn và ngày đăng | 100% |
+| Dữ liệu | Tin trùng trong top 20 | 0 |
+| Ranking | NDCG@10 và Precision@5 của từng scope | Tốt hơn V0; mục tiêu 0,80 và 80% |
+| Ranking | Tin 0 điểm trong top 5 | 0 |
+| Tóm tắt | Thông tin trong tóm tắt có trong bài gốc | Chấm 50 tin, ≥ 95% đạt |
+| Dashboard | Thời gian tải trang danh sách tin | Dưới 3 giây |
+| Mở rộng | Cả 2 scope cùng chạy; domain pack mẫu không cần sửa lõi | Đạt |
+
+### Rủi ro chính
+
+| Rủi ro | Mức | Cách xử lý |
+| --- | --- | --- |
+| Chưa có danh sách website bị cấm | Cao | Chỉ chạy dữ liệu thử, chưa mở dashboard cho người dùng |
+| Thiếu tiếng nói từ mạng xã hội | Trung bình | Hiển thị rõ phạm vi nguồn; đánh giá nhà cung cấp dữ liệu sau MVP |
+| Trích xuất kém với tiếng Trung, Hàn, Nhật | Trung bình | Chấm riêng từng ngôn ngữ; dùng extractor theo ngôn ngữ |
+| LLM tóm tắt sai hoặc bị bài viết dẫn dắt | Trung bình | Bắt buộc bằng chứng, kiểm tra schema, chấm mẫu hằng kỳ |
+| Điều khoản hoặc giá API thay đổi | Trung bình | Bọc API trong adapter; kiểm tra lại mỗi quý |
+| Thiếu người gán nhãn | Trung bình | Chốt 2 người ngay tuần đầu; dùng LLM gán nhãn phụ khi đủ bộ nhãn người |
+
+### Nguồn tham khảo
+
+Cập nhật đến ngày 02/11/2026. Giá và điều khoản cần kiểm tra lại với tài liệu gốc trước khi ký hoặc tích hợp.
+
+- [NAVER API HUB overview](https://guide.ncloud-docs.com/docs/en/apihub-overview)
+- [Google Search JSON API alternative – Firecrawl](https://www.firecrawl.dev/blog/google-search-json-api-alternative)
+- [So sánh Tavily, Exa, Brave và Perplexity – The Daily Brief](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026)
+- [Reddit API in 2026 – SocialCrawl](https://www.socialcrawl.dev/blog/reddit-data-api-2026)
+- [Xiaohongshu scraping guide – DEV Community](https://dev.to/sami_8858131362756585e4f4/how-to-scrape-rednote-xiaohongshu-data-in-2026-the-complete-guide-25hk)
+- [Substack RSS Feed – Aggregator](https://finder.wprssaggregator.com/rss-feeds/platform/substack)
+- [Multilingual Evaluation of Main Content Extractors – SIGIR 2025](https://dias.users.greyc.fr/publications/sigir2025.pdf)
+- [BGE M3-Embedding – arXiv](https://web3.arxiv.org/abs/2402.03216v3)
+- [BGE-M3 model details – PromptLayer](https://www.promptlayer.com/models/bge-m3/)
+
+Paper và kế hoạch thử nghiệm: xem [research_plan.md](research_plan.md).

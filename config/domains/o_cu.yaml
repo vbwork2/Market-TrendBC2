@@ -1,0 +1,25 @@
+domain_id: o_cu
+name: Ở cữ
+status: active
+languages: [vi, en, zh, ko, ja]
+dimensions:
+  - dich_vu_moi
+  - nhu_cau_khach_hang
+  - san_pham_cong_nghe
+  - thi_truong_chuyen_mon
+# Từ khóa khởi đầu. Khối Kinh doanh cần rà soát trước khi chạy thật.
+queries:
+  vi: ["ở cữ", "trung tâm ở cữ"]
+  en: ["confinement center", "postnatal retreat"]
+  zh: ["月子中心", "坐月子"]
+  ko: ["산후조리원"]
+  ja: ["産後ケア施設"]
+source_groups: [global_health, femtech_newsletters, o_cu_vendors, market_reports, search_apis]
+relevance_rubric: rubrics/o_cu_v1.md
+# Giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm E5.
+ranking:
+  relevance: 0.4
+  freshness: 0.3
+  sources: 0.3
+  half_life_days: 14
+schedule: "0 1 * * 1"

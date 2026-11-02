@@ -1,0 +1,65 @@
+# Tham số dùng chung cho mọi scope. Các giá trị là giả định ban đầu.
+timezone: Asia/Ho_Chi_Minh
+backfill_weeks: 6
+
+dimension_labels:
+  dich_vu_moi: Dịch vụ mới
+  nhu_cau_khach_hang: Nhu cầu khách hàng
+  san_pham_cong_nghe: Sản phẩm & công nghệ
+  thi_truong_chuyen_mon: Thị trường & chuyên môn
+
+crawler:
+  min_seconds_between_requests_per_domain: 2
+  max_429_retries: 3
+  stop_source_on_403: true
+  skip_source_if_robots_unreadable: true
+
+extraction:
+  order_by_language:
+    en: [trafilatura, readability]
+    zh: [readability, trafilatura]
+    default: [trafilatura, readability]
+  missing_value: "[Chưa có thông tin]"
+  review_flag: "Cần kiểm tra"
+
+prefilter:
+  min_chars: 200
+  max_age_days: 42
+
+story_merge:
+  window_days: 30
+  cosine_threshold: 0.88
+
+embedding:
+  model: BAAI/bge-m3
+  dimensions: 1024
+
+llm:
+  relevance_scale: [0, 1, 2, 3]
+  max_error_rate: 0.10
+
+ranking:
+  # D = relevance*R + freshness*F + sources*S - P. Trọng số nằm trong domain pack.
+  source_saturation: 5          # S = min(1, log(1+n) / log(1+5))
+  missing_date_freshness: 0
+  penalties:
+    tier_c: 0.1
+    unreliable_source: 0.3
+  mmr_lambda: 0.7
+  max_stories_per_dimension: 2
+  top_k: [5, 10]
+
+publish_gate:
+  blocked_domains_allowed: 0
+  min_story_link_coverage: 1.0
+  max_llm_error_rate: 0.10
+  min_source_streams_per_scope: 3
+
+alerts:
+  min_fetch_success_rate: 0.80
+  zero_new_articles_runs: 2
+  max_empty_extraction_rate: 0.20
+  api_quota_warning_rate: 0.80
+
+retention:
+  raw_text_days: 90             # Chờ DPO xác nhận

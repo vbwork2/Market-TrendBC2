@@ -1,0 +1,45 @@
+# Danh sách nguồn phải được Khối Kinh doanh và DPO rà soát trước khi bật.
+# tier do người quản lý gán: A, B hoặc C.
+# stream: newsletter_website, web_crawl hoặc search_engine.
+version: 1
+review_status: pending
+
+source_groups:
+  global_health: Tổ chức y tế, cẩm nang y khoa, trang tin ngành
+  femtech_newsletters: Substack và blog femtech có RSS
+  o_cu_vendors: Website chuỗi ở cữ
+  postpartum_services: Website dịch vụ chăm sóc sau sinh
+  market_reports: Trang báo cáo thị trường
+  search_apis: Naver Search API và web search API
+
+sources:
+  # Chưa bật vì chưa có khóa API và chưa qua rà soát điều khoản.
+  - id: naver_search
+    name: Naver Search API
+    connector: naver
+    group: search_apis
+    stream: search_engine
+    languages: [ko]
+    tier: B
+    enabled: false
+
+  - id: web_search
+    name: Web search API đã duyệt
+    connector: web_search
+    group: search_apis
+    stream: search_engine
+    languages: [vi, en, zh, ja]
+    tier: C
+    enabled: false
+
+  # Mẫu nguồn RSS hoặc website. Sao chép và điền khi có nguồn đã duyệt.
+  # - id: example_source
+  #   name: Tên nguồn
+  #   connector: rss               # rss hoặc web_list
+  #   group: femtech_newsletters
+  #   stream: newsletter_website
+  #   url: https://example.com/feed
+  #   languages: [en]
+  #   tier: B
+  #   render_js: false
+  #   enabled: false
