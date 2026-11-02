@@ -1,0 +1,45 @@
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from bc02.config import load_config
+
+
+def copy_config(tmp_path: Path) -> Path:
+    root = tmp_path / "config"
+    shutil.copytree("config", root)
+    return root
+
+
+@pytest.mark.parametrize("change", ["group", "rubric", "weights", "dimension"])
+def test_invalid_references(tmp_path: Path, change: str) -> None:
+    root = copy_config(tmp_path)
+    path = root / "domains/o_cu.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if change == "group":
+        value["source_groups"] = ["unknown"]
+    elif change == "rubric":
+        value["relevance_rubric"] = "rubrics/missing.md"
+    elif change == "weights":
+        value["ranking"]["relevance"] = 0.9
+    else:
+        value["dimensions"] = ["unknown"]
+    path.write_text(yaml.safe_dump(value), encoding="utf-8")
+    with pytest.raises((ValueError, FileNotFoundError)):
+        load_config(root)
+
+
+def test_source_group_reference(tmp_path: Path) -> None:
+    root = copy_config(tmp_path)
+    path = root / "sources.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value["sources"][0]["group"] = "unknown"
+    path.write_text(yaml.safe_dump(value), encoding="utf-8")
+    with pytest.raises(ValueError, match="source_group"):
+        load_config(root)
+
+
+def test_existing_config() -> None:
+    assert {pack.domain_id for pack in load_config().domains} == {"o_cu", "cham_soc_sau_sinh"}

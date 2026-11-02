@@ -106,7 +106,9 @@ def read_yaml(path: Path) -> Any:
 def load_config(root: Path = Path("config")) -> Configuration:
     pipeline = PipelineConfig.model_validate(read_yaml(root / "pipeline.yaml"))
     sources = Sources.model_validate(read_yaml(root / "sources.yaml"))
-    domains = [DomainPack.model_validate(read_yaml(p)) for p in sorted((root / "domains").glob("*.yaml"))]
+    domains = [
+        DomainPack.model_validate(read_yaml(p)) for p in sorted((root / "domains").glob("*.yaml"))
+    ]
     if not domains:
         raise ValueError("No domain packs found")
     if len({d.domain_id for d in domains}) != len(domains):
