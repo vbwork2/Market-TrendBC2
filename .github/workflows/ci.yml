@@ -1,0 +1,27 @@
+name: foundation
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: bc02
+          POSTGRES_PASSWORD: bc02_test
+          POSTGRES_DB: bc02_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U bc02 -d bc02_test" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://bc02:bc02_test@localhost:5432/bc02_test
+      TEST_DATABASE_URL: postgresql+psycopg://bc02:bc02_test@localhost:5432/bc02_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: make setup
+      - run: make migrate
+      - run: make lint
+      - run: make test
+      - run: make config
+      - run: make dry-run
