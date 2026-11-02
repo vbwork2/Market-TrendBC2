@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import (
     EmbeddingClient,
-    FakeEmbeddingClient,
-    FakeLLMClient,
     LLMClient,
+    embedding_client,
     enrich,
+    llm_client,
 )
 from bc02.config import Configuration
 from bc02.db.models import (
@@ -78,18 +79,25 @@ def run_fixture(
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any DB writes.
     blocklist = Blocklist(root / "blocklist.txt")
-    llm = llm or FakeLLMClient()
-    embedding = embedding or FakeEmbeddingClient()
+    llm = llm or llm_client()
+    embedding = embedding or embedding_client()
     run_id = str(uuid4())
     with Session(engine) as session, httpx.Client(transport=httpx.MockTransport(handler)) as http:
         client = PolicyClient(
             http,
             blocklist,
             config.pipeline.crawler,
-            "fixture@example.invalid",
+            os.getenv("CONTACT_EMAIL", "developer@example.invalid"),
             sleep=lambda _: None,
         )
-        run = CrawlRun(id=run_id, fixture=True, config=config.model_dump(mode="json"))
+        snapshot = config.model_dump(mode="json")
+        snapshot["runtime"] = {
+            "llm_client": type(llm).__name__,
+            "embedding_model": getattr(embedding, "model", type(embedding).__name__),
+            "embedding_prompt_version": getattr(embedding, "prompt_version", "not-applicable"),
+            "embedding_cost": getattr(embedding, "cost", 0.0),
+        }
+        run = CrawlRun(id=run_id, fixture=True, config=snapshot)
         session.add(run)
         session.flush()
         domains = []

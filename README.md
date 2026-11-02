@@ -47,6 +47,10 @@ PostgreSQL database có tên chứa `test`, rồi chạy lại. CI dùng Postgre
 Không xóa hay reset DB khi chạy lại. `make migrate` tạo 9 bảng nghiệp vụ và bảng
 quản lý phiên bản `alembic_version`.
 
+Tạo database test một lần bằng `docker compose exec postgres createdb -U bc02 bc02_test`,
+rồi đặt `TEST_DATABASE_URL=postgresql+psycopg://bc02:bc02_local@127.0.0.1:5432/bc02_test`
+trong môi trường PowerShell trước khi chạy `make dry-run`.
+
 ## Các lệnh
 
 | Lệnh | Công việc |
@@ -76,6 +80,9 @@ normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 Dashboard chỉ truy vấn summary snapshot và link, không truy vấn toàn văn. Phản hồi
 được ghi DB với scope/kỳ. Các khóa idempotency dựa trên URL chuẩn và hash nội dung.
 Embedding giả 1024 chiều chỉ kiểm tra plumbing, không đánh giá chất lượng BGE-M3.
+Adapter đọc `LLM_PROVIDER` và `EMBEDDING_PROVIDER` từ môi trường; giá trị khác `fake`
+bị từ chối trong bản nền. Model embedding thực tế và chi phí giả được lưu trong
+snapshot cấu hình của kỳ chạy; kết quả LLM lưu model, prompt version và chi phí riêng.
 Extraction/ranking dữ liệu thật, nhận diện ngôn ngữ, ngày đăng, tính độc lập nhà
 xuất bản, seeding, xử lý mâu thuẫn và chất lượng tóm tắt cần thực nghiệm Tuần 1–4.
 Không dùng điểm fixture làm bằng chứng chất lượng. Không có retention delete tự động.
@@ -90,3 +97,16 @@ Không dùng điểm fixture làm bằng chứng chất lượng. Không có ret
 
 Chỉ thêm nguồn thật, tích hợp provider, crawl thật hoặc deploy sau khi được xác nhận
 theo `AGENTS.md`. Thử pack mới chỉ trong thư mục tạm của test, không thêm scope MVP.
+
+## Kết quả kiểm chứng ngày 02/11/2026
+
+Đã chạy Python 3.12, `make setup`, `make lint`, `make test`, `make config`,
+`make migrate`, `make dry-run` và các hook pre-commit. Docker Compose khởi động được
+PostgreSQL, scheduler và dashboard trên loopback; HTTP health trả 200.
+PostgreSQL có 9 bảng nghiệp vụ và `vector(1024)`. Hai lần dry-run liên tiếp giữ
+4 bài thô, 1 tin gộp, với điểm riêng cho hai scope; cả hai scope được publish.
+
+Test giao diện dùng Streamlit AppTest, kiểm tra cả bốn trang và gửi phản hồi.
+Có cảnh báo deprecation từ Streamlit/Pandas; không có test thất bại.
+Chưa chạy workflow trên GitHub, crawl thật, API trả phí, BGE-M3 thật hoặc đánh giá
+chất lượng bằng nhãn người. Không thay đổi tài liệu nguồn hay nguồn thật trong config.

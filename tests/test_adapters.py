@@ -2,7 +2,13 @@ import json
 
 import pytest
 
-from bc02.adapters.clients import FakeEmbeddingClient, FakeLLMClient, enrich
+from bc02.adapters.clients import (
+    FakeEmbeddingClient,
+    FakeLLMClient,
+    embedding_client,
+    enrich,
+    llm_client,
+)
 from bc02.config import load_config
 from bc02.fixtures import TEXT
 from bc02.pipeline.processing import canonicalize, extract
@@ -16,6 +22,15 @@ def test_llm_and_embedding_fixture() -> None:
     assert output.cost == 0
     assert output.source_url == "https://fixture.invalid/a"
     assert len(FakeEmbeddingClient().embed(TEXT)) == 1024
+
+
+def test_provider_selection_fails_closed(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "unapproved")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "unavailable")
+    with pytest.raises(ValueError, match="fake LLM"):
+        llm_client()
+    with pytest.raises(ValueError, match="fake embedding"):
+        embedding_client()
 
 
 @pytest.mark.parametrize(

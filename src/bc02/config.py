@@ -104,6 +104,8 @@ def read_yaml(path: Path) -> Any:
 
 
 def load_config(root: Path = Path("config")) -> Configuration:
+    if not (root / "blocklist.txt").is_file():
+        raise FileNotFoundError(root / "blocklist.txt")
     pipeline = PipelineConfig.model_validate(read_yaml(root / "pipeline.yaml"))
     sources = Sources.model_validate(read_yaml(root / "sources.yaml"))
     domains = [

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from typing import Protocol
 
 from pydantic import Field
@@ -54,9 +55,25 @@ class FakeLLMClient:
 
 
 class FakeEmbeddingClient:
+    model = "fake-sha256-1024"
+    prompt_version = "not-applicable"
+    cost = 0.0
+
     def embed(self, text: str) -> list[float]:
         digest = hashlib.sha256(text.encode()).digest()
         return [((digest[i % len(digest)] / 255) - 0.5) for i in range(1024)]
+
+
+def llm_client() -> LLMClient:
+    if os.getenv("LLM_PROVIDER", "fake") != "fake":
+        raise ValueError("Only the fake LLM provider is approved in this foundation")
+    return FakeLLMClient()
+
+
+def embedding_client() -> EmbeddingClient:
+    if os.getenv("EMBEDDING_PROVIDER", "fake") != "fake":
+        raise ValueError("Only the fake embedding provider is available in this foundation")
+    return FakeEmbeddingClient()
 
 
 def enrich(client: LLMClient, text: str, domain: DomainPack, url: str, rubric: str) -> Enrichment:

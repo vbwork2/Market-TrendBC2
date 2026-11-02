@@ -43,3 +43,8 @@ def test_source_group_reference(tmp_path: Path) -> None:
 
 def test_existing_config() -> None:
     assert {pack.domain_id for pack in load_config().domains} == {"o_cu", "cham_soc_sau_sinh"}
+
+
+def test_config_requires_blocklist(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="blocklist"):
+        load_config(tmp_path)

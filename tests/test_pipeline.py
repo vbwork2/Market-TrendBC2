@@ -160,5 +160,6 @@ def test_only_published_history_is_visible(engine) -> None:
     history = published_rows(engine, demo=True, include_history=True)
     assert {row["run_id"] for row in history} == {first, second}
     assert len(published_rows(engine, demo=True)) == 2
-    save_feedback(engine, next(row for row in history if row["run_id"] == first),
-                  "selected", "developer")
+    save_feedback(
+        engine, next(row for row in history if row["run_id"] == first), "selected", "developer"
+    )
