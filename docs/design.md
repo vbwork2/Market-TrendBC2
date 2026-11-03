@@ -287,6 +287,7 @@ Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh
 
 | Trang | Nội dung | Thay cho |
 | --- | --- | --- |
+| Luồng E2E | 6 bước từ nguồn đến dashboard với số liệu thật: nguồn, phễu thu thập theo nguồn, kho thô, xử lý AI, kết quả từng điều kiện của publish gate, kỳ đang hiển thị. Kèm danh sách điều kiện chạy thật. Chỉ hiện số đếm và cấu hình, không hiện nội dung bài chưa qua publish gate | Mở rộng so với BC02 |
 | Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia | Nội dung email BC02 |
 | Danh sách tin | Bảng tin theo điểm, bộ lọc, chi tiết tóm tắt, link, ngày đăng, nguồn, cờ | Sheet 1 |
 | Xu hướng | Số tin theo tuần và chủ đề cho từng scope; bảng tín hiệu so kỳ mới nhất với trung bình 4 kỳ trước, kèm quốc gia và link đối chiếu. Nhãn Tăng/Giảm chỉ hiện khi đủ 8 kỳ | Mở rộng so với BC02 |

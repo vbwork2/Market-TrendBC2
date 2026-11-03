@@ -115,6 +115,7 @@ def run_processing(
             vectors.setdefault(story_id, vector)
             metrics["articles"] += 1
         publication: dict[str, bool] = {}
+        gate: dict[str, list[dict[str, Any]]] = {}
         for pack in config.domains:
             if pack.status != "active":
                 continue
@@ -220,12 +221,21 @@ def run_processing(
                 )
             session.flush()
             select_diverse(session, domain.id, run_id, vectors, config)
+            gate[domain.id] = []
             publication[domain.id] = publish_scope(
-                session, domain, run_id, streams, errors, len(candidates), config, blocklist
+                session,
+                domain,
+                run_id,
+                streams,
+                errors,
+                len(candidates),
+                config,
+                blocklist,
+                gate[domain.id],
             )
             if not publication[domain.id]:
                 logger.warning("Scope %s held; dashboard keeps the previous period", domain.id)
         run.status = "published" if publication and all(publication.values()) else "held"
-        run.metrics = {**metrics, "publication": publication}
+        run.metrics = {**metrics, "publication": publication, "gate": gate}
         session.commit()
     return run_id

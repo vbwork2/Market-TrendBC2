@@ -99,6 +99,13 @@ normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 ở `domains` chỉ đổi khi đủ link, không có URL bị cấm, lỗi LLM dưới ngưỡng và đủ
 3 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
 
+Trang **Luồng E2E** đọc qua interface `FlowData` trong `dashboard/data.py`: nguồn,
+phễu thu thập, kho thô, xử lý AI, publish gate và kỳ đang hiển thị, kèm điều kiện chạy
+thật. `DatabaseFlowData` là bản cài đặt đọc DB và `config/`; backend khác chỉ cần cài
+đúng các hàm và dataclass của interface. Interface chỉ trả số đếm và cấu hình, không trả
+tiêu đề hay văn bản của bài chưa qua publish gate. Mỗi kỳ ghi kết quả từng điều kiện
+của publish gate vào `crawl_runs.metrics["gate"]`.
+
 Dashboard chỉ truy vấn summary snapshot và link, không truy vấn toàn văn. Phản hồi
 được ghi DB với scope/kỳ. Các khóa idempotency dựa trên URL chuẩn và hash nội dung.
 Embedding giả 1024 chiều chỉ kiểm tra plumbing, không đánh giá chất lượng BGE-M3.

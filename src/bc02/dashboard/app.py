@@ -7,6 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from bc02.config import load_config
+from bc02.dashboard.data import DatabaseFlowData
+from bc02.dashboard.flow import render_flow
 from bc02.dashboard.repository import published_rows, save_feedback
 from bc02.db.models import CrawlRun
 from bc02.db.session import engine_for
@@ -23,11 +25,19 @@ def main() -> None:
     if not demo and os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
         st.error("Dashboard chưa được mở: blocklist chưa được duyệt.")
         st.stop()
-    if demo:
-        st.warning("DEMO: chỉ dữ liệu giả lập dành cho lập trình viên.")
     engine = engine_for()
     rows = published_rows(engine, demo, include_history=True)
-    page = st.sidebar.radio("Trang", ["Tổng quan kỳ", "Danh sách tin", "Xu hướng", "Vận hành"])
+    page = st.sidebar.radio(
+        "Trang", ["Luồng E2E", "Tổng quan kỳ", "Danh sách tin", "Xu hướng", "Vận hành"]
+    )
+    # The flow page reads live run metrics, so only the other pages carry the DEMO label.
+    if demo and page != "Luồng E2E":
+        st.warning("DEMO: chỉ dữ liệu giả lập dành cho lập trình viên.")
+    if page == "Luồng E2E":
+        # Stage metrics only; article content still comes solely from published snapshots.
+        st.header(page)
+        render_flow(DatabaseFlowData(engine, load_config()))
+        return
     for field, label in [
         ("domain_id", "Scope"),
         ("run_id", "Kỳ"),

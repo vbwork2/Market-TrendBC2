@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -103,7 +104,9 @@ def publish_scope(
     attempts: int,
     config: Configuration,
     blocklist: Blocklist,
+    checks: list[dict[str, Any]] | None = None,
 ) -> bool:
+    """Publish only when every check passes; `checks` receives each result for operators."""
     rows = list(
         session.scalars(
             select(StoryDomain).where(
@@ -112,17 +115,52 @@ def publish_scope(
         )
     )
     gate = config.pipeline.publish_gate
-    if not rows or not attempts or errors / attempts >= gate.max_llm_error_rate:
-        return False
-    if len(streams) < gate.min_source_streams_per_scope:
-        return False
-    if sum(bool(row.links) for row in rows) / len(rows) < gate.min_story_link_coverage:
-        return False
-    try:
-        for row in rows:
-            for url in row.links:
+    blocked = 0
+    for row in rows:
+        for url in row.links:
+            try:
                 blocklist.check(url)
-    except PolicyDenied:
+            except PolicyDenied:
+                blocked += 1
+    error_rate = errors / attempts if attempts else 1.0
+    coverage = sum(bool(row.links) for row in rows) / len(rows) if rows else 0.0
+    results = [
+        ("stories", "Có tin đạt độ liên quan", len(rows), ">= 1", bool(rows)),
+        (
+            "llm_error_rate",
+            "Tỷ lệ LLM lỗi",
+            round(error_rate, 3),
+            f"< {gate.max_llm_error_rate}",
+            bool(attempts) and error_rate < gate.max_llm_error_rate,
+        ),
+        (
+            "source_streams",
+            "Số luồng nguồn",
+            len(streams),
+            f">= {gate.min_source_streams_per_scope}",
+            len(streams) >= gate.min_source_streams_per_scope,
+        ),
+        (
+            "link_coverage",
+            "Tỷ lệ tin có link",
+            round(coverage, 3),
+            f">= {gate.min_story_link_coverage}",
+            bool(rows) and coverage >= gate.min_story_link_coverage,
+        ),
+        (
+            "blocked_urls",
+            "URL thuộc danh sách cấm",
+            blocked,
+            f"<= {gate.blocked_domains_allowed}",
+            blocked <= gate.blocked_domains_allowed,
+        ),
+    ]
+    if checks is not None:
+        checks.extend(
+            {"id": key, "label": label, "value": value, "threshold": limit, "passed": passed}
+            for key, label, value, limit, passed in results
+        )
+    if not all(passed for *_, passed in results):
         return False
     domain.published_run_id = run_id
     return True
@@ -246,6 +284,7 @@ def run_fixture(
         for article in articles:
             grouped.setdefault(article.story_id, []).append(article)
         publication = {}
+        gate: dict[str, list[dict[str, Any]]] = {}
         for pack, domain in domains:
             streams: set[str] = set()
             errors = 0
@@ -310,10 +349,24 @@ def run_fixture(
             session.flush()
             vectors = {key: values[0].embedding for key, values in grouped.items()}
             select_diverse(session, domain.id, run_id, vectors, config)
+            gate[domain.id] = []
             publication[domain.id] = publish_scope(
-                session, domain, run_id, streams, errors, len(grouped), config, blocklist
+                session,
+                domain,
+                run_id,
+                streams,
+                errors,
+                len(grouped),
+                config,
+                blocklist,
+                gate[domain.id],
             )
         run.status = "published" if all(publication.values()) and publication else "held"
-        run.metrics = {**metrics, "sources": source_metrics, "publication": publication}
+        run.metrics = {
+            **metrics,
+            "sources": source_metrics,
+            "publication": publication,
+            "gate": gate,
+        }
         session.commit()
     return run_id
