@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import (
     EmbeddingClient,
+    FakeEmbeddingClient,
+    FakeLLMClient,
     LLMClient,
-    embedding_client,
     enrich,
-    llm_client,
 )
 from bc02.config import Configuration
 from bc02.db.models import (
@@ -185,15 +185,16 @@ def run_fixture(
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any DB writes.
     blocklist = Blocklist(root / "blocklist.txt")
-    llm = llm or llm_client()
-    embedding = embedding or embedding_client()
+    # Explicit fixture jobs must remain offline even on hosts configured with real providers.
+    llm = llm or FakeLLMClient()
+    embedding = embedding or FakeEmbeddingClient()
     run_id = str(uuid4())
     with Session(engine) as session, httpx.Client(transport=httpx.MockTransport(handler)) as http:
         client = PolicyClient(
             http,
             blocklist,
             config.pipeline.crawler,
-            os.getenv("CONTACT_EMAIL", "developer@example.invalid"),
+            os.getenv("CONTACT_EMAIL", ""),
             sleep=lambda _: None,
         )
         snapshot = config.model_dump(mode="json")

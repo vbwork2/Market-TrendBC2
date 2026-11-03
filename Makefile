@@ -1,5 +1,5 @@
 PYTHON ?= python
-.PHONY: setup up migrate lint test config dry-run crawl process live report
+.PHONY: setup up migrate lint test config dry-run crawl process live report openai-check embedding-check
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -25,3 +25,7 @@ live:
 	$(PYTHON) -m bc02.cli live $(CRAWL_ARGS)
 report:
 	$(PYTHON) -m bc02.cli report $(CRAWL_ARGS)
+openai-check:
+	$(PYTHON) -m bc02.cli openai-check
+embedding-check:
+	$(PYTHON) -m bc02.cli embedding-check

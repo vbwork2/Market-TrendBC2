@@ -17,6 +17,7 @@ from bc02.db.models import CrawlRun
 from bc02.db.session import database_url, engine_for, migrate
 from bc02.delivery.job import deliver_week
 from bc02.delivery.mail import OutboxTransport, mail_transport, recipients
+from bc02.environment import load_environment
 from bc02.logging import JsonFormatter
 from bc02.pipeline.collect import run_collection
 from bc02.pipeline.process import run_processing
@@ -109,8 +110,7 @@ def scheduled_job() -> None:
         process()
         report(demo=False)
     else:
-        fixture_job()
-        report(demo=True)
+        logging.getLogger(__name__).warning("Scheduled live job skipped: blocklist not approved")
 
 
 def main() -> None:
@@ -127,10 +127,16 @@ def main() -> None:
             "fixture",
             "schedule",
             "dashboard",
+            "openai-check",
+            "embedding-check",
         ],
     )
     parser.add_argument("--allow-unapproved-blocklist", action="store_true")
     args = parser.parse_args()
+    try:
+        load_environment()
+    except ValueError as exc:
+        parser.error(str(exc))
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
@@ -138,6 +144,22 @@ def main() -> None:
     if args.command == "config":
         config = load_config()
         print(f"Configuration valid: {len(config.domains)} domain packs")
+    elif args.command == "openai-check":
+        from bc02.adapters.openai import check_connection
+
+        try:
+            print(json.dumps(check_connection(load_config().pipeline.llm), ensure_ascii=False))
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
+    elif args.command == "embedding-check":
+        from bc02.adapters.bge import check_connection as check_embedding_connection
+
+        try:
+            print(json.dumps(check_embedding_connection(load_config()), ensure_ascii=False))
+        except (ValueError, httpx.HTTPError):
+            print("BGE-M3 chưa sẵn sàng. Kiểm tra endpoint và nhật ký dịch vụ.", file=sys.stderr)
+            raise SystemExit(1) from None
     elif args.command == "dry-run":
         dry_run()
     elif args.command == "crawl":
@@ -148,7 +170,7 @@ def main() -> None:
         crawl(args.allow_unapproved_blocklist)
         process(args.allow_unapproved_blocklist)
     elif args.command == "report":
-        report(os.getenv("DEMO_MODE", "true").lower() == "true", args.allow_unapproved_blocklist)
+        report(False, args.allow_unapproved_blocklist)
     elif args.command == "fixture":
         fixture_job()
     elif args.command == "schedule":
@@ -167,11 +189,9 @@ def main() -> None:
             )
         scheduler.start()
     elif args.command == "dashboard":
-        demo = os.getenv("DEMO_MODE", "true").lower() == "true"
-        if not demo and not blocklist_approved():
+        if not blocklist_approved():
             raise RuntimeError("The business dashboard opens only after blocklist approval")
-        if demo:
-            fixture_job()
+        migrate(database_url())
         app = Path(__file__).parent / "dashboard" / "app.py"
         # Container networking binds internally; Compose publishes only on host loopback.
         address = "0.0.0.0" if Path("/.dockerenv").exists() else "127.0.0.1"

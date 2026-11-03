@@ -227,7 +227,7 @@ def test_process_requires_approved_blocklist_or_flag(monkeypatch) -> None:
         cli.process()
 
 
-def test_schedule_stays_on_fixtures_without_approval(monkeypatch) -> None:
+def test_schedule_does_not_create_fixtures_without_approval(monkeypatch) -> None:
     from bc02 import cli
 
     called: list[str] = []
@@ -235,4 +235,4 @@ def test_schedule_stays_on_fixtures_without_approval(monkeypatch) -> None:
     monkeypatch.setattr(cli, "fixture_job", lambda: called.append("fixture"))
     monkeypatch.setattr(cli, "crawl", lambda: called.append("crawl"))
     cli.scheduled_job()
-    assert called == ["fixture"]
+    assert called == []

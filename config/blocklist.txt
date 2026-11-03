@@ -1,3 +1,4 @@
 # Danh sách website bị cấm do DPO và VinSOC cung cấp.
 # Mỗi dòng một domain. Luật áp dụng cho cả subdomain.
-# File này hiện chưa có dữ liệu thật. Giữ BLOCKLIST_APPROVED=false cho đến khi có danh sách đã duyệt.
+# The user approved this current empty list and the enabled sources on 2026-11-03.
+# Keep BLOCKLIST_APPROVED=false in new environments until their operator approves the list.

@@ -7,6 +7,7 @@ COPY README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 COPY config ./config
+COPY .streamlit ./.streamlit
 COPY migrations ./migrations
 COPY alembic.ini ./
 ENV PYTHONUNBUFFERED=1 TZ=Asia/Ho_Chi_Minh

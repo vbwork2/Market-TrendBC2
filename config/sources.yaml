@@ -2,7 +2,7 @@
 # tier do người quản lý gán: A, B hoặc C.
 # stream: newsletter_website, web_crawl hoặc search_engine.
 version: 1
-review_status: pending
+review_status: approved
 
 source_groups:
   global_health: Tổ chức y tế, cẩm nang y khoa, trang tin ngành

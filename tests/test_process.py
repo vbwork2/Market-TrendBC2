@@ -3,6 +3,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -117,6 +118,18 @@ def test_unverified_output_never_publishes(engine) -> None:
         assert all(domain.published_run_id is None for domain in session.scalars(select(Domain)))
         assert not any(e.valid for e in session.scalars(select(EnrichmentRun)))
     assert published_rows(engine, demo=False) == []
+
+
+@pytest.mark.parametrize("provider", ["llm", "embedding"])
+def test_live_processing_does_not_fall_back_to_fake_clients(engine, monkeypatch, provider):
+    seed(engine)
+    monkeypatch.setenv("LLM_PROVIDER", "openai" if provider == "embedding" else "fake")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
+    with pytest.raises(ValueError, match="giả"):
+        run_processing(engine, load_config())
+    with Session(engine) as session:
+        assert list(session.scalars(select(CrawlRun.id))) == ["collect-1"]
+        assert not list(session.scalars(select(Article)))
 
 
 def test_single_stream_scope_is_held(engine) -> None:

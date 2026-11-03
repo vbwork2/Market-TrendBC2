@@ -2,7 +2,23 @@
 
 > Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
 
+> Cập nhật demo 03/11/2026: dashboard và job tuần dùng dữ liệu thật, không tự nạp fixture.
+> Trang Thu thập dữ liệu hiển thị metadata bài đã thu để kiểm tra; tóm tắt, Excel và email vẫn qua
+> publish gate. Phê duyệt blocklist và nguồn trong phiên được ghi ở `open_decisions.md`.
+
 ## Tóm tắt
+
+Cập nhật web app 03/11/2026: Streamlit có chín trang (Luồng E2E, Tổng quan kỳ,
+Thu thập dữ liệu, Xử lý AI, Kiểm tra xuất bản, Danh sách tin, Xu hướng, Báo cáo,
+Vận hành). Thu thập, xử lý và xem gate có trang riêng, chỉ hiển thị thao tác tương ứng.
+Chuyển trang chỉ điều hướng, không tự chạy job; gate không có nút bỏ qua hay publish thủ công.
+Thao tác E2E trong dashboard giữ một khóa
+suốt thu thập và xử lý; lỗi xử lý giữ bài đã thu. Thư viện hỗ trợ tìm kiếm không dấu,
+sắp xếp, phân trang và phản hồi lưu DB. `dashboard/reports.py` chỉ truy vấn kỳ thật
+đã xuất bản để tạo Excel và email xem trước; không gửi mail hay ghi ledger gửi tuần.
+`compose.embedding.yml` là dịch vụ BGE-M3 CPU local tùy chọn, giao tiếp qua `/embed`
+với adapter hiện có. Nút kiểm tra endpoint dùng đầu vào kiểm tra cố định, không gửi bài gốc.
+Giới hạn hiện tại: thao tác web đồng bộ, khóa chưa chia sẻ với CLI/scheduler/nhiều tiến trình.
 
 MVP BC02 là pipeline tự động chạy hằng tuần: thu thập tin công khai cho 2 scope, xử lý bằng AI và hiển thị trên dashboard nội bộ. MVP gồm ở cữ và chăm sóc sau sinh; mỗi scope là một cấu hình riêng, nên sau khi xong luồng MVP có thể thêm scope mà không sửa pipeline. Dự kiến hoàn thành trong 4 tuần, từ 03/11 đến 29/11/2026.
 
@@ -113,7 +129,7 @@ Chọn extractor theo ngôn ngữ vì [đánh giá tại SIGIR 2025](https://dia
 | Danh sách cấm | Kiểm tra mọi URL, gồm cả URL sau chuyển hướng |
 | Robots.txt | Tôn trọng; không đọc được thì bỏ qua nguồn và ghi log |
 | Tốc độ | Tối đa 1 yêu cầu mỗi 2 giây cho mỗi domain |
-| Danh tính | User-Agent ghi rõ tên hệ thống và email liên hệ |
+| Danh tính | User-Agent ghi rõ tên hệ thống; email liên hệ tùy chọn theo quyết định ngày 03/11/2026 |
 | Đăng nhập, CAPTCHA | Không đăng nhập, không giải CAPTCHA, không xoay proxy để né chặn |
 | HTTP 403 hoặc 429 | 403 dừng nguồn; 429 chờ theo `Retry-After` rồi thử lại tối đa 3 lần |
 | Dữ liệu cá nhân | Không lưu tên người dùng, avatar hay ID tài khoản từ bình luận |
@@ -288,10 +304,14 @@ Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh
 
 | Trang | Nội dung | Thay cho |
 | --- | --- | --- |
-| Luồng E2E | 6 bước từ nguồn đến dashboard với số liệu thật: nguồn, phễu thu thập theo nguồn, kho thô, xử lý AI, kết quả từng điều kiện của publish gate, kỳ đang hiển thị. Kèm danh sách điều kiện chạy thật. Chỉ hiện số đếm và cấu hình, không hiện nội dung bài chưa qua publish gate | Mở rộng so với BC02 |
+| Luồng E2E | Tiến trình tổng thể, nút chạy toàn bộ và lối mở từng chức năng | Mở rộng so với BC02 |
+| Thu thập dữ liệu | Chạy thu thập, metadata bài đã lưu, phễu theo nguồn và danh sách nguồn; không hiện toàn văn hoặc gọi AI | Đầu vào pipeline |
+| Xử lý AI | Chạy xử lý bài đã thu, kiểm tra kết nối BGE-M3, số tin, lỗi và chi phí; không tự thu thập lại | Xử lý pipeline |
+| Kiểm tra xuất bản | Kết quả từng điều kiện của publish gate, điều kiện cấu hình và kỳ đang hiển thị; chỉ đọc, không có nút bỏ qua gate | Kiểm soát chất lượng |
 | Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia. Thông báo khi tuần không có tin mới hoặc kỳ bị publish gate giữ lại | Nội dung email BC02 |
 | Danh sách tin | Bảng tin theo điểm, bộ lọc. Chi tiết gồm tóm tắt, chiều thông tin, quốc gia, ngôn ngữ gốc, ngày đăng, ngày thu thập, số nguồn độc lập, link gốc và link đã gộp, thông số sản phẩm, phản hồi nổi bật, dữ liệu mâu thuẫn, cờ "Cần kiểm tra" kèm lý do | Sheet 1 |
 | Xu hướng | Số tin theo tuần và chủ đề cho từng scope; bảng tín hiệu so kỳ mới nhất với trung bình 4 kỳ trước, kèm quốc gia và link đối chiếu. Nhãn Tăng/Giảm chỉ hiện khi đủ 8 kỳ | Mở rộng so với BC02 |
+| Báo cáo | Tải Excel hai sheet và email xem trước từ kỳ đã xuất bản; không gửi SMTP khi tải | Bàn giao báo cáo |
 | Vận hành | Theo từng luồng: số tin thu được, bị loại (kèm lý do), còn lại, tỷ lệ bị loại; số bài vào bước xử lý theo luồng; tỷ lệ tuần có cập nhật của từng scope; lỗi theo nguồn | Sheet 2, chỉ số Mục 2.2 |
 
 **Bộ lọc chung:** scope, kỳ, chiều thông tin, quốc gia, ngôn ngữ gốc, tầng nguồn, cờ cần kiểm tra.

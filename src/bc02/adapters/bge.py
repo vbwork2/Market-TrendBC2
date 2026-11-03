@@ -1,8 +1,12 @@
 """Self-hosted BGE-M3 using the Text Embeddings Inference /embed endpoint."""
 
+import math
 import os
+from typing import Any
 
 import httpx
+
+from bc02.config import Configuration
 
 
 class BGEClient:
@@ -21,7 +25,26 @@ class BGEClient:
         else:
             response = self.http.post(self.url.rstrip("/") + "/embed", json={"inputs": text})
         response.raise_for_status()
-        vector = [float(value) for value in response.json()[0]]
+        payload = response.json()
+        if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], list):
+            raise ValueError("BGE-M3 must return one vector")
+        try:
+            vector = [float(value) for value in payload[0]]
+        except (TypeError, ValueError):
+            raise ValueError("BGE-M3 returned invalid vector values") from None
         if len(vector) != 1024:
             raise ValueError("BGE-M3 must return 1024 dimensions")
+        if not all(math.isfinite(value) for value in vector):
+            raise ValueError("BGE-M3 returned non-finite values")
         return vector
+
+
+def check_connection(config: Configuration) -> dict[str, Any]:
+    """Use a short, fixed input to validate the configured real embedding service."""
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+        raise ValueError("Set EMBEDDING_PROVIDER=bge_m3")
+    vector = BGEClient().embed("BC02 embedding connection check")
+    dimensions = config.pipeline.embedding["dimensions"]
+    if len(vector) != dimensions:
+        raise ValueError("Embedding dimension mismatch")
+    return {"ok": True, "model": BGEClient.model, "dimensions": len(vector)}

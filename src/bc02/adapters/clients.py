@@ -142,6 +142,15 @@ def embedding_client() -> EmbeddingClient:
     return FakeEmbeddingClient()
 
 
+def live_clients() -> tuple[LLMClient, EmbeddingClient]:
+    """Build real providers before a live batch can write any processing records."""
+    if os.getenv("LLM_PROVIDER") != "openai":
+        raise ValueError("Cần LLM_PROVIDER=openai; xử lý thật không dùng LLM giả.")
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+        raise ValueError("Cần EMBEDDING_PROVIDER=bge_m3; xử lý thật không dùng embedding giả.")
+    return llm_client(), embedding_client()
+
+
 RELATED_MARKER = "[Bài liên quan] URL: "
 
 

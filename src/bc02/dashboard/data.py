@@ -1,7 +1,7 @@
 """Read model for the E2E flow page: the contract the front-end needs from any backend.
 
-Every view is an aggregate or configuration value. Raw article text and titles never cross
-this boundary; article content reaches the dashboard only through published snapshots.
+Collected document metadata is available for inspection. Raw article text never crosses
+this boundary; summaries reach the dashboard only through published snapshots.
 """
 
 import os
@@ -13,7 +13,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import Configuration
-from bc02.db.models import Article, CrawlRun, RawDocument
+from bc02.db.models import Article, CrawlRun, RawDocument, SourceRow
 
 COLLECTION_STATUSES = ("collected", "empty")
 PROCESSING_STATUSES = ("processing", "published", "held")
@@ -68,6 +68,19 @@ class RawInventory:
 
 
 @dataclass(frozen=True)
+class CollectedDocument:
+    title: str
+    url: str
+    source: str
+    published: str
+    collected_at: datetime
+    last_seen_at: datetime
+    language: str
+    scopes: tuple[str, ...]
+    processed: bool
+
+
+@dataclass(frozen=True)
 class GateCheck:
     id: str
     label: str
@@ -106,6 +119,7 @@ class FlowData(Protocol):
     def sources(self) -> list[SourceView]: ...
     def latest_collection(self) -> CollectionView | None: ...
     def raw_inventory(self) -> RawInventory: ...
+    def collected_documents(self) -> list[CollectedDocument]: ...
     def latest_processing(self) -> ProcessingView | None: ...
     def readiness(self) -> list[Readiness]: ...
     def publications(self) -> list[ScopePublication]: ...
@@ -168,11 +182,11 @@ class DatabaseFlowData:
     def raw_inventory(self) -> RawInventory:
         with Session(self.engine) as session:
             live = (
-                select(RawDocument)
+                select(RawDocument.id, RawDocument.source_id, RawDocument.details)
                 .join(CrawlRun, CrawlRun.id == RawDocument.run_id)
                 .where(CrawlRun.fixture.is_(False))
             )
-            documents = list(session.scalars(live))
+            documents = list(session.execute(live))
             processed = set(
                 session.scalars(
                     select(Article.id).where(Article.id.in_([doc.id for doc in documents]))
@@ -194,6 +208,41 @@ class DatabaseFlowData:
             by_source=by_source,
             by_scope=by_scope,
         )
+
+    def collected_documents(self) -> list[CollectedDocument]:
+        """Select metadata only; never load raw text into the dashboard process."""
+        missing = str(self.config.pipeline.extraction["missing_value"])
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(
+                    RawDocument.canonical_url,
+                    RawDocument.details,
+                    RawDocument.last_seen_at,
+                    CrawlRun.started_at,
+                    SourceRow.name,
+                    Article.id,
+                )
+                .join(CrawlRun, CrawlRun.id == RawDocument.run_id)
+                .join(SourceRow, SourceRow.id == RawDocument.source_id)
+                .outerjoin(Article, Article.id == RawDocument.id)
+                .where(CrawlRun.fixture.is_(False))
+                .order_by(RawDocument.last_seen_at.desc(), RawDocument.id)
+                .limit(self.config.pipeline.dashboard.collected_preview_rows)
+            ).mappings()
+            return [
+                CollectedDocument(
+                    title=str(row["details"].get("title") or missing),
+                    url=row["canonical_url"],
+                    source=row["name"],
+                    published=str(row["details"].get("published") or missing),
+                    collected_at=row["started_at"],
+                    last_seen_at=row["last_seen_at"],
+                    language=str(row["details"].get("language") or missing),
+                    scopes=tuple(row["details"].get("candidate_scopes", [])),
+                    processed=row["id"] is not None,
+                )
+                for row in rows
+            ]
 
     def latest_processing(self) -> ProcessingView | None:
         run = self.latest_run(PROCESSING_STATUSES)
@@ -221,7 +270,6 @@ class DatabaseFlowData:
         streams = sorted(
             {source.stream for source in self.config.sources.sources if source.enabled}
         )
-        contact = os.getenv("CONTACT_EMAIL", "")
         provider = os.getenv("LLM_PROVIDER", "fake")
         # Report only whether secrets exist; never read their values into the page.
         llm_ready = provider == "openai" and all(
@@ -242,16 +290,16 @@ class DatabaseFlowData:
                 self.config.sources.review_status == "approved",
             ),
             Readiness(
-                "contact",
-                "Email liên hệ thật cho User-Agent",
-                "Đã đặt" if contact and "example" not in contact else "Đang dùng giá trị mẫu",
-                bool(contact) and "example" not in contact,
-            ),
-            Readiness(
                 "llm",
                 "LLM đã duyệt để trích xuất và kiểm chứng",
                 f"LLM_PROVIDER={provider}" + ("" if llm_ready else ", thiếu cấu hình"),
                 llm_ready,
+            ),
+            Readiness(
+                "embedding",
+                "Embedding BGE-M3 thật",
+                "Đã cấu hình" if os.getenv("BGE_M3_URL") else "Thiếu endpoint BGE-M3",
+                os.getenv("EMBEDDING_PROVIDER") == "bge_m3" and bool(os.getenv("BGE_M3_URL")),
             ),
             Readiness(
                 "streams",

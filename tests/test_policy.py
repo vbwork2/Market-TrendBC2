@@ -48,6 +48,29 @@ def test_missing_blocklist(tmp_path: Path) -> None:
         Blocklist(tmp_path / "missing.txt")
 
 
+@pytest.mark.parametrize("contact", ["", "   "])
+def test_collection_without_contact_keeps_system_user_agent(tmp_path: Path, contact: str) -> None:
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(200, text="Article", headers={"content-type": "text/plain"})
+
+    path = tmp_path / "blocklist.txt"
+    path.write_text("blocked.invalid\n", encoding="utf-8")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        policy = PolicyClient(
+            http, Blocklist(path), load_config().pipeline.crawler, contact, sleep=lambda _: None
+        )
+        assert policy.get("https://allowed.invalid/article", "source").status_code == 200
+        assert all(request.headers["User-Agent"] == "BC02/0.1" for request in requests)
+        with pytest.raises(PolicyDenied, match="Blocked"):
+            policy.get("https://blocked.invalid/article", "source")
+    assert len(requests) == 2
+
+
 def test_unreadable_robots_stops_source(tmp_path: Path, caplog) -> None:
     requested = []
 

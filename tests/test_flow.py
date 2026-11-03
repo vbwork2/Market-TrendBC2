@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
 from test_process import TEXT, VerifiedLLM, process, seed
@@ -88,14 +89,17 @@ def test_readiness_reports_secret_presence_only(engine, monkeypatch) -> None:
     assert all("secret-key-value" not in item.detail for item in readiness.values())
 
 
-def test_flow_page_never_shows_unpublished_content(engine, monkeypatch) -> None:
+def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch) -> None:
     seed_collection(engine)
     process(engine, llm=FakeLLMClient())
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
     assert app.header[0].value == "Luồng E2E"
+    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    assert not app.exception
     texts = [
         str(element.value)
         for kind in ("markdown", "caption", "info", "warning", "success", "metric")
@@ -103,5 +107,26 @@ def test_flow_page_never_shows_unpublished_content(engine, monkeypatch) -> None:
     ]
     texts += [element.value.to_string() for element in app.dataframe]
     rendered = "\n".join(texts)
-    assert "Tin thật" not in rendered and TEXT.split("\n")[0] not in rendered
+    assert "Tin thật" in rendered and TEXT.split("\n")[0] not in rendered
+    app.sidebar.radio[0].set_value("Kiểm tra xuất bản").run()
+    rendered = "\n".join(str(element.value) for element in app.markdown)
     assert "giữ kỳ cũ" in rendered
+
+
+def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) -> None:
+    seed_collection(engine)
+    run_fixture(engine, load_config())
+    statements = []
+
+    def record(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    config = load_config()
+    config.pipeline.dashboard.collected_preview_rows = 2
+    data = DatabaseFlowData(engine, config)
+    docs = data.collected_documents()
+    inventory = data.raw_inventory()
+    assert len(docs) == 2 and inventory.total == 3
+    assert all(doc.title == "Tin thật" and not doc.processed for doc in docs)
+    assert not any("raw_documents.text" in statement for statement in statements)

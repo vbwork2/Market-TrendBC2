@@ -12,9 +12,8 @@ from sqlalchemy.orm import Session
 from bc02.adapters.clients import (
     EmbeddingClient,
     LLMClient,
-    embedding_client,
     enrich,
-    llm_client,
+    live_clients,
 )
 from bc02.config import Configuration
 from bc02.db.models import (
@@ -55,8 +54,10 @@ def run_processing(
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any DB writes.
     blocklist = Blocklist(root / "blocklist.txt")
-    llm = llm or llm_client()
-    embedding = embedding or embedding_client()
+    if llm is None or embedding is None:
+        real_llm, real_embedding = live_clients()
+        llm = llm or real_llm
+        embedding = embedding or real_embedding
     settings = config.pipeline
     missing = settings.extraction["missing_value"]
     review_flag = settings.extraction["review_flag"]

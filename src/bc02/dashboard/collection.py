@@ -1,8 +1,10 @@
-"""Manual collection controls with offline demo clients and live policy checks."""
+"""Manual live collection and processing controls, without fixture fallback."""
 
 import logging
 import os
 from _thread import LockType
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 
@@ -11,15 +13,54 @@ import streamlit as st
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from bc02.adapters.clients import FakeEmbeddingClient, FakeLLMClient
+from bc02.adapters.bge import check_connection
+from bc02.adapters.clients import live_clients
 from bc02.config import Configuration
+from bc02.dashboard.reports import ReportBundle, published_report
+from bc02.dashboard.repository import published_rows
 from bc02.db.models import CrawlRun
 from bc02.pipeline.collect import run_collection
+from bc02.pipeline.process import run_processing
 from bc02.pipeline.progress import CollectionProgress, ProgressCallback
-from bc02.pipeline.runner import run_fixture
 from bc02.policy.gate import Blocklist
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class WorkflowResult:
+    collection_id: str
+    processing_id: str
+    report: ReportBundle | None
+
+
+def run_dashboard_workflow(
+    engine: Engine,
+    config: Configuration,
+    on_progress: ProgressCallback | None = None,
+    on_stage: Callable[[str, str], None] | None = None,
+    root: Path = Path("config"),
+) -> WorkflowResult:
+    """Hold one lock across collection, real AI processing and published report creation."""
+    lock = collection_lock(engine.url.render_as_string(hide_password=False))
+    if not lock.acquire(blocking=False):
+        raise PermissionError("Đang có lượt thu thập hoặc xử lý khác. Vui lòng chờ hoàn tất.")
+    try:
+        # Check both stages before spending any network requests or provider budget.
+        reason = collection_blocker(config, root) or processing_blocker(config, root)
+        if reason:
+            raise PermissionError(reason)
+        with httpx.Client(timeout=config.pipeline.crawler.request_timeout_seconds) as http:
+            collected = run_collection(engine, config, http, root=root, on_progress=on_progress)
+        if on_stage:
+            on_stage("collected", collected)
+        processed = run_processing(engine, config, root)
+        if on_stage:
+            on_stage("processed", processed)
+        report = published_report(engine, config) if published_rows(engine, False) else None
+        return WorkflowResult(collected, processed, report)
+    finally:
+        lock.release()
 
 
 @st.cache_resource
@@ -28,22 +69,15 @@ def collection_lock(database: str) -> LockType:
     return Lock()
 
 
-def collection_blocker(
-    config: Configuration, demo: bool, root: Path = Path("config")
-) -> str | None:
+def collection_blocker(config: Configuration, root: Path = Path("config")) -> str | None:
     try:
         Blocklist(root / "blocklist.txt")
     except (OSError, UnicodeError):
         return "Không đọc được blocklist. Thu thập bị khóa."
-    if demo:
-        return None
     if os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
-        return "Blocklist chưa được duyệt. Chỉ được chạy dữ liệu mẫu."
+        return "Blocklist chưa được duyệt. Chưa được thu thập thật."
     if config.sources.review_status != "approved":
         return "Danh sách nguồn chưa được rà soát và duyệt."
-    contact = os.getenv("CONTACT_EMAIL", "")
-    if "@" not in contact or "example" in contact.lower():
-        return "Cần email liên hệ thật cho User-Agent trước khi thu thập."
     if not any(source.enabled for source in config.sources.sources):
         return "Chưa có nguồn được bật để thu thập."
     return None
@@ -52,7 +86,6 @@ def collection_blocker(
 def run_dashboard_collection(
     engine: Engine,
     config: Configuration,
-    demo: bool,
     on_progress: ProgressCallback | None = None,
     root: Path = Path("config"),
 ) -> str:
@@ -60,41 +93,160 @@ def run_dashboard_collection(
     if not lock.acquire(blocking=False):
         raise PermissionError("Đang có lượt thu thập khác. Vui lòng chờ hoàn tất.")
     try:
-        reason = collection_blocker(config, demo, root)
+        reason = collection_blocker(config, root)
         if reason:
             raise PermissionError(reason)
-        if demo:
-            # Explicit fake clients prevent environment settings from enabling paid APIs.
-            return run_fixture(
-                engine,
-                config,
-                root,
-                llm=FakeLLMClient(),
-                embedding=FakeEmbeddingClient(),
-                on_progress=on_progress,
-            )
         with httpx.Client(timeout=config.pipeline.crawler.request_timeout_seconds) as http:
             return run_collection(engine, config, http, root=root, on_progress=on_progress)
     finally:
         lock.release()
 
 
-def render_collection_controls(engine: Engine, config: Configuration, demo: bool) -> None:
-    st.subheader("Chạy thu thập")
-    if demo:
-        st.caption(
-            "DEMO: thu thập từ 4 nguồn giả lập, sau đó xử lý mẫu và kiểm tra publish gate. "
-            "Không truy cập website thật hoặc gọi API trả phí."
-        )
-    else:
-        st.caption(
-            "Thu thập các nguồn đã bật và được duyệt. Kết quả lưu vào kho thô; "
-            "tin chỉ lên dashboard sau bước xử lý AI và publish gate."
-        )
-    reason = collection_blocker(config, demo)
+def processing_blocker(config: Configuration, root: Path = Path("config")) -> str | None:
+    try:
+        Blocklist(root / "blocklist.txt")
+    except (OSError, UnicodeError):
+        return "Không đọc được blocklist. Xử lý bị khóa."
+    if os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
+        return "Blocklist chưa được duyệt. Chưa được xử lý thật."
+    if os.getenv("LLM_PROVIDER") != "openai":
+        return "Cần LLM_PROVIDER=openai để trích xuất và kiểm chứng thật."
+    required = (
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+        "OPENAI_INPUT_USD_PER_MILLION",
+        "OPENAI_OUTPUT_USD_PER_MILLION",
+    )
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        return "Thiếu cấu hình AI thật: " + ", ".join(missing) + "."
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3" or not os.getenv("BGE_M3_URL"):
+        return "Cần EMBEDDING_PROVIDER=bge_m3 và BGE_M3_URL cho embedding thật."
+    try:
+        live_clients()
+    except ValueError:
+        return "Cấu hình AI không hợp lệ. Kiểm tra model, đơn giá dương và endpoint đã duyệt."
+    return None
+
+
+def run_dashboard_processing(
+    engine: Engine, config: Configuration, root: Path = Path("config")
+) -> str:
+    lock = collection_lock(engine.url.render_as_string(hide_password=False))
+    if not lock.acquire(blocking=False):
+        raise PermissionError("Đang có lượt thu thập hoặc xử lý khác. Vui lòng chờ hoàn tất.")
+    try:
+        reason = processing_blocker(config, root)
+        if reason:
+            raise PermissionError(reason)
+        return run_processing(engine, config, root)
+    finally:
+        lock.release()
+
+
+def render_workflow_controls(engine: Engine, config: Configuration) -> None:
+    st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
+    st.caption(
+        "Thu thập nguồn đã duyệt → gộp tin và kiểm chứng AI → publish gate → Excel. "
+        "Báo cáo dùng kỳ đã xuất bản của từng scope. Email tải xuống là bản xem trước."
+    )
+    workflow_reason = collection_blocker(config) or processing_blocker(config)
     busy = collection_lock(engine.url.render_as_string(hide_password=False)).locked()
-    label = "Chạy thu thập mẫu" if demo else "Chạy thu thập"
-    clicked = st.button(label, key="start_collection", disabled=bool(reason) or busy)
+    if st.button(
+        "Chạy toàn bộ luồng E2E",
+        key="start_workflow",
+        type="primary",
+        disabled=bool(workflow_reason) or busy,
+    ):
+        st.session_state.pop("collection_run_id", None)
+        st.session_state.pop("processing_run_id", None)
+        with st.status("1/3 · Đang thu thập nguồn", expanded=True) as status:
+            progress = st.progress(0.0, text="Đang chuẩn bị thu thập")
+
+            def workflow_progress(event: CollectionProgress) -> None:
+                progress.progress(
+                    event.completed / event.total if event.total else 1.0,
+                    text=f"Thu thập: {event.completed}/{event.total} nguồn đã duyệt",
+                )
+
+            def stage_complete(stage: str, run_id: str) -> None:
+                if stage == "collected":
+                    st.session_state["collection_run_id"] = run_id
+                    status.write("Đã lưu lượt thu thập. Bắt đầu xử lý AI thật.")
+                    status.update(label="2/3 · Đang xử lý và kiểm chứng AI")
+                else:
+                    st.session_state["processing_run_id"] = run_id
+                    status.update(label="3/3 · Đang kiểm tra dữ liệu báo cáo")
+
+            try:
+                result = run_dashboard_workflow(engine, config, workflow_progress, stage_complete)
+            except PermissionError as exc:
+                status.update(label="Chưa thể chạy E2E", state="error")
+                st.error(str(exc))
+            except Exception:
+                logger.exception("Dashboard workflow failed")
+                status.update(label="Luồng E2E chưa hoàn tất", state="error")
+                st.error(
+                    "Lượt chạy gặp lỗi. Dữ liệu đã thu vẫn được giữ; có thể chạy riêng bước AI "
+                    "sau khi kiểm tra nhật ký máy chủ."
+                )
+            else:
+                status.update(label="Đã hoàn tất luồng E2E", state="complete")
+                if result.report is None:
+                    st.warning("Luồng đã chạy xong; chưa có dữ liệu đạt gate để tải Excel.")
+                else:
+                    st.success("Báo cáo đã sẵn sàng tại trang Báo cáo.")
+    if workflow_reason:
+        st.caption("Cần hoàn tất cấu hình trước khi chạy toàn bộ: " + workflow_reason)
+    st.caption(
+        f"Hạn mức mỗi lượt: {config.pipeline.llm.max_calls_per_run} lần gọi AI, "
+        f"tối đa {config.pipeline.llm.max_cost_usd_per_run:g} USD. "
+        "Giữ trang mở khi đang chạy. Có thể tiếp tục từng bước ở các trang riêng."
+    )
+
+
+def render_embedding_setup(config: Configuration) -> None:
+    with st.expander("BGE-M3 là gì? Kết nối bộ gộp tin", expanded=False):
+        st.write(
+            "BGE-M3 giúp nhận ra các bài có nội dung tương tự để gộp thành một tin. "
+            "OpenAI thực hiện phần trích xuất và kiểm chứng tóm tắt. "
+            "BGE-M3 chạy trên máy hoặc máy chủ riêng theo thiết kế dự án."
+        )
+        st.caption(
+            "Có sẵn cấu hình Docker chạy CPU, không cần chiếm VRAM. Lần đầu tải model "
+            "và image cần vài GB dung lượng, thời gian tùy mạng. Tốc độ chưa được đo trên máy này."
+        )
+        st.code(
+            "docker compose -f compose.embedding.yml up -d\n"
+            "docker compose -f compose.embedding.yml logs -f bge-m3",
+            language="bat",
+        )
+        st.caption("Với dashboard chạy bằng run.cmd, đặt trong .env rồi khởi động lại dashboard:")
+        st.code("EMBEDDING_PROVIDER=bge_m3\nBGE_M3_URL=http://127.0.0.1:8080", language="dotenv")
+        if st.button(
+            "Kiểm tra kết nối BGE-M3",
+            key="check_embedding",
+            disabled=not bool(os.getenv("BGE_M3_URL")),
+        ):
+            try:
+                with st.spinner("Đang kiểm tra dịch vụ gộp tin"):
+                    checked = check_connection(config)
+            except Exception:
+                logger.exception("Embedding connection check failed")
+                st.error("BGE-M3 chưa sẵn sàng. Kiểm tra endpoint và nhật ký dịch vụ.")
+            else:
+                st.success(f"BGE-M3 đã kết nối, trả {checked['dimensions']} chiều.")
+
+
+def render_collection_controls(engine: Engine, config: Configuration) -> None:
+    st.subheader("Chạy thu thập")
+    st.caption(
+        "Thu thập thật từ các nguồn đang bật, không dùng dữ liệu mẫu. "
+        "Danh sách bài đã lấy hiện bên dưới; tóm tắt được xuất bản sau xử lý AI và publish gate."
+    )
+    reason = collection_blocker(config)
+    busy = collection_lock(engine.url.render_as_string(hide_password=False)).locked()
+    clicked = st.button("Chạy thu thập thật", key="start_collection", disabled=bool(reason) or busy)
     if reason:
         st.warning(reason)
     elif busy:
@@ -110,7 +262,6 @@ def render_collection_controls(engine: Engine, config: Configuration, demo: bool
                     "discovering": "Đang đọc danh sách bài",
                     "fetching": "Đang tải bài",
                     "source_complete": "Đã duyệt nguồn",
-                    "processing": "Đang xử lý mẫu và kiểm tra publish gate",
                     "complete": "Đã hoàn tất",
                 }
                 bar.progress(
@@ -126,7 +277,7 @@ def render_collection_controls(engine: Engine, config: Configuration, demo: bool
                     )
 
             try:
-                run_id = run_dashboard_collection(engine, config, demo, update)
+                run_id = run_dashboard_collection(engine, config, update)
             except PermissionError as exc:
                 status.update(label="Chưa thể chạy thu thập", state="error")
                 st.error(str(exc))
@@ -142,10 +293,10 @@ def render_collection_controls(engine: Engine, config: Configuration, demo: bool
     if previous_run_id:
         with Session(engine) as session:
             run = session.get(CrawlRun, previous_run_id)
-            if run is not None and run.fixture == demo:
+            if run is not None and not run.fixture:
                 st.success(f"Đã hoàn tất lượt thu thập: {run.id}")
                 if run.status == "held":
-                    st.warning("Kỳ mẫu chưa đạt publish gate. Dashboard giữ kỳ đã đạt trước đó.")
+                    st.warning("Kỳ chưa đạt publish gate. Dashboard giữ kỳ đã đạt trước đó.")
                 stats = run.metrics.get("sources", {})
                 st.dataframe(
                     [
@@ -161,7 +312,39 @@ def render_collection_controls(engine: Engine, config: Configuration, demo: bool
                     ],
                     hide_index=True,
                 )
-                if not demo:
-                    st.info(
-                        "Bài thô đã lưu. Cần chạy xử lý AI và publish gate trước khi hiển thị tin."
-                    )
+                st.info("Bài đã lưu. Chạy xử lý AI để tạo tóm tắt và kiểm tra publish gate.")
+
+
+def render_processing_controls(engine: Engine, config: Configuration) -> None:
+    st.subheader("Chạy xử lý AI")
+    reason = processing_blocker(config)
+    busy = collection_lock(engine.url.render_as_string(hide_password=False)).locked()
+    if st.button(
+        "Xử lý AI thật và kiểm tra publish gate",
+        key="start_processing",
+        disabled=bool(reason) or busy,
+    ):
+        try:
+            with st.spinner("Đang gộp tin, trích xuất và kiểm chứng với bài gốc"):
+                run_id = run_dashboard_processing(engine, config)
+        except PermissionError as exc:
+            st.error(str(exc))
+        except Exception:
+            logger.exception("Dashboard processing failed")
+            st.error("Xử lý AI gặp lỗi. Kiểm tra nhật ký máy chủ rồi thử lại.")
+        else:
+            st.session_state["processing_run_id"] = run_id
+    if reason:
+        st.warning(reason)
+    previous = st.session_state.get("processing_run_id")
+    if previous:
+        with Session(engine) as session:
+            processed = session.get(CrawlRun, previous)
+            if processed is not None and not processed.fixture:
+                publication = processed.metrics.get("publication", {})
+                count = sum(bool(value) for value in publication.values())
+                st.success(f"Đã hoàn tất kỳ xử lý: {previous}.")
+                if count:
+                    st.info(f"{count}/{len(publication)} scope được xuất bản. Xem trang Báo cáo.")
+                else:
+                    st.warning("Kỳ xử lý chưa đạt publish gate. Báo cáo giữ kỳ đã đạt trước đó.")

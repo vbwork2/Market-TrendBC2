@@ -36,7 +36,7 @@ Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhán
 - `BLOCKLIST_APPROVED=false` thì chỉ chạy dữ liệu thử và không mở dashboard cho người dùng.
 - Tôn trọng `robots.txt`. Không đọc được thì bỏ qua nguồn và ghi log.
 - Tối đa 1 yêu cầu mỗi 2 giây cho mỗi domain.
-- Dùng User-Agent có tên hệ thống và email liên hệ từ biến môi trường.
+- Dùng User-Agent có tên hệ thống. Email liên hệ từ biến môi trường là tùy chọn theo xác nhận của người dùng ngày 03/11/2026; thiếu email không chặn thu thập.
 - Không đăng nhập, không giải CAPTCHA, không xoay proxy để né chặn.
 - HTTP 403 thì dừng nguồn. HTTP 429 thì chờ theo `Retry-After`, thử lại tối đa 3 lần.
 - Chỉ lấy văn bản. Không lấy dữ liệu từ ảnh, video.

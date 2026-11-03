@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from bc02.adapters.clients import enrich
-from bc02.adapters.openai import OpenAIClient
+from bc02.adapters.openai import OpenAIClient, check_connection
 from bc02.config import load_config
 from bc02.fixtures import TEXT
 
@@ -59,6 +59,7 @@ def responses(*outputs: dict):
 
 @pytest.fixture
 def openai_env(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_MODEL", "test-model")
     monkeypatch.setenv("OPENAI_INPUT_USD_PER_MILLION", "1")
@@ -105,3 +106,66 @@ def test_topics_outside_domain_pack_are_rejected(openai_env) -> None:
     handler, _ = responses(draft(["invented_topic"]), verdict)
     with pytest.raises(ValueError, match="Topics"):
         run(handler)
+
+
+def test_connection_check_uses_one_bounded_call_and_persists_safe_audit(openai_env, tmp_path):
+    settings = load_config().pipeline.llm
+    settings.check_output_dir = tmp_path
+    handler, calls = responses({"ok": True})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        report = check_connection(settings, http)
+    assert report["ok"] is True and report["model"] == "test-model"
+    assert report["cost_usd"] > 0 and report["usage"]["input_tokens"] == 100
+    assert len(calls) == 1 and calls[0]["max_output_tokens"] == settings.check_max_output_tokens
+    audit = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
+    assert json.loads(audit) == report
+    assert "test-key" not in audit and settings.check_prompt not in audit
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
+def test_connection_check_reports_status_without_response_secrets(openai_env, tmp_path, status):
+    settings = load_config().pipeline.llm
+    settings.check_output_dir = tmp_path
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(status, text="test-key private source text")
+            )
+        ) as http,
+        pytest.raises(ValueError, match=f"HTTP {status}") as error,
+    ):
+        check_connection(settings, http)
+    audit = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
+    report = json.loads(audit)
+    assert report["ok"] is False and report["http_status"] == status
+    assert report["cost_usd"] is None and report["reserved_cost_usd"] > 0
+    assert "test-key" not in str(error.value) + audit
+    assert "private source text" not in str(error.value) + audit
+
+
+def test_connection_check_rejects_fake_provider_before_http(monkeypatch, tmp_path):
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    settings = load_config().pipeline.llm
+    settings.check_output_dir = tmp_path
+    with pytest.raises(ValueError, match="never uses a fake"):
+        check_connection(settings)
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_connection_check_rejects_missing_key_without_network(openai_env, monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    settings = load_config().pipeline.llm
+    settings.check_output_dir = tmp_path
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        check_connection(settings)
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_connection_check_does_not_accept_false_success(openai_env, tmp_path):
+    settings = load_config().pipeline.llm
+    settings.check_output_dir = tmp_path
+    handler, _ = responses({"ok": False})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(ValueError, match="ok=false"):
+            check_connection(settings, http)
+    assert json.loads(next(tmp_path.glob("*.json")).read_text())["ok"] is False

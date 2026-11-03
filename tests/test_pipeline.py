@@ -60,6 +60,16 @@ def test_rerun_idempotency_and_shared_story(engine) -> None:
         assert all(domain.published_run_id == run for domain in session.scalars(select(Domain)))
 
 
+def test_explicit_fixture_is_offline_with_live_environment(engine, monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "bge_m3")
+    run_id = run_fixture(engine, load_config())
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run is not None and run.fixture and run.status == "published"
+        assert run.config["runtime"]["llm_client"] == "FakeLLMClient"
+
+
 def test_missing_blocklist_aborts_job(engine, tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         run_fixture(engine, load_config(), tmp_path)

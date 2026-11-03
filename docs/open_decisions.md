@@ -2,6 +2,44 @@
 
 Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
 
+## Demo chạy thật ngày 03/11/2026
+
+- Người dùng yêu cầu bỏ điều kiện email liên hệ. `CONTACT_EMAIL` là tùy chọn;
+  User-Agent luôn có tên BC02. Đã cập nhật quy định tương ứng trong `AGENTS.md`.
+- Người dùng yêu cầu demo không dùng mock, chức năng đã có phải chạy thật và hiện dữ liệu đã lấy.
+- Người dùng xác nhận duyệt `config/blocklist.txt` hiện tại (chưa có domain bị chặn) và toàn bộ
+  11 nguồn đang bật trong `config/sources.yaml`, cho phép chạy thu thập thật. Không bật thêm nguồn.
+  Đây là xác nhận của người dùng trong phiên làm việc, không phải bằng chứng rà soát riêng từ DPO/VinSOC.
+- Dashboard không tự nạp fixture, không đọc kỳ fixture; `DEMO_MODE` cũ không còn đổi hành vi này.
+  Job tuần thiếu phê duyệt thì bỏ qua, không tạo dữ liệu mẫu. Fixture chỉ dành cho lệnh kiểm thử tường minh.
+- Theo yêu cầu hiển thị dữ liệu đã lấy, trang Luồng E2E cho xem metadata bài chưa xuất bản:
+  tiêu đề, link, nguồn, ngày, ngôn ngữ, scope gợi ý và trạng thái xử lý. Không hiện toàn văn;
+  không coi metadata là tóm tắt đã kiểm chứng. Các trang báo cáo, Excel và email vẫn qua publish gate.
+- Thu thập và xử lý AI là hai thao tác thật riêng biệt. AI cần OpenAI đã cấu hình đầy đủ và
+  BGE-M3 tự host; thiếu cấu hình thì khóa thao tác, không thay bằng client giả.
+- Người dùng yêu cầu lệnh CMD và bổ sung cách gọi OpenAI thật. Đã thêm `run.cmd`,
+  CLI tự đọc `.env` và `openai-check` gọi một request JSON thật, không phụ thuộc BGE-M3/DB.
+  Model mẫu `gpt-5.4-mini`, đơn giá chuẩn 0,75/4,50 USD mỗi triệu input/output token,
+  đối chiếu [OpenAI Docs](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+  ngày 03/11/2026. Đây là cấu hình khởi động, chưa có đo chất lượng bằng nhãn người.
+- Chưa gửi SMTP thật; danh sách nhận và lần gửi đầu vẫn chờ xác nhận. Chưa đổi ngưỡng
+  publish gate, công thức xếp hạng, scope hoặc nguồn đang bật.
+
+## Cập nhật web app ngày 03/11/2026
+
+- Người dùng yêu cầu chuyển bản demo thành web app có chức năng E2E và cải thiện UI/UX.
+  Dashboard giữ Streamlit, hai scope và các quy tắc publish hiện có.
+- Theo yêu cầu tách chức năng, Thu thập dữ liệu, Xử lý AI và Kiểm tra xuất bản có
+  trang riêng. E2E chỉ điều phối chạy toàn bộ, có lối mở từng chức năng; chuyển trang
+  không kích hoạt thu thập/xử lý. Không đổi đầu ra hoặc điều kiện publish.
+- Thêm thao tác dashboard chạy liên tiếp thu thập → AI → gate → chuẩn bị báo cáo;
+  dùng chung khóa trong tiến trình với các thao tác riêng. Không tự gọi dữ liệu mẫu.
+- Thêm trang tải Excel hai sheet và email xem trước không người nhận từ kỳ hiện hành
+  đã xuất bản. Preview không gửi SMTP, không tạo `ReportDelivery` và không chiếm quota tuần.
+- Thêm `compose.embedding.yml` tùy chọn để chạy BGE-M3 local bằng image TEI CPU chính thức,
+  kèm lệnh/nút kiểm tra endpoint. Chưa tải model, chưa đo hiệu năng trên máy người dùng.
+  Không đổi provider embedding, trọng số, ngưỡng gate hay nguồn đã bật.
+
 ## MVP khác BRD
 
 | # | BRD | Cách MVP đang làm | Người chốt |
@@ -15,7 +53,8 @@ Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho �
 
 - BO duyệt dashboard và 2 scope.
 - Chốt D2 (cột Excel, nội dung email) và D5 (lịch gửi, danh sách người nhận). Cần máy chủ SMTP nội bộ và địa chỉ gửi do IT cấp. Trước khi chốt, email chỉ ghi vào `data/outbox`.
-- DPO và VinSOC cung cấp danh sách website bị cấm.
+- DPO và VinSOC cung cấp danh sách website bị cấm chính thức; người dùng đã duyệt danh sách
+  hiện tại để chạy thật ngày 03/11/2026, xem mục Demo chạy thật ở trên.
 - DPO xác nhận cách dùng dữ liệu công khai, điều khoản nguồn và thời hạn lưu văn bản thô 90 ngày.
 - DPO đọc điều khoản của Exa và Firecrawl. Sau đó so sánh bằng 100 truy vấn thật. Đề xuất ngày 03/11/2026 đổi sang Tavily và Exa, xem `docs/web_search_proposal.md`.
 - Chốt nhà cung cấp LLM API đã được duyệt. Ngày 03/11/2026, người dùng chọn OpenAI cho bước trích xuất và kiểm chứng (`LLM_PROVIDER=openai`). Vẫn cần DPO xác nhận điều khoản dữ liệu và chốt model, đơn giá.

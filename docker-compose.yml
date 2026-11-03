@@ -17,15 +17,15 @@ services:
     environment: &environment
       DATABASE_URL: postgresql+psycopg://bc02:${POSTGRES_PASSWORD:-bc02_local}@postgres:5432/bc02
       BLOCKLIST_APPROVED: ${BLOCKLIST_APPROVED:-false}
-      DEMO_MODE: ${DEMO_MODE:-true}
-      CONTACT_EMAIL: ${CONTACT_EMAIL:-developer@example.invalid}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       TZ: Asia/Ho_Chi_Minh
-      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       OPENAI_INPUT_USD_PER_MILLION: ${OPENAI_INPUT_USD_PER_MILLION:-0}
       OPENAI_OUTPUT_USD_PER_MILLION: ${OPENAI_OUTPUT_USD_PER_MILLION:-0}
-      EMBEDDING_PROVIDER: fake
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-bge_m3}
+      BGE_M3_URL: ${BGE_M3_URL:-}
       WEB_SEARCH_PROVIDER: fake
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-outbox}
       SMTP_HOST: ${SMTP_HOST:-}

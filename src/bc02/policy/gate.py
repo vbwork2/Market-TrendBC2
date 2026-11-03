@@ -54,16 +54,17 @@ class PolicyClient:
         client: httpx.Client,
         blocklist: Blocklist,
         settings: Crawler,
-        contact: str,
+        contact: str = "",
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if "@" not in contact:
-            raise ValueError("CONTACT_EMAIL is required")
+        contact = contact.strip()
+        if contact and "@" not in contact:
+            raise ValueError("CONTACT_EMAIL must be an email address when provided")
         self.client = client
         self.blocklist = blocklist
         self.settings = settings
-        self.user_agent = f"BC02/0.1 (contact: {contact})"
+        self.user_agent = f"BC02/0.1 (contact: {contact})" if contact else "BC02/0.1"
         self.sleep = sleep
         self.clock = clock
         self.last_request: dict[str, float] = {}

@@ -5,8 +5,9 @@ from typing import Any
 import streamlit as st
 
 from bc02.dashboard.data import CollectionView, FlowData, ProcessingView, RawInventory
+from bc02.dashboard.theme import step_cards
 
-DONE, PARTIAL, MISSING = "✅", "⚠️", "⛔"
+DONE, PARTIAL, MISSING = "Đạt", "Một phần", "Chưa đạt"
 
 
 def stage_states(
@@ -48,27 +49,19 @@ def percent(value: float) -> str:
     return f"{value:.1%}"
 
 
-def render_flow(data: FlowData) -> None:
-    st.caption(
-        "Số liệu thật của pipeline, từ nguồn đến dashboard. Trang này chỉ hiện số đếm và cấu "
-        "hình; nội dung bài chỉ lên dashboard sau khi qua publish gate."
+def render_stage_overview(data: FlowData) -> None:
+    states = stage_states(
+        sum(source.enabled for source in data.sources()),
+        data.latest_collection(),
+        data.raw_inventory(),
+        data.latest_processing(),
+        sum(item.published_run_id is not None for item in data.publications()),
     )
-    sources = data.sources()
-    collection = data.latest_collection()
-    inventory = data.raw_inventory()
-    processing = data.latest_processing()
-    publications = data.publications()
+    step_cards(states)
+
+
+def render_readiness(data: FlowData) -> None:
     readiness = data.readiness()
-    published = sum(item.published_run_id is not None for item in publications)
-    enabled = [source for source in sources if source.enabled]
-
-    states = stage_states(len(enabled), collection, inventory, processing, published)
-    # Markdown wraps on narrow screens where metric labels would be truncated.
-    for column, (index, (label, state, note)) in zip(
-        st.columns(len(states)), enumerate(states, start=1), strict=True
-    ):
-        column.markdown(f"{state} **{index}. {label}**  \n{note}")
-
     with st.expander(
         f"Điều kiện chạy thật: {sum(item.ready for item in readiness)}/{len(readiness)} đạt",
         expanded=not all(item.ready for item in readiness),
@@ -85,7 +78,11 @@ def render_flow(data: FlowData) -> None:
             hide_index=True,
         )
 
-    st.subheader("1. Nguồn")
+
+def render_sources(data: FlowData) -> None:
+    sources = data.sources()
+    enabled = [source for source in sources if source.enabled]
+    st.subheader("Nguồn được cấu hình")
     streams = sorted({source.stream for source in enabled})
     left, middle, right = st.columns(3)
     left.metric("Nguồn đang bật", f"{len(enabled)}/{len(sources)}")
@@ -108,9 +105,12 @@ def render_flow(data: FlowData) -> None:
         hide_index=True,
     )
 
-    st.subheader("2. Thu thập")
+
+def render_collection_stats(data: FlowData) -> None:
+    collection = data.latest_collection()
+    st.subheader("Kết quả thu thập")
     if collection is None:
-        st.info("Chưa có lần thu thập thật. Chạy `make crawl` sau khi blocklist được duyệt.")
+        st.info("Chưa có lần thu thập thật. Dùng nút Chạy thu thập thật ở phía trên để bắt đầu.")
     else:
         st.caption(
             f"Lần gần nhất: {collection.started_at:%Y-%m-%d %H:%M} UTC · {collection.run_id}"
@@ -143,7 +143,11 @@ def render_flow(data: FlowData) -> None:
             hide_index=True,
         )
 
-    st.subheader("3. Kho thô")
+
+def render_inventory(data: FlowData) -> None:
+    inventory = data.raw_inventory()
+    publications = data.publications()
+    st.subheader("Kho dữ liệu đầu vào")
     left, middle, right = st.columns(3)
     left.metric("Bài thô", inventory.total)
     middle.metric("Chưa xử lý", inventory.unprocessed)
@@ -159,12 +163,44 @@ def render_flow(data: FlowData) -> None:
             {names.get(scope, scope): count for scope, count in inventory.by_scope.items()},
             horizontal=True,
         )
-    st.caption(
-        "Nội dung bài thô không hiện trên dashboard. Lập trình viên xem tại "
-        "`data/crawl/<run_id>.jsonl` hoặc bảng `raw_documents`."
-    )
+    st.subheader("Bài đã thu thập")
+    documents = data.collected_documents()
+    if documents:
+        st.caption(
+            f"{len(documents)}/{inventory.total} bài gần nhất. Đây là dữ liệu đầu vào, "
+            "chưa phải báo cáo đã xuất bản; scope chỉ là gợi ý theo từ khóa."
+        )
+        st.dataframe(
+            [
+                {
+                    "Tiêu đề": doc.title,
+                    "Link gốc": doc.url,
+                    "Nguồn": doc.source,
+                    "Ngày đăng": doc.published,
+                    "Thu thập (UTC)": doc.collected_at,
+                    "Gặp gần nhất (UTC)": doc.last_seen_at,
+                    "Ngôn ngữ": doc.language,
+                    "Scope gợi ý": ", ".join(doc.scopes),
+                    "Xử lý": "Đã đưa vào xử lý AI" if doc.processed else "Chờ xử lý AI",
+                }
+                for doc in documents
+            ],
+            column_config={
+                "Tiêu đề": st.column_config.TextColumn("Tiêu đề", width="large"),
+                "Link gốc": st.column_config.LinkColumn(
+                    "Link gốc", display_text="Mở nguồn", width="small"
+                ),
+            },
+            hide_index=True,
+        )
+    else:
+        st.info("Chưa có bài thật được lưu. Bấm Chạy thu thập thật để lấy dữ liệu.")
 
-    st.subheader("4. Xử lý AI")
+
+def render_processing_stats(data: FlowData) -> None:
+    processing = data.latest_processing()
+    readiness = data.readiness()
+    st.subheader("Kết quả xử lý AI")
     if processing is None:
         llm = next(item for item in readiness if item.id == "llm")
         st.warning(
@@ -191,7 +227,11 @@ def render_flow(data: FlowData) -> None:
         ):
             column.metric(label, metrics.get(key, 0))
 
-    st.subheader("5. Publish gate")
+
+def render_publish_gate(data: FlowData) -> None:
+    processing = data.latest_processing()
+    readiness = data.readiness()
+    st.subheader("Điều kiện xuất bản")
     if processing is None or not processing.gate:
         streams_check = next(item for item in readiness if item.id == "streams")
         st.info(
@@ -216,7 +256,10 @@ def render_flow(data: FlowData) -> None:
                 hide_index=True,
             )
 
-    st.subheader("6. Dashboard")
+
+def render_publications(data: FlowData) -> None:
+    publications = data.publications()
+    st.subheader("Kỳ đang hiển thị")
     for item in publications:
         if item.published_run_id and item.published_at:
             st.success(
@@ -224,7 +267,17 @@ def render_flow(data: FlowData) -> None:
             )
         else:
             st.info(f"{item.name}: chưa có kỳ thật nào được xuất bản.")
-    st.caption(
-        "Ở chế độ DEMO, các trang Tổng quan, Danh sách tin và Xu hướng hiện dữ liệu giả lập. "
-        "Dữ liệu thật chỉ hiện ở chế độ nghiệp vụ, sau khi blocklist được duyệt."
-    )
+    st.caption("Các trang Tổng quan, Danh sách tin và Xu hướng chỉ hiện dữ liệu thật đã xuất bản.")
+
+
+def render_flow(data: FlowData, overview: bool = True) -> None:
+    """Compose the complete read-only flow for diagnostics and integration checks."""
+    if overview:
+        render_stage_overview(data)
+    render_readiness(data)
+    render_sources(data)
+    render_collection_stats(data)
+    render_inventory(data)
+    render_processing_stats(data)
+    render_publish_gate(data)
+    render_publications(data)

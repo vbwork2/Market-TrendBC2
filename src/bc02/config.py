@@ -104,6 +104,10 @@ class LLMSettings(StrictModel):
     max_stories_per_scope: int = Field(gt=0)
     max_documents_per_story: int = Field(ge=1)
     prompt_version: str
+    check_max_output_tokens: int = Field(gt=0)
+    check_prompt: str = Field(min_length=1)
+    check_prompt_version: str
+    check_output_dir: Path
 
 
 class TrendSettings(StrictModel):
@@ -122,6 +126,11 @@ class DeliverySettings(StrictModel):
     subject: str = Field(pattern=r"\{week\}")
 
 
+class DashboardSettings(StrictModel):
+    collected_preview_rows: int = Field(gt=0)
+    stories_per_page: int = Field(default=10, gt=0, le=50)
+
+
 class PipelineConfig(StrictModel):
     timezone: str
     backfill_weeks: int = Field(gt=0)
@@ -136,6 +145,7 @@ class PipelineConfig(StrictModel):
     ranking: dict[str, Any]
     publish_gate: PublishGate
     delivery: DeliverySettings
+    dashboard: DashboardSettings
     alerts: dict[str, float]
     retention: dict[str, int]
 
