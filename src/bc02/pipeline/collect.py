@@ -21,6 +21,8 @@ from bc02.connectors.base import Candidate, QueryPlan, SourceConnector
 from bc02.connectors.implementations import RssConnector, WebListConnector
 from bc02.db.models import CrawlRun, RawDocument, SourceRow, utcnow
 from bc02.pipeline.processing import canonicalize, extract
+from bc02.pipeline.progress import CollectionProgress, ProgressCallback
+from bc02.pipeline.report import stream_totals
 from bc02.pipeline.topics import discovery_keywords, scope_hints
 from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
 
@@ -72,6 +74,7 @@ def collect_source(
     config: Configuration,
     run_id: str,
     records: list[dict[str, Any]],
+    on_progress: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     stats: dict[str, Any] = {
         "stream": source.stream,
@@ -97,6 +100,8 @@ def collect_source(
     # Items from a keyword feed are topical by the publisher's own tag or search.
     from_query: set[str] = set()
     for plan in query_plans(source, config):
+        if on_progress:
+            on_progress("discovering", stats)
         try:
             found = list(connector.discover(plan))
         except (PolicyDenied, httpx.HTTPError) as exc:
@@ -125,6 +130,8 @@ def collect_source(
         if stats["fetch_attempts"] >= crawler.max_items_per_source:
             continue
         stats["fetch_attempts"] += 1
+        if on_progress:
+            on_progress("fetching", stats)
         # One bad link must not stop the source; a 403 or exhausted 429 still does.
         try:
             document = connector.fetch(candidate)
@@ -204,6 +211,7 @@ def run_collection(
     root: Path = Path("config"),
     output_dir: Path = Path("data/crawl"),
     sleep: Callable[[float], None] = time.sleep,
+    on_progress: ProgressCallback | None = None,
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any request.
     blocklist = Blocklist(root / "blocklist.txt")
@@ -218,10 +226,36 @@ def run_collection(
         run = CrawlRun(id=run_id, fixture=False, config=config.model_dump(mode="json"))
         session.add(run)
         session.commit()
-        for source in sources:
+        for index, source in enumerate(sources):
+
+            def report(
+                phase: str,
+                stats: dict[str, Any],
+                source_id: str = source.id,
+                source_index: int = index,
+            ) -> None:
+                if on_progress:
+                    on_progress(
+                        CollectionProgress(
+                            phase,
+                            source_id,
+                            source_index + int(phase == "source_complete"),
+                            len(sources),
+                            int(stats.get("discovered", 0)),
+                            int(stats.get("fetched", 0)),
+                            int(stats.get("new", 0)) + int(stats.get("duplicates", 0)),
+                            max(
+                                int(stats.get("failed", 0)) + int(stats.get("feeds_failed", 0)),
+                                int(bool(stats.get("error"))),
+                            ),
+                        )
+                    )
+
+            report("discovering", {})
             if source.connector not in LIVE_CONNECTORS or not source.url or source.render_js:
                 source_metrics[source.id] = {"stream": source.stream, "error": "Not supported"}
                 logger.warning("Source %s skipped: connector not available", source.id)
+                report("source_complete", source_metrics[source.id])
                 continue
             row = session.get(SourceRow, source.id) or SourceRow(id=source.id)
             row.name = source.name
@@ -234,20 +268,27 @@ def run_collection(
             session.merge(row)
             session.flush()
             source_metrics[source.id] = collect_source(
-                session, source, client, config, run_id, records
+                session, source, client, config, run_id, records, report
             )
             logger.info("Source %s: %s", source.id, source_metrics[source.id])
             # Commit per source so an interrupted run keeps what it already collected.
             session.commit()
+            report("source_complete", source_metrics[source.id])
         totals = {
             key: sum(int(stats.get(key, 0)) for stats in source_metrics.values())
             for key in ("discovered", "fetched", "new", "duplicates", "failed")
         }
         run.status = "collected" if records else "empty"
-        run.metrics = {**totals, "sources": source_metrics}
+        run.metrics = {
+            **totals,
+            "sources": source_metrics,
+            "streams": stream_totals(source_metrics, {source.stream for source in sources}),
+        }
         session.commit()
     output_dir.mkdir(parents=True, exist_ok=True)
     with (output_dir / f"{run_id}.jsonl").open("w", encoding="utf-8") as file:
         for record in records:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
+    if on_progress:
+        on_progress(CollectionProgress("complete", "", len(sources), len(sources)))
     return run_id

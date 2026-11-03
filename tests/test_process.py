@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import FakeEmbeddingClient, FakeLLMClient
 from bc02.config import load_config
-from bc02.dashboard.repository import published_rows
+from bc02.dashboard.repository import period_status, published_rows
 from bc02.db.models import (
     Article,
     CrawlRun,
@@ -20,6 +20,7 @@ from bc02.db.models import (
     utcnow,
 )
 from bc02.pipeline.process import run_processing
+from bc02.pipeline.trends import week_start
 
 TEXT = (
     "Một chuỗi dịch vụ ở cữ và chăm sóc sau sinh công bố gói lưu trú mới cho mẹ sau sinh.\n"
@@ -144,6 +145,98 @@ def test_old_documents_are_skipped(engine) -> None:
         run = session.get(CrawlRun, run_id)
         assert run is not None and run.metrics["too_old"] == 3
         assert run.metrics["llm_attempts"] == 0
+
+
+def test_story_snapshot_has_sheet_one_fields(engine) -> None:
+    seed(engine)
+    with Session(engine) as session:
+        # A verbatim copy on a fourth site merges into the first story as a repost.
+        original = session.scalars(select(RawDocument)).first()
+        assert original is not None
+        session.add(
+            SourceRow(
+                id="live_copy",
+                name="live_copy",
+                connector="rss",
+                publisher="copy.example.invalid",
+                stream="newsletter_website",
+                tier="B",
+                enabled=True,
+            )
+        )
+        session.flush()
+        session.add(
+            RawDocument(
+                id="copy",
+                source_id="live_copy",
+                run_id="collect-1",
+                canonical_url="https://copy.example.invalid/a",
+                content_hash=original.content_hash,
+                text=original.text,
+                details={**original.details, "published": None},
+            )
+        )
+        session.commit()
+        lead_url = original.canonical_url
+
+    class DetailedLLM(VerifiedLLM):
+        def complete(self, prompt, domain, source_url):
+            result = json.loads(super().complete(prompt, domain, source_url))
+            # Whichever copy leads, the other one reaches the LLM as a related report.
+            pair = {lead_url, "https://copy.example.invalid/a"}
+            if source_url in pair:
+                assert all(url in prompt for url in pair)
+            spec = {
+                "product": "Gói lưu trú",
+                "attribute": "Mô hình",
+                "value": "chăm sóc tại nhà",
+                "evidence": "mô hình chăm sóc tại nhà",
+            }
+            return json.dumps({**result, "product_specs": [spec]}, ensure_ascii=False)
+
+    run_id = process(engine, llm=DetailedLLM())
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run is not None and run.status == "published"
+        assert run.metrics["streams"]["newsletter_website"] == {
+            "pending": 2,
+            "too_old": 0,
+            "articles": 2,
+        }
+        rows = list(session.scalars(select(StoryDomain).where(StoryDomain.run_id == run_id)))
+        merged = [row for row in rows if len(row.links) == 2]
+        assert merged and all(row.independent_sources == 1 for row in merged)
+        for row in rows:
+            assert row.collected_date == utcnow().date().isoformat()
+            assert row.product_specs[0]["value"] == "chăm sóc tại nhà"
+            assert row.flag_reasons and "Cần kiểm tra" in row.flags
+    shown = published_rows(engine, demo=False)
+    assert all(
+        {"independent_sources", "flag_reasons", "collected_date"} <= row.keys() for row in shown
+    )
+
+
+def test_quiet_week_keeps_previous_period_with_notice(engine) -> None:
+    seed(engine)
+    first = process(engine)
+    process(engine)
+    status = period_status(engine, demo=False)
+    assert {item["domain_id"] for item in status} == {"o_cu", "cham_soc_sau_sinh"}
+    with Session(engine) as session:
+        week = week_start(session.get(CrawlRun, first).started_at.date())
+    for item in status:
+        assert item["no_news"] and not item["published"]
+        assert item["shown_week"] == week
+        assert (item["covered_weeks"], item["total_weeks"]) == (1, 1)
+
+
+def test_failed_llm_week_is_not_a_quiet_week(engine) -> None:
+    seed(engine)
+    process(engine, llm=FakeLLMClient())
+    for item in period_status(engine, demo=False):
+        assert not item["no_news"] and not item["published"]
+        assert item["shown_week"] is None
+        assert (item["covered_weeks"], item["total_weeks"]) == (0, 1)
 
 
 def test_llm_budget_defers_extra_stories(engine) -> None:

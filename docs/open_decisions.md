@@ -6,7 +6,7 @@ Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho �
 
 | # | BRD | Cách MVP đang làm | Người chốt |
 | --- | --- | --- | --- |
-| 1 | Đầu ra là Excel qua email. Dashboard để giai đoạn sau. | Làm dashboard. Không làm FR-07. | BO |
+| 1 | Đầu ra là Excel qua email. Dashboard để giai đoạn sau. | Ngày 03/11/2026 người dùng chọn làm cả hai: Excel 2 sheet qua email (FR-07) và dashboard, cùng đọc dữ liệu đã qua publish gate. Dashboard vẫn khác BRD | BO |
 | 2 | Pilot chỉ có chủ đề ở cữ. | Chạy 2 scope: ở cữ và chăm sóc sau sinh. | BO |
 | 3 | Thu thập theo 4 luồng. | Làm 3 luồng. Luồng mạng xã hội chỉ có đoạn tóm tắt từ Naver API. | BO, DPO |
 | 4 | Điểm gồm độ mới, số nguồn, điểm trừ. | Thêm điểm độ liên quan R. V1 vẫn giữ công thức gốc để so sánh. | BO (D3) |
@@ -14,6 +14,7 @@ Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho �
 ## Chờ phê duyệt trước khi chạy thật
 
 - BO duyệt dashboard và 2 scope.
+- Chốt D2 (cột Excel, nội dung email) và D5 (lịch gửi, danh sách người nhận). Cần máy chủ SMTP nội bộ và địa chỉ gửi do IT cấp. Trước khi chốt, email chỉ ghi vào `data/outbox`.
 - DPO và VinSOC cung cấp danh sách website bị cấm.
 - DPO xác nhận cách dùng dữ liệu công khai, điều khoản nguồn và thời hạn lưu văn bản thô 90 ngày.
 - DPO đọc điều khoản của Exa và Firecrawl. Sau đó so sánh bằng 100 truy vấn thật. Đề xuất ngày 03/11/2026 đổi sang Tavily và Exa, xem `docs/web_search_proposal.md`.
@@ -46,3 +47,22 @@ Các giá trị này chưa có trong thiết kế đã thống nhất. Hãy ki�
 | Nhãn xu hướng | Tăng khi kỳ mới nhất ≥ 3 tin và ≥ 1,5 lần trung bình 4 kỳ trước; Giảm khi kỳ mới nhất ≤ trung bình / 1,5; chỉ gắn nhãn khi đủ 8 kỳ | Chưa có chỉ số chuẩn; kiểm chứng ở E6 |
 | Hạn mức LLM | 25 tin mỗi scope mỗi kỳ, mỗi tin 2 lần gọi | Giữ trong `max_calls_per_run` = 120 |
 | Feed theo từ khóa | Bài từ tag feed được tải dù tiêu đề không chứa từ khóa, nhưng toàn văn vẫn phải khớp scope | Tag do nguồn gán đáng tin hơn tiêu đề; kiểm chứng ở E1 và E4 |
+| Bài đăng lại | Jaccard shingle 5 ký tự ≥ 0,8 so với bài đã đếm thì không tính là nguồn độc lập; giữ bài cũ hơn | BRD 3.5 loại bài đăng lại khi đếm nguồn; shingle ký tự dùng được cho Việt, Trung, Hàn, Nhật. Chưa có tác giả nên chưa xét "khác tác giả" |
+| Seeding | LLM chỉ ra URL nghi seeding trong các bài của tin. Bài đó không tính là nguồn độc lập; tin vẫn được giữ, gắn cờ và nêu lý do | FR-03 ghi "loại seeding", còn Mục 3.5 và AGENTS.md giữ quảng cáo trá hình và trừ điểm. Đọc theo AGENTS.md |
+| Số bài mỗi tin gửi LLM | `max_documents_per_story` = 3, chia đều ngân sách ký tự | Đủ để so 2 nguồn cho dữ liệu mâu thuẫn mà không làm tăng số lần gọi |
+| Tuần không có tin mới | Scope không có tin đạt độ liên quan và không có lỗi LLM. Tuần này tính là có cập nhật trong chỉ số Mục 2.2 | Dashboard thay email thông báo của BRD |
+| Gửi email | Chạy ngay sau bước xử lý trong job thứ Hai. Có kỳ mới chưa gửi thì gửi file gồm các scope có kỳ mới; không có thì gửi email thông báo. Tuần cuối tháng (tính theo thứ Hai) chưa có file nào trong tháng thì gửi file các kỳ đang hiển thị | BRD Mục 2.3 và 3.2, lịch gửi chờ D5 |
+| Sheet 2 theo luồng | Lấy lần thu thập gần nhất | Lần thu thập và lần xử lý là 2 bản ghi riêng |
+| Tỷ lệ bị loại theo luồng | Bị loại = thu được − còn lại ở bước thu thập, gồm cả bài chưa tải vì hết hạn mức | Bước xử lý có bảng riêng theo luồng (chờ xử lý, quá cũ, vào bước gộp tin) |
+
+## Đã bổ sung theo BRD ngày 03/11/2026
+
+Phần này không đổi quy tắc thu thập, công thức xếp hạng hay đầu ra:
+
+- FR-02, Sheet 1: thông số sản phẩm, phản hồi nổi bật, ngày thu thập, số nguồn độc lập, lý do gắn cờ.
+- FR-03, Mục 3.5: bỏ bài đăng lại và bài nghi seeding khi đếm nguồn độc lập. S dùng số này đúng như định nghĩa của BRD.
+- FR-05, Mục 3.6: LLM đọc tối đa 3 bài của cùng tin để nêu dữ liệu mâu thuẫn kèm link; quy tắc giữ thuật ngữ gốc kèm giải thích. Prompt đổi sang `source-review-v3`.
+- Sheet 2, Mục 2.2: bảng theo luồng trên trang Vận hành, thông báo tuần không có tin mới, tỷ lệ tuần có cập nhật.
+- DB cần `make migrate` (migration 0004) trước khi mở dashboard trên DB cũ.
+
+Còn thiếu so với BRD, cần quyết định: đủ 4 luồng nguồn, nguồn tiếng Trung và tiếng Nhật; hạn mức 25 tin mỗi scope. Tin bị hoãn vì hạn mức, hoặc tin của kỳ bị giữ, hiện không được xử lý lại ở kỳ sau.

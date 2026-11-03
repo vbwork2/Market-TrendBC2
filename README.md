@@ -37,6 +37,20 @@ Không chia sẻ cổng ra mạng. Demo có nhãn rõ và chỉ đọc các kỳ
 gate; `DEMO_MODE=false` bị từ chối ở entry point nền này. `BLOCKLIST_APPROVED=false`
 được giữ đến khi DPO/VinSOC duyệt; không dùng demo làm dashboard nghiệp vụ.
 
+Trong trang **Luồng E2E**, bấm **Chạy thu thập mẫu** để chạy lại demo. Thanh tiến
+trình đếm số nguồn đã duyệt, hiển thị nguồn đang đọc/tải và kết quả từng nguồn
+(tìm thấy, đã tải, giữ lại, lỗi). Demo dùng 4 nguồn giả lập và client AI giả ngay cả
+khi môi trường đã cấu hình provider thật; sau thu thập sẽ xử lý mẫu và kiểm tra
+publish gate. Kết quả lượt vừa chạy được giữ khi tương tác tiếp trong cùng phiên.
+Số liệu ở các bước E2E bên dưới vẫn là số liệu của các lượt chạy thật.
+
+Ở chế độ nghiệp vụ, nút **Chạy thu thập** chỉ mở khi đọc được blocklist,
+`BLOCKLIST_APPROVED=true`, danh sách nguồn có `review_status: approved`, có email
+liên hệ thật và nguồn đang bật. Nút chỉ thu thập vào kho thô, không tự gọi LLM hoặc
+publish. Hai tab trong cùng tiến trình dashboard không được chạy thu thập đồng
+thời trên cùng DB. Giữ tab mở trong lúc chạy; chưa có hàng đợi nền hay khóa dùng
+chung với scheduler/CLI hoặc giữa nhiều tiến trình dashboard.
+
 Để migrate từ máy host, đặt `DATABASE_URL` như `.env.example`, rồi `make migrate`.
 Không tự nạp `.env` trong Python; Compose tự đọc `.env`. Mật khẩu mặc định chỉ cho
 DB local, thay trước khi vận hành. Không commit `.env`.
@@ -44,8 +58,9 @@ DB local, thay trước khi vận hành. Không commit `.env`.
 `make dry-run` mặc định migrate DB SQLite riêng `data/bc02_test.db`, chạy đủ hai
 scope và ghi snapshot. Để kiểm chứng pgvector, đặt `TEST_DATABASE_URL` trỏ đến
 PostgreSQL database có tên chứa `test`, rồi chạy lại. CI dùng PostgreSQL thật.
-Không xóa hay reset DB khi chạy lại. `make migrate` tạo 9 bảng nghiệp vụ và bảng
-quản lý phiên bản `alembic_version`.
+Không xóa hay reset DB khi chạy lại. `make migrate` tạo 10 bảng nghiệp vụ và bảng
+quản lý phiên bản `alembic_version`. Sau khi kéo code mới, chạy lại `make migrate` trước
+khi mở dashboard; migration 0004 thêm các cột Sheet 1 vào `story_domains`, 0005 thêm bảng `report_deliveries`.
 
 Tạo database test một lần bằng `docker compose exec postgres createdb -U bc02 bc02_test`,
 rồi đặt `TEST_DATABASE_URL=postgresql+psycopg://bc02:bc02_local@127.0.0.1:5432/bc02_test`
@@ -61,10 +76,11 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make lint` | Ruff check, format, mypy strict |
 | `make test` | Unit, integration offline |
 | `make config` | Kiểm tra YAML, rubric, tham chiếu và trọng số |
-| `make dry-run` | E2E fixture vào DB test |
+| `make dry-run` | E2E fixture vào DB test, email và file Excel vào `data/outbox`, `data/reports` |
 | `make crawl` | Thu thập thật từ nguồn RSS/web_list có `enabled: true` |
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý |
 | `make live` | `crawl` rồi `process` trong một lệnh |
+| `make report` | Tạo Excel và gửi email tuần này. `DEMO_MODE=true` dùng dữ liệu fixture; SMTP chỉ chạy với dữ liệu thật khi blocklist đã duyệt |
 
 `make crawl` chỉ thu thập và lưu bài thô vào `raw_documents` (chưa enrich, chưa publish,
 nên dashboard không hiển thị). Mọi request đi qua policy gate: blocklist kể cả sau

@@ -31,7 +31,16 @@ from bc02.db.models import (
     utcnow,
 )
 from bc02.fixtures import connectors, handler
-from bc02.pipeline.processing import canonicalize, cosine, extract, rank
+from bc02.pipeline.processing import (
+    canonicalize,
+    cosine,
+    extract,
+    independent_sources,
+    rank,
+    report_fields,
+)
+from bc02.pipeline.progress import CollectionProgress, ProgressCallback
+from bc02.pipeline.report import stream_totals
 from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
 
 logger = logging.getLogger(__name__)
@@ -172,6 +181,7 @@ def run_fixture(
     root: Path = Path("config"),
     llm: LLMClient | None = None,
     embedding: EmbeddingClient | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any DB writes.
     blocklist = Blocklist(root / "blocklist.txt")
@@ -205,10 +215,24 @@ def run_fixture(
                 domain = Domain(id=pack.domain_id, name=pack.name, pack=pack.model_dump())
                 session.add(domain)
             domains.append((pack, domain))
-        metrics = {"discovered": 0, "fetched": 0, "duplicates": 0, "rejected": 0, "llm_errors": 0}
+        metrics = {
+            "discovered": 0,
+            "fetched": 0,
+            "new": 0,
+            "duplicates": 0,
+            "rejected": 0,
+            "llm_errors": 0,
+        }
         seen: set[str] = set()
         source_metrics: dict[str, dict[str, int | str]] = {}
-        for connector, plan, stream, publisher in connectors(client):
+        fixture_connectors = connectors(client)
+        for index, (connector, plan, stream, publisher) in enumerate(fixture_connectors):
+            if on_progress:
+                on_progress(
+                    CollectionProgress(
+                        "discovering", plan.source_id, index, len(fixture_connectors)
+                    )
+                )
             before = metrics.copy()
             error = ""
             if session.get(SourceRow, plan.source_id) is None:
@@ -253,6 +277,7 @@ def run_fixture(
                             text=text,
                         )
                     )
+                    metrics["new"] += 1
                     vector = embedding.embed(text)
                     if len(vector) != config.pipeline.embedding["dimensions"]:
                         raise ValueError("Embedding dimension mismatch")
@@ -278,6 +303,26 @@ def run_fixture(
                 "error": error,
                 **{key: metrics[key] - before[key] for key in before},
             }
+            if on_progress:
+                stats = source_metrics[plan.source_id]
+                on_progress(
+                    CollectionProgress(
+                        "source_complete",
+                        plan.source_id,
+                        index + 1,
+                        len(fixture_connectors),
+                        int(stats["discovered"]),
+                        int(stats["fetched"]),
+                        int(stats["new"]) + int(stats["duplicates"]),
+                        int(bool(error)),
+                    )
+                )
+        if on_progress:
+            on_progress(
+                CollectionProgress(
+                    "processing", "", len(fixture_connectors), len(fixture_connectors)
+                )
+            )
         session.flush()
         articles = list(session.scalars(select(Article).where(Article.id.in_(seen))))
         grouped: dict[str, list[Article]] = {}
@@ -289,11 +334,21 @@ def run_fixture(
             streams: set[str] = set()
             errors = 0
             for story_id, members in grouped.items():
-                raw = session.get(RawDocument, members[0].id)
-                assert raw is not None
+                raws = [session.get(RawDocument, member.id) for member in members]
+                assert all(raws)
+                raw, *others = [item for item in raws if item]
+                related = [
+                    (other.canonical_url, other.text)
+                    for other in others[: config.pipeline.llm.max_documents_per_story - 1]
+                ]
                 try:
                     result = enrich(
-                        llm, raw.text, pack, raw.canonical_url, config.rubrics[pack.domain_id].text
+                        llm,
+                        raw.text,
+                        pack,
+                        raw.canonical_url,
+                        config.rubrics[pack.domain_id].text,
+                        related,
                     )
                 except ValueError:
                     errors += 1
@@ -315,18 +370,15 @@ def run_fixture(
                 if result.relevance == 0:
                     continue
                 links = []
-                publishers = set()
-                for member in members:
-                    member_raw = session.get(RawDocument, member.id)
-                    assert member_raw is not None
+                documents = []
+                for member_raw in [raw, *others]:
                     source = session.get(SourceRow, member_raw.source_id)
                     assert source is not None
                     links.append(member_raw.canonical_url)
-                    publishers.add(source.publisher)
+                    documents.append((member_raw.canonical_url, source.publisher, member_raw.text))
                     streams.add(source.stream)
-                score = rank(
-                    result.relevance, None, len(publishers), "B", result.flags, pack, config
-                )
+                independent = independent_sources(documents, result.seeding_urls, config)
+                score = rank(result.relevance, None, independent, "B", result.flags, pack, config)
                 session.add(
                     StoryDomain(
                         story_id=story_id,
@@ -344,6 +396,9 @@ def run_fixture(
                         links=links,
                         topics=result.topics,
                         published_date=config.pipeline.extraction["missing_value"],
+                        collected_date=run.started_at.date().isoformat(),
+                        independent_sources=independent,
+                        **report_fields(result, ["Dữ liệu giả lập không có ngày đăng"]),
                     )
                 )
             session.flush()
@@ -365,8 +420,13 @@ def run_fixture(
         run.metrics = {
             **metrics,
             "sources": source_metrics,
+            "streams": stream_totals(source_metrics),
             "publication": publication,
             "gate": gate,
         }
         session.commit()
+    if on_progress:
+        on_progress(
+            CollectionProgress("complete", "", len(fixture_connectors), len(fixture_connectors))
+        )
     return run_id

@@ -8,7 +8,7 @@ MVP BC02 là pipeline tự động chạy hằng tuần: thu thập tin công kh
 
 | Quyết định | Lựa chọn cho MVP | Lý do |
 | --- | --- | --- |
-| Đầu ra | Dashboard web nội bộ | Chốt theo yêu cầu mới; email và Excel để sau |
+| Đầu ra | Dashboard web nội bộ và file Excel 2 sheet qua email hằng tuần | Excel và email theo FR-07; dashboard là phần thêm so với BRD |
 | Nguồn đợt đầu | RSS, website cho phép thu thập, Naver API, web search API | Có đường truy cập rõ ràng, ít rủi ro chặn |
 | Nguồn tạm hoãn | Xiaohongshu, Reddit, Douyin | Chưa có đường truy cập phù hợp cho mục đích thương mại |
 | Lưu trữ | PostgreSQL + pgvector | Một cơ sở dữ liệu cho cả dashboard và chatbot sau này |
@@ -234,7 +234,7 @@ Domain pack quyết định lấy gì; policy gate quyết định được lấ
 | `domains` | Danh sách scope và phiên bản domain pack |
 | `articles` | Bài đã làm sạch, gồm tiêu đề, tóm tắt, ngôn ngữ, quốc gia, embedding |
 | `stories` | Một tin gộp từ nhiều bài cùng nội dung |
-| `story_domains` | Điểm và chiều thông tin của tin theo từng scope |
+| `story_domains` | Điểm, chiều thông tin và các trường Sheet 1 của tin theo từng scope: ngày thu thập, số nguồn độc lập, lý do gắn cờ, thông số sản phẩm, phản hồi nổi bật, dữ liệu mâu thuẫn. Không lưu trích dẫn nguyên văn; trích dẫn chỉ nằm trong `enrichment_runs` |
 | `enrichment_runs` | Model, phiên bản prompt, chi phí, kết quả kiểm tra |
 | `feedback` | Hữu ích, không hữu ích, chọn dùng, người gửi, thời gian |
 
@@ -252,11 +252,12 @@ Bước xử lý biến bài thô thành danh sách tin đã xếp hạng, có n
 | --- | --- | --- |
 | Lọc sơ bộ | So từ khóa, độ dài, ngày đăng và ngôn ngữ | Bỏ bài lạc đề rõ ràng trước khi gọi LLM |
 | Gộp tin | So embedding trong cửa sổ 30 ngày; ngưỡng cosine khởi đầu 0,88 | Một `story` với nhiều link |
-| Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động | Tiêu đề và tóm tắt tiếng Việt, chiều thông tin, quốc gia, chủ đề trong danh sách `topics` của domain pack, độ liên quan 0–3 |
+| Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động. Gửi bài dài nhất cùng tối đa `max_documents_per_story - 1` bài khác của cùng tin, chia đều ngân sách ký tự | Tiêu đề và tóm tắt tiếng Việt (giữ thuật ngữ gốc kèm giải thích ngắn), chiều thông tin, quốc gia, chủ đề trong danh sách `topics` của domain pack, độ liên quan 0–3, thông số sản phẩm, phản hồi nổi bật (diễn giải, không có tên người), dữ liệu mâu thuẫn giữa các bài, URL nghi seeding, lý do gắn cờ |
 | Kiểm chứng LLM | Lần gọi thứ hai đối chiếu bản nháp với bài gốc; trích dẫn bằng chứng phải có nguyên văn trong bài | Chỉ tin `verified` được publish; tin bị từ chối được lưu `valid=false` để chấm lại |
 | Giới hạn chi phí | Mỗi scope gọi LLM tối đa `max_stories_per_scope` tin, ưu tiên tin nhiều nguồn rồi tin mới | Tin vượt hạn mức được ghi `deferred`, không tính là lỗi |
-| Gắn cờ | LLM và luật cùng phát hiện | Nghi quảng cáo trá hình, kiêng cữ dân gian, thiếu dữ liệu |
-| Đếm nguồn độc lập | Đếm nhà xuất bản khác nhau trong `story`, loại bài đăng lại | Số nguồn độc lập |
+| Gắn cờ | LLM và luật cùng phát hiện; mỗi cờ "Cần kiểm tra" có lý do | Nghi quảng cáo trá hình, kiêng cữ dân gian, seeding, thiếu ngày đăng hoặc quốc gia, dữ liệu mâu thuẫn |
+| Dữ liệu mâu thuẫn | Mỗi giá trị phải có trích dẫn nguyên văn từ đúng bài và link của bài đó; cần ít nhất 2 bài | Dashboard hiện các giá trị kèm link, gắn cờ |
+| Đếm nguồn độc lập | Bỏ bài nghi seeding; bỏ bài đăng lại (Jaccard shingle 5 ký tự ≥ 0,8 với bài đã đếm, bài cũ hơn được giữ); đếm nhà xuất bản còn lại | Số nguồn độc lập, dùng cho S và hiện trên dashboard |
 
 **An toàn LLM:** nội dung web được xem là dữ liệu không tin cậy, đặt trong khối phân tách và không được quyền gọi công cụ. Mọi kết quả phải trích được đoạn bằng chứng từ bài gốc; thiếu thì ghi "[Chưa có thông tin]" và gắn cờ "Cần kiểm tra".
 
@@ -288,10 +289,10 @@ Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh
 | Trang | Nội dung | Thay cho |
 | --- | --- | --- |
 | Luồng E2E | 6 bước từ nguồn đến dashboard với số liệu thật: nguồn, phễu thu thập theo nguồn, kho thô, xử lý AI, kết quả từng điều kiện của publish gate, kỳ đang hiển thị. Kèm danh sách điều kiện chạy thật. Chỉ hiện số đếm và cấu hình, không hiện nội dung bài chưa qua publish gate | Mở rộng so với BC02 |
-| Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia | Nội dung email BC02 |
-| Danh sách tin | Bảng tin theo điểm, bộ lọc, chi tiết tóm tắt, link, ngày đăng, nguồn, cờ | Sheet 1 |
+| Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia. Thông báo khi tuần không có tin mới hoặc kỳ bị publish gate giữ lại | Nội dung email BC02 |
+| Danh sách tin | Bảng tin theo điểm, bộ lọc. Chi tiết gồm tóm tắt, chiều thông tin, quốc gia, ngôn ngữ gốc, ngày đăng, ngày thu thập, số nguồn độc lập, link gốc và link đã gộp, thông số sản phẩm, phản hồi nổi bật, dữ liệu mâu thuẫn, cờ "Cần kiểm tra" kèm lý do | Sheet 1 |
 | Xu hướng | Số tin theo tuần và chủ đề cho từng scope; bảng tín hiệu so kỳ mới nhất với trung bình 4 kỳ trước, kèm quốc gia và link đối chiếu. Nhãn Tăng/Giảm chỉ hiện khi đủ 8 kỳ | Mở rộng so với BC02 |
-| Vận hành | Số tin thu được, bị loại, còn lại theo từng luồng; lỗi theo nguồn | Sheet 2 |
+| Vận hành | Theo từng luồng: số tin thu được, bị loại (kèm lý do), còn lại, tỷ lệ bị loại; số bài vào bước xử lý theo luồng; tỷ lệ tuần có cập nhật của từng scope; lỗi theo nguồn | Sheet 2, chỉ số Mục 2.2 |
 
 **Bộ lọc chung:** scope, kỳ, chiều thông tin, quốc gia, ngôn ngữ gốc, tầng nguồn, cờ cần kiểm tra.
 
@@ -308,7 +309,21 @@ Dashboard chỉ chuyển sang kỳ mới khi đạt đủ các điều kiện sa
 - Tỷ lệ LLM lỗi dưới 10%
 - Có ít nhất 3 luồng nguồn trả dữ liệu; xét riêng từng scope, scope không đạt thì giữ kỳ cũ
 
-Tuần không có tin mới, dashboard hiện thông báo và gộp tin sang kỳ sau, đúng quy tắc của BC02.
+Tuần không có tin mới (scope không có tin đạt độ liên quan và không có lỗi LLM), dashboard hiện thông báo, giữ kỳ cũ và tin mới vào kỳ sau. Tuần đó vẫn tính là tuần có cập nhật. Kỳ bị giữ vì lỗi thì có cảnh báo riêng và không được tính.
+
+### File Excel và email hằng tuần (FR-07)
+
+Bước gửi chạy sau bước xử lý, đọc cùng dữ liệu đã qua publish gate với dashboard (`src/bc02/delivery/`).
+
+| Thành phần | Nội dung |
+| --- | --- |
+| Sheet "Danh sách tin" | Dòng nhắc ở dòng 1. Mỗi dòng là một tin, xếp theo điểm giảm dần: scope, tiêu đề, tóm tắt, chiều thông tin, quốc gia, ngôn ngữ gốc, link gốc, link cùng nội dung, ngày đăng, ngày thu thập, số nguồn độc lập, điểm, thông số sản phẩm, phản hồi nổi bật, dữ liệu mâu thuẫn, cờ "Cần kiểm tra" và lý do. Ô văn bản luôn là chuỗi, không thành công thức |
+| Sheet "Tổng hợp kỳ" | Số tin theo chiều thông tin, theo quốc gia; thu được, bị loại, còn lại, tỷ lệ bị loại theo luồng của lần thu thập gần nhất |
+| Email | Số tin trong file, 5 tin điểm cao nhất kèm link, dòng nhắc, file đính kèm |
+| Tuần không có tin mới | Email thông báo, không đính kèm; tin mới gộp sang kỳ sau |
+| Tối thiểu 1 file/tháng | Tuần cuối tháng chưa có file thì gửi file các kỳ đang hiển thị |
+| Chạy lại | Mỗi tuần tối đa 1 email; bảng `report_deliveries` lưu loại, kỳ đã gửi, số tin, số người nhận (không lưu địa chỉ) |
+| Kênh gửi | Mặc định ghi `.eml` vào `data/outbox`. SMTP nội bộ chỉ bật với dữ liệu thật và `BLOCKLIST_APPROVED=true`; người nhận lấy từ `REPORT_RECIPIENTS` |
 
 ## Hai scope của MVP và cách mở rộng
 

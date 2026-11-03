@@ -102,6 +102,7 @@ class LLMSettings(StrictModel):
     max_calls_per_run: int = Field(gt=0)
     max_cost_usd_per_run: float = Field(gt=0)
     max_stories_per_scope: int = Field(gt=0)
+    max_documents_per_story: int = Field(ge=1)
     prompt_version: str
 
 
@@ -111,6 +112,14 @@ class TrendSettings(StrictModel):
     min_stories_for_signal: int = Field(ge=1)
     rising_ratio: float = Field(gt=1)
     example_links: int = Field(ge=1)
+
+
+class DeliverySettings(StrictModel):
+    top_stories_in_email: int = Field(ge=1)
+    min_files_per_month: int = Field(ge=1)
+    output_dir: Path
+    outbox_dir: Path
+    subject: str = Field(pattern=r"\{week\}")
 
 
 class PipelineConfig(StrictModel):
@@ -126,6 +135,7 @@ class PipelineConfig(StrictModel):
     trends: TrendSettings
     ranking: dict[str, Any]
     publish_gate: PublishGate
+    delivery: DeliverySettings
     alerts: dict[str, float]
     retention: dict[str, int]
 

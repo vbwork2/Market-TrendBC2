@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from bc02.config import load_config
 from bc02.db.models import CrawlRun
 from bc02.db.session import database_url, engine_for, migrate
+from bc02.delivery.job import deliver_week
+from bc02.delivery.mail import OutboxTransport, mail_transport, recipients
 from bc02.logging import JsonFormatter
 from bc02.pipeline.collect import run_collection
 from bc02.pipeline.process import run_processing
@@ -35,6 +37,21 @@ def dry_run(url: str | None = None) -> None:
         print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
         if run.status != "published":
             raise RuntimeError("Fixture publish gate failed")
+    # The fixture email lands in the local outbox; nothing is sent.
+    outbox = OutboxTransport(config.pipeline.delivery.outbox_dir)
+    print(json.dumps(deliver_week(engine, config, True, outbox, recipients(True))))
+
+
+def report(demo: bool, allow_unapproved_blocklist: bool = False) -> None:
+    """FR-07: weekly Excel and email from published periods; at most one email per week."""
+    config = load_config()
+    if not demo:
+        require_approval(allow_unapproved_blocklist)
+    url = database_url()
+    migrate(url)
+    engine = engine_for(url)
+    transport = mail_transport(demo, config)
+    print(json.dumps(deliver_week(engine, config, demo, transport, recipients(demo))))
 
 
 def blocklist_approved() -> bool:
@@ -90,8 +107,10 @@ def scheduled_job() -> None:
     if blocklist_approved():
         crawl()
         process()
+        report(demo=False)
     else:
         fixture_job()
+        report(demo=True)
 
 
 def main() -> None:
@@ -104,6 +123,7 @@ def main() -> None:
             "crawl",
             "process",
             "live",
+            "report",
             "fixture",
             "schedule",
             "dashboard",
@@ -127,6 +147,8 @@ def main() -> None:
     elif args.command == "live":
         crawl(args.allow_unapproved_blocklist)
         process(args.allow_unapproved_blocklist)
+    elif args.command == "report":
+        report(os.getenv("DEMO_MODE", "true").lower() == "true", args.allow_unapproved_blocklist)
     elif args.command == "fixture":
         fixture_job()
     elif args.command == "schedule":

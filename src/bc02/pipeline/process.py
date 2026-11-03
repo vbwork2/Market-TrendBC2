@@ -27,14 +27,16 @@ from bc02.db.models import (
     StoryDomain,
     utcnow,
 )
-from bc02.pipeline.processing import rank
+from bc02.pipeline.processing import independent_sources, rank, report_fields
 from bc02.pipeline.runner import assign_story, publish_scope, select_diverse
 from bc02.policy.gate import Blocklist
 
 logger = logging.getLogger(__name__)
 
 # Room left in the LLM input limit for instructions, topic list and delimiters.
-PROMPT_OVERHEAD_CHARS = 2000
+PROMPT_OVERHEAD_CHARS = 3000
+# Marker and URL in front of each related document.
+RELATED_OVERHEAD_CHARS = 300
 
 
 def parse_date(value: Any) -> datetime | None:
@@ -78,6 +80,8 @@ def run_processing(
             "unverified": 0,
             "deferred": 0,
             "llm_cost": 0.0,
+            # Raw documents entering processing per collection stream (BRD Sheet 2).
+            "streams": {},
         }
         # Live raw documents that have not become articles yet, from any collection run.
         pending = list(
@@ -92,9 +96,15 @@ def run_processing(
         vectors: dict[str, list[float]] = {}
         for raw in pending:
             metrics["pending"] += 1
+            source = session.get(SourceRow, raw.source_id)
+            funnel = metrics["streams"].setdefault(
+                source.stream if source else missing, {"pending": 0, "too_old": 0, "articles": 0}
+            )
+            funnel["pending"] += 1
             published = parse_date(raw.details.get("published"))
             if published is not None and published < oldest:
                 metrics["too_old"] += 1
+                funnel["too_old"] += 1
                 continue
             vector = embedding.embed(raw.text[: int(settings.embedding["max_chars"])])
             if len(vector) != settings.embedding["dimensions"]:
@@ -114,6 +124,7 @@ def run_processing(
             members.setdefault(story_id, []).append(raw)
             vectors.setdefault(story_id, vector)
             metrics["articles"] += 1
+            funnel["articles"] += 1
         publication: dict[str, bool] = {}
         gate: dict[str, list[dict[str, Any]]] = {}
         for pack in config.domains:
@@ -149,9 +160,21 @@ def run_processing(
             for story_id in candidates:
                 docs = members[story_id]
                 lead = max(docs, key=lambda doc: len(doc.text))
+                related = [doc for doc in docs if doc is not lead][
+                    : settings.llm.max_documents_per_story - 1
+                ]
+                # Split the input budget so the LLM can compare reports for contradictions.
+                share = (budget - RELATED_OVERHEAD_CHARS * len(related)) // (1 + len(related))
                 metrics["llm_attempts"] += 1
                 try:
-                    result = enrich(llm, lead.text[:budget], pack, lead.canonical_url, rubric)
+                    result = enrich(
+                        llm,
+                        lead.text[:share],
+                        pack,
+                        lead.canonical_url,
+                        rubric,
+                        [(doc.canonical_url, doc.text[:share]) for doc in related],
+                    )
                     if not result.verified:
                         metrics["unverified"] += 1
                         raise ValueError("LLM output was not verified against the source")
@@ -190,14 +213,34 @@ def run_processing(
                 if result.relevance == 0:
                     continue
                 sources = [session.get(SourceRow, doc.source_id) for doc in docs]
-                publishers = {source.publisher for source in sources if source}
                 streams.update(source.stream for source in sources if source)
                 tier = min((source.tier for source in sources if source), default="C")
                 dates = [date for doc in docs if (date := parse_date(doc.details.get("published")))]
                 published = max(dates, default=None)
                 flags = list(result.flags)
-                if published is None and review_flag not in flags:
-                    flags.append(review_flag)
+                reasons = []
+                if published is None:
+                    reasons.append("Bài gốc không có ngày đăng")
+                    if review_flag not in flags:
+                        flags.append(review_flag)
+                by_source = {source.id: source for source in sources if source}
+                oldest_first = sorted(
+                    docs, key=lambda doc: str(doc.details.get("published") or "9999")
+                )
+                independent = independent_sources(
+                    [
+                        (doc.canonical_url, by_source[doc.source_id].publisher, doc.text)
+                        for doc in oldest_first
+                        if doc.source_id in by_source
+                    ],
+                    result.seeding_urls,
+                    config,
+                )
+                collected = [
+                    crawl.started_at
+                    for doc in docs
+                    if (crawl := session.get(CrawlRun, doc.run_id)) is not None
+                ]
                 session.add(
                     StoryDomain(
                         story_id=story_id,
@@ -206,7 +249,7 @@ def run_processing(
                         dimension=result.dimension,
                         relevance=result.relevance,
                         score=rank(
-                            result.relevance, published, len(publishers), tier, flags, pack, config
+                            result.relevance, published, independent, tier, flags, pack, config
                         ),
                         title=result.title,
                         summary=result.summary,
@@ -217,6 +260,9 @@ def run_processing(
                         links=list(dict.fromkeys(doc.canonical_url for doc in docs)),
                         topics=result.topics,
                         published_date=published.date().isoformat() if published else missing,
+                        collected_date=min(collected).date().isoformat() if collected else missing,
+                        independent_sources=independent,
+                        **report_fields(result, reasons),
                     )
                 )
             session.flush()

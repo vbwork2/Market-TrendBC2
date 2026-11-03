@@ -31,6 +31,9 @@ prefilter:
 story_merge:
   window_days: 30
   cosine_threshold: 0.88
+  # Bài đăng lại: giống gần nguyên văn với bài đã đếm thì không tính là nguồn độc lập (BRD 3.5).
+  repost_jaccard: 0.8
+  repost_shingle_chars: 5
 
 embedding:
   model: BAAI/bge-m3
@@ -48,7 +51,9 @@ llm:
   max_cost_usd_per_run: 5
   # Mỗi tin tốn 2 lần gọi (trích xuất + kiểm chứng). 2 scope x 25 x 2 = 100 <= max_calls_per_run.
   max_stories_per_scope: 25
-  prompt_version: source-review-v2
+  # Số bài trong cùng một tin gửi cho LLM để phát hiện dữ liệu mâu thuẫn và seeding.
+  max_documents_per_story: 3
+  prompt_version: source-review-v3
 
 # Giả định ban đầu cho trang Xu hướng. Chỉ đổi khi có số đo từ thực nghiệm E6.
 trends:
@@ -74,6 +79,15 @@ publish_gate:
   min_story_link_coverage: 1.0
   max_llm_error_rate: 0.10
   min_source_streams_per_scope: 3
+
+# FR-07: file Excel 2 sheet gửi qua email hằng tuần, chạy sau bước xử lý.
+# Người nhận và máy chủ SMTP lấy từ biến môi trường (chờ chốt D5), không ghi ở đây.
+delivery:
+  top_stories_in_email: 5
+  min_files_per_month: 1
+  output_dir: data/reports
+  outbox_dir: data/outbox
+  subject: "BC02 - Báo cáo xu hướng thị trường ở cữ và chăm sóc sau sinh, tuần {week}"
 
 alerts:
   min_fetch_success_rate: 0.80

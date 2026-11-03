@@ -23,7 +23,12 @@ def draft(topics: list[str]) -> dict:
         "country": "[Chưa có thông tin]",
         "topics": topics,
         "flags": [],
+        "review_reasons": [],
         "facts": [],
+        "product_specs": [],
+        "highlights": [],
+        "contradictions": [],
+        "seeding_urls": [],
     }
 
 
