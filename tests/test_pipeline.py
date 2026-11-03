@@ -29,7 +29,7 @@ def counts(engine):
         ]
 
 
-def test_migration_has_nine_business_tables(engine) -> None:
+def test_migration_has_ten_business_tables(engine) -> None:
     tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     assert tables == {
         "sources",
@@ -41,6 +41,7 @@ def test_migration_has_nine_business_tables(engine) -> None:
         "story_domains",
         "enrichment_runs",
         "feedback",
+        "report_deliveries",
     }
 
 

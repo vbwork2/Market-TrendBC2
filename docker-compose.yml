@@ -20,11 +20,25 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-developer@example.invalid}
       TZ: Asia/Ho_Chi_Minh
-      LLM_PROVIDER: fake
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_INPUT_USD_PER_MILLION: ${OPENAI_INPUT_USD_PER_MILLION:-0}
+      OPENAI_OUTPUT_USD_PER_MILLION: ${OPENAI_OUTPUT_USD_PER_MILLION:-0}
       EMBEDDING_PROVIDER: fake
       WEB_SEARCH_PROVIDER: fake
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-outbox}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      REPORT_SENDER: ${REPORT_SENDER:-}
+      REPORT_RECIPIENTS: ${REPORT_RECIPIENTS:-}
     depends_on:
       postgres: {condition: service_healthy}
+    # Excel files, outbox and crawl logs survive container rebuilds.
+    volumes: ["pipeline_data:/app/data"]
     command: ["python", "-m", "bc02.cli", "schedule"]
   dashboard:
     build: .
@@ -35,3 +49,4 @@ services:
     command: ["python", "-m", "bc02.cli", "dashboard"]
 volumes:
   postgres_data:
+  pipeline_data:

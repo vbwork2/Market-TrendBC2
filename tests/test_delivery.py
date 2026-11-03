@@ -1,0 +1,185 @@
+"""FR-07: Excel structure, weekly email decisions and the gate in front of real SMTP."""
+
+import email
+from datetime import date
+from pathlib import Path
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from bc02.config import load_config
+from bc02.dashboard.repository import published_rows
+from bc02.db.models import ReportDelivery
+from bc02.delivery import mail
+from bc02.delivery.excel import HEADERS, NOTICE, STORIES_SHEET, SUMMARY_SHEET, build_workbook
+from bc02.delivery.job import deliver_week
+from bc02.delivery.mail import OutboxTransport, compose, mail_transport, recipients
+from bc02.pipeline.runner import run_fixture
+
+
+@pytest.fixture
+def config(tmp_path: Path):
+    value = load_config()
+    value.pipeline.delivery.output_dir = tmp_path / "reports"
+    value.pipeline.delivery.outbox_dir = tmp_path / "outbox"
+    return value
+
+
+def deliver(engine, config, day: date) -> dict:
+    outbox = OutboxTransport(config.pipeline.delivery.outbox_dir)
+    return deliver_week(engine, config, True, outbox, ["sales@example.invalid"], day)
+
+
+def outbox_message(config, result: dict) -> email.message.EmailMessage:
+    path = config.pipeline.delivery.outbox_dir / f"{result['id']}.eml"
+    return email.message_from_bytes(path.read_bytes(), policy=email.policy.default)
+
+
+def test_workbook_has_both_sheets_sorted_by_score(engine, config, tmp_path) -> None:
+    run_fixture(engine, config)
+    rows = published_rows(engine, demo=True)
+    streams = {"web_crawl": {"collected": 4, "rejected": 1, "kept": 3, "rejected_rate": 25.0}}
+    path = build_workbook(rows, streams, config, "2026-11-02", tmp_path / "w.xlsx")
+    book = load_workbook(path)
+    assert book.sheetnames == [STORIES_SHEET, SUMMARY_SHEET]
+    stories = book[STORIES_SHEET]
+    assert stories["A1"].value == NOTICE
+    assert [cell.value for cell in stories[2]] == HEADERS
+    scores = [row[HEADERS.index("Điểm xếp hạng")] for row in stories.iter_rows(3, values_only=True)]
+    assert len(scores) == len(rows) == 2 and scores == sorted(scores, reverse=True)
+    first = dict(zip(HEADERS, next(stories.iter_rows(3, values_only=True)), strict=True))
+    assert first["Link gốc"].startswith("https://") and first["Cần kiểm tra"] == "Cần kiểm tra"
+    assert first["Lý do"] and first["Số nguồn độc lập"] == 1
+    summary = [row for row in book[SUMMARY_SHEET].iter_rows(values_only=True)]
+    assert ("Dịch vụ mới", 2) in [row[:2] for row in summary]
+    assert ("web_crawl", 4, 1, 3, 25.0) in [row[:5] for row in summary]
+
+
+def test_web_text_never_becomes_a_formula(engine, config, tmp_path) -> None:
+    run_fixture(engine, config)
+    rows = published_rows(engine, demo=True)
+    rows[0]["title"] = '=HYPERLINK("https://evil.invalid","x")'
+    path = build_workbook(rows, {}, config, "2026-11-02", tmp_path / "w.xlsx")
+    cells = [row[1] for row in load_workbook(path)[STORIES_SHEET].iter_rows(3)]
+    assert all(cell.data_type == "s" for cell in cells)
+    assert rows[0]["title"] in [cell.value for cell in cells]
+
+
+def test_weekly_file_then_notice_then_new_period(engine, config) -> None:
+    run_fixture(engine, config)
+    first = deliver(engine, config, date(2026, 11, 4))
+    assert first["sent"] and first["kind"] == "file" and first["stories"] == 2
+    message = outbox_message(config, first)
+    body = message.get_body(("plain",)).get_content()
+    assert "Số tin trong file: 2." in body and NOTICE in body and "https://" in body
+    assert [part.get_filename() for part in message.iter_attachments()] == [first["file_name"]]
+    # A rerun in the same week neither sends again nor writes a second record.
+    again = deliver(engine, config, date(2026, 11, 6))
+    assert not again["sent"] and again["id"] == first["id"]
+    quiet = deliver(engine, config, date(2026, 11, 11))
+    assert quiet["kind"] == "notice" and quiet["stories"] == 0
+    assert "không có tin mới" in outbox_message(config, quiet).get_content()
+    run_fixture(engine, config)
+    fresh = deliver(engine, config, date(2026, 11, 18))
+    assert fresh["kind"] == "file" and fresh["run_ids"] != first["run_ids"]
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(ReportDelivery)) == 3
+
+
+def test_last_week_of_month_sends_at_least_one_file(engine, config) -> None:
+    run_fixture(engine, config)
+    assert deliver(engine, config, date(2026, 10, 5))["kind"] == "file"
+    assert deliver(engine, config, date(2026, 11, 23))["kind"] == "notice"
+    monthly = deliver(engine, config, date(2026, 11, 30))
+    assert monthly["kind"] == "file" and monthly["stories"] == 2
+    body = outbox_message(config, monthly).get_body(("plain",)).get_content()
+    assert "tối thiểu 1 file mỗi tháng" in body
+
+
+def test_no_published_period_sends_only_a_notice(engine, config) -> None:
+    result = deliver(engine, config, date(2026, 11, 30))
+    assert result["kind"] == "notice" and result["file_name"] is None
+
+
+def test_email_lists_at_most_the_configured_top_stories(config) -> None:
+    row = {
+        "domain_id": "o_cu",
+        "title": "Tin",
+        "score": 0.5,
+        "links": ["https://a.example.invalid/x"],
+    }
+    config.pipeline.delivery.top_stories_in_email = 1
+    message = compose("file", [row, {**row, "title": "Tin hai"}], "2026-11-02", config, ["a@x"])
+    body = message.get_content()
+    assert "1 tin có điểm cao nhất" in body and "Tin hai" not in body
+
+
+@pytest.mark.parametrize(
+    "env,demo,error",
+    [
+        ({"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "true"}, True, RuntimeError),
+        ({"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "false"}, False, RuntimeError),
+        ({"EMAIL_PROVIDER": "sendgrid", "BLOCKLIST_APPROVED": "true"}, False, ValueError),
+        (
+            {"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "true", "SMTP_HOST": ""},
+            False,
+            ValueError,
+        ),
+    ],
+)  # fmt: skip
+def test_real_email_is_blocked_without_approval(monkeypatch, config, env, demo, error) -> None:
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(error):
+        mail_transport(demo, config)
+
+
+def test_live_recipients_must_be_configured(monkeypatch) -> None:
+    monkeypatch.delenv("REPORT_RECIPIENTS", raising=False)
+    with pytest.raises(ValueError, match="D5"):
+        recipients(demo=False)
+    assert recipients(demo=True) == [mail.DEMO_RECIPIENT]
+    monkeypatch.setenv("REPORT_RECIPIENTS", "a@x.invalid, b@x.invalid")
+    assert recipients(demo=False) == ["a@x.invalid", "b@x.invalid"]
+
+
+def test_approved_smtp_uses_the_configured_server(monkeypatch, config) -> None:
+    sent: list = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            sent.append(("connect", host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            sent.append(("starttls",))
+
+        def login(self, username, password):
+            sent.append(("login", username))
+
+        def send_message(self, message):
+            sent.append(("send", message["To"]))
+
+    monkeypatch.setattr(mail.smtplib, "SMTP", FakeSMTP)
+    for key, value in {
+        "EMAIL_PROVIDER": "smtp",
+        "BLOCKLIST_APPROVED": "true",
+        "SMTP_HOST": "smtp.internal.invalid",
+        "SMTP_USERNAME": "bc02",
+    }.items():
+        monkeypatch.setenv(key, value)
+    transport = mail_transport(False, config)
+    transport.send(compose("notice", [], "2026-11-02", config, ["a@x.invalid"]), "live-x")
+    assert sent == [
+        ("connect", "smtp.internal.invalid", 587),
+        ("starttls",),
+        ("login", "bc02"),
+        ("send", "a@x.invalid"),
+    ]

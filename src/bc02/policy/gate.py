@@ -1,5 +1,6 @@
 """Fail closed on policy errors, including every redirect and robots request."""
 
+import ipaddress
 import logging
 import time
 from collections.abc import Callable
@@ -20,6 +21,14 @@ class PolicyDenied(RuntimeError):
     pass
 
 
+def is_public_host(host: str) -> bool:
+    # Links come from untrusted pages, so never reach loopback, LAN or container hosts.
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host and not host.endswith((".localhost", ".local", ".internal"))
+
+
 class Blocklist:
     def __init__(self, path: Path) -> None:
         self.domains = {
@@ -33,6 +42,8 @@ class Blocklist:
         host = (parsed.hostname or "").lower().rstrip(".")
         if parsed.scheme not in {"http", "https"} or not host or parsed.username:
             raise PolicyDenied("Invalid public HTTP URL")
+        if not is_public_host(host):
+            raise PolicyDenied(f"Non-public host: {host}")
         if any(host == item or host.endswith("." + item) for item in self.domains):
             raise PolicyDenied(f"Blocked domain: {host}")
 

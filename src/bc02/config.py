@@ -31,6 +31,9 @@ class DomainPack(StrictModel):
     languages: list[str]
     dimensions: list[str]
     queries: dict[str, list[str]]
+    discovery_terms: dict[str, list[str]] = Field(default_factory=dict)
+    # Controlled trend vocabulary: the LLM may only pick these ids.
+    topics: dict[str, str] = Field(default_factory=dict)
     source_groups: list[str]
     relevance_rubric: str
     ranking: Ranking
@@ -48,6 +51,22 @@ class Source(StrictModel):
     enabled: bool
     url: str | None = None
     render_js: bool = False
+    region: str = "[Chưa có thông tin]"
+    purpose: str = ""
+    terms_status: Literal["pending", "approved", "restricted"] = "pending"
+    terms_url: str | None = None
+    allowed_hosts: list[str] = Field(default_factory=list)
+    # Keyword feed of the source itself, e.g. a tag or search feed with a {query} slot.
+    query_url: str | None = None
+    query_terms: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_query_url(self) -> "Source":
+        if self.query_url is not None and "{query}" not in self.query_url:
+            raise ValueError(f"query_url of {self.id} needs a {{query}} placeholder")
+        if self.query_terms and self.query_url is None:
+            raise ValueError(f"query_terms of {self.id} need a query_url")
+        return self
 
 
 class Sources(StrictModel):
@@ -62,6 +81,8 @@ class Crawler(StrictModel):
     max_429_retries: int = Field(ge=0, le=3)
     stop_source_on_403: Literal[True]
     skip_source_if_robots_unreadable: Literal[True]
+    request_timeout_seconds: float = Field(gt=0)
+    max_items_per_source: int = Field(gt=0)
 
 
 class PublishGate(StrictModel):
@@ -69,6 +90,36 @@ class PublishGate(StrictModel):
     min_story_link_coverage: float = Field(ge=1, le=1)
     max_llm_error_rate: float = Field(gt=0, le=0.1)
     min_source_streams_per_scope: int = Field(ge=3)
+
+
+class LLMSettings(StrictModel):
+    relevance_scale: list[int]
+    max_error_rate: float = Field(gt=0, le=0.1)
+    api_url: str
+    timeout_seconds: float = Field(gt=0)
+    max_input_chars: int = Field(gt=0)
+    max_output_tokens: int = Field(gt=0)
+    max_calls_per_run: int = Field(gt=0)
+    max_cost_usd_per_run: float = Field(gt=0)
+    max_stories_per_scope: int = Field(gt=0)
+    max_documents_per_story: int = Field(ge=1)
+    prompt_version: str
+
+
+class TrendSettings(StrictModel):
+    min_observed_weeks: int = Field(ge=2)
+    baseline_weeks: int = Field(ge=1)
+    min_stories_for_signal: int = Field(ge=1)
+    rising_ratio: float = Field(gt=1)
+    example_links: int = Field(ge=1)
+
+
+class DeliverySettings(StrictModel):
+    top_stories_in_email: int = Field(ge=1)
+    min_files_per_month: int = Field(ge=1)
+    output_dir: Path
+    outbox_dir: Path
+    subject: str = Field(pattern=r"\{week\}")
 
 
 class PipelineConfig(StrictModel):
@@ -80,9 +131,11 @@ class PipelineConfig(StrictModel):
     prefilter: dict[str, int]
     story_merge: dict[str, float]
     embedding: dict[str, Any]
-    llm: dict[str, Any]
+    llm: LLMSettings
+    trends: TrendSettings
     ranking: dict[str, Any]
     publish_gate: PublishGate
+    delivery: DeliverySettings
     alerts: dict[str, float]
     retention: dict[str, int]
 
@@ -126,6 +179,8 @@ def load_config(root: Path = Path("config")) -> Configuration:
             raise ValueError(f"Unknown source_group in {domain.domain_id}")
         if not domain.dimensions or set(domain.dimensions) - pipeline.dimension_labels.keys():
             raise ValueError(f"Invalid information dimension in {domain.domain_id}")
+        if domain.status == "active" and not domain.topics:
+            raise ValueError(f"Active domain {domain.domain_id} needs trend topics")
         path = (root / domain.relevance_rubric).resolve()
         if not path.is_relative_to((root / "rubrics").resolve()):
             raise ValueError("Rubric must stay inside config/rubrics")

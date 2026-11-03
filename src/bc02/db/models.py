@@ -47,6 +47,7 @@ class RawDocument(Base):
     canonical_url: Mapped[str]
     content_hash: Mapped[str]
     text: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -89,7 +90,15 @@ class StoryDomain(Base):
     tier: Mapped[str]
     flags: Mapped[list[str]] = mapped_column(JSON)
     links: Mapped[list[str]] = mapped_column(JSON)
+    topics: Mapped[list[str]] = mapped_column(JSON, default=list)
     published_date: Mapped[str]
+    collected_date: Mapped[str] = mapped_column(default="[Chưa có thông tin]")
+    # Publishers after removing reposts and seeding (BRD 3.5).
+    independent_sources: Mapped[int] = mapped_column(default=0)
+    flag_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    product_specs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    highlights: Mapped[list[str]] = mapped_column(JSON, default=list)
+    contradictions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     selected: Mapped[bool] = mapped_column(default=False)
 
 
@@ -104,6 +113,24 @@ class EnrichmentRun(Base):
     cost: Mapped[float]
     valid: Mapped[bool]
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class ReportDelivery(Base):
+    """One weekly email per data mode; the key makes a rerun in the same week a no-op."""
+
+    __tablename__ = "report_deliveries"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    week: Mapped[str]
+    fixture: Mapped[bool]
+    kind: Mapped[str]
+    # Published run per scope included in the file; empty for a no-news notice.
+    run_ids: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    stories: Mapped[int] = mapped_column(default=0)
+    file_name: Mapped[str | None]
+    # Only the count: recipient addresses stay in the environment.
+    recipients: Mapped[int] = mapped_column(default=0)
+    transport: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Feedback(Base):

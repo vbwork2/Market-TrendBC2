@@ -1,6 +1,6 @@
 # BC02 Market Trends
 
-Pipeline chạy hằng tuần: thu thập tin công khai, xử lý bằng AI, hiển thị trên dashboard nội bộ cho Khối Kinh doanh.
+Pipeline chạy hằng tuần: thu thập tin công khai, xử lý bằng AI, hiển thị trên dashboard nội bộ và gửi file Excel qua email cho Khối Kinh doanh.
 
 Trả lời người dùng bằng tiếng Việt. Tên biến, tên hàm và commit dùng tiếng Anh.
 
@@ -14,16 +14,16 @@ Khi tài liệu mâu thuẫn, đọc theo thứ tự này:
 4. `docs/research_plan.md`
 5. `docs/BRD_BC02_requirements.pdf`
 
-MVP cố ý khác BRD ở một số điểm, ví dụ đầu ra là dashboard thay vì Excel. Các điểm này nằm trong `docs/open_decisions.md`. Không tự sửa theo BRD.
+MVP cố ý khác BRD ở một số điểm, ví dụ có thêm dashboard bên cạnh Excel và email. Các điểm này nằm trong `docs/open_decisions.md`. Không tự sửa theo BRD.
 
 ## Phạm vi MVP
 
 - Có đúng 2 scope: `o_cu` và `cham_soc_sau_sinh`.
-- Đầu ra là dashboard Streamlit nội bộ.
+- Đầu ra là dashboard Streamlit nội bộ và file Excel 2 sheet gửi qua email hằng tuần (FR-07), lấy từ cùng dữ liệu đã qua publish gate.
 - Nguồn gồm RSS, website cho phép thu thập, Naver Search API và một web search API đã duyệt.
 - Mỗi kỳ chạy là batch job hằng tuần trên Docker Compose.
 
-Chưa làm trong MVP: scope mới, chatbot, email, Excel, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat, Mamari, toàn văn Naver Cafe, email newsletter.
+Chưa làm trong MVP: scope mới, chatbot, Word, PDF, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat, Mamari, toàn văn Naver Cafe, email newsletter.
 
 Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhánh logic theo `domain_id` trong code lõi.
 
@@ -58,6 +58,9 @@ Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhán
 - Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc.
 - Luôn có dòng nhắc: nội dung do AI tóm tắt, cần đối chiếu nguồn gốc, không phải tư vấn y khoa hay chiến lược.
 - Dashboard chỉ đọc dữ liệu đã qua publish gate. Scope không đạt thì giữ kỳ cũ.
+- File Excel và email theo cùng quy tắc: chỉ tóm tắt và link, có dòng nhắc, chỉ lấy dữ liệu đã qua publish gate. Mỗi tuần tối đa 1 email.
+- Chỉ gửi email thật qua SMTP khi dùng dữ liệu thật và `BLOCKLIST_APPROVED=true`. Các trường hợp khác ghi vào outbox cục bộ.
+- Không ghi địa chỉ người nhận vào `config/` hay DB. Danh sách nằm trong biến môi trường.
 
 **Bảo mật**
 
@@ -82,7 +85,8 @@ src/bc02/connectors/ RSS, website, Naver, web search
 src/bc02/policy/     blocklist, robots, rate limit
 src/bc02/pipeline/   trích xuất, gộp tin, enrich, ranking, publish gate
 src/bc02/db/         model và truy vấn
-src/bc02/dashboard/  4 trang Streamlit
+src/bc02/dashboard/  trang Streamlit
+src/bc02/delivery/   file Excel, email hằng tuần
 migrations/          Alembic
 tests/               unit và integration
 ```
@@ -98,7 +102,8 @@ make migrate   # áp dụng migration
 make lint      # ruff, mypy
 make test      # pytest, không gọi mạng thật
 make config    # kiểm tra toàn bộ file trong config/
-make dry-run   # chạy E2E với fixture, client giả và DB test
+make dry-run   # chạy E2E với fixture, client giả và DB test, email vào outbox
+make report    # tạo Excel và gửi email tuần này từ dữ liệu đã publish
 ```
 
 ## Định nghĩa hoàn thành
@@ -118,6 +123,7 @@ Dừng và hỏi người dùng trước khi:
 - Chọn nhà cung cấp web search hoặc LLM chưa được duyệt.
 - Đổi công thức xếp hạng, thêm scope, hoặc đổi đầu ra MVP.
 - Chạy crawl thật khi chưa có blocklist đã duyệt.
+- Gửi email thật lần đầu, hoặc đổi danh sách người nhận.
 - Xóa dữ liệu, migration phá hủy, hoặc deploy.
 
 Trọng số và ngưỡng trong `config/` là giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm trong `docs/research_plan.md`.

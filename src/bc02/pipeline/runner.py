@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -30,10 +31,77 @@ from bc02.db.models import (
     utcnow,
 )
 from bc02.fixtures import connectors, handler
-from bc02.pipeline.processing import canonicalize, cosine, extract, rank
+from bc02.pipeline.processing import (
+    canonicalize,
+    cosine,
+    extract,
+    independent_sources,
+    rank,
+    report_fields,
+)
+from bc02.pipeline.progress import CollectionProgress, ProgressCallback
+from bc02.pipeline.report import stream_totals
 from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
 
 logger = logging.getLogger(__name__)
+
+
+def assign_story(session: Session, raw_id: str, vector: list[float], config: Configuration) -> str:
+    """Join the first recent story above the merge threshold, or start a new one."""
+    story_id = raw_id
+    for prior in session.scalars(select(Article)):
+        prior_story = session.get(Story, prior.story_id)
+        assert prior_story is not None
+        created = prior_story.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=utcnow().tzinfo)
+        if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
+            continue
+        if cosine(vector, prior.embedding) >= config.pipeline.story_merge["cosine_threshold"]:
+            story_id = prior.story_id
+            break
+    if session.get(Story, story_id) is None:
+        session.add(Story(id=story_id))
+        session.flush()
+    return story_id
+
+
+def select_diverse(
+    session: Session,
+    domain_id: str,
+    run_id: str,
+    vectors: dict[str, list[float]],
+    config: Configuration,
+) -> None:
+    # Select a bounded diversified list. Snapshot rows preserve older published periods.
+    rows = list(
+        session.scalars(
+            select(StoryDomain)
+            .where(StoryDomain.domain_id == domain_id, StoryDomain.run_id == run_id)
+            .order_by(StoryDomain.score.desc())
+        )
+    )
+    counts: dict[str, int] = {}
+    selected: list[StoryDomain] = []
+    weight = config.pipeline.ranking["mmr_lambda"]
+    while rows and len(selected) < max(config.pipeline.ranking["top_k"]):
+        row = max(
+            rows,
+            key=lambda item: (
+                weight * item.score
+                - (1 - weight)
+                * max(
+                    (cosine(vectors[item.story_id], vectors[other.story_id]) for other in selected),
+                    default=0,
+                )
+            ),
+        )
+        rows.remove(row)
+        if counts.get(row.dimension, 0) >= config.pipeline.ranking["max_stories_per_dimension"]:
+            continue
+        row.selected = True
+        selected.append(row)
+        counts[row.dimension] = counts.get(row.dimension, 0) + 1
 
 
 def publish_scope(
@@ -45,7 +113,9 @@ def publish_scope(
     attempts: int,
     config: Configuration,
     blocklist: Blocklist,
+    checks: list[dict[str, Any]] | None = None,
 ) -> bool:
+    """Publish only when every check passes; `checks` receives each result for operators."""
     rows = list(
         session.scalars(
             select(StoryDomain).where(
@@ -54,17 +124,52 @@ def publish_scope(
         )
     )
     gate = config.pipeline.publish_gate
-    if not rows or not attempts or errors / attempts >= gate.max_llm_error_rate:
-        return False
-    if len(streams) < gate.min_source_streams_per_scope:
-        return False
-    if sum(bool(row.links) for row in rows) / len(rows) < gate.min_story_link_coverage:
-        return False
-    try:
-        for row in rows:
-            for url in row.links:
+    blocked = 0
+    for row in rows:
+        for url in row.links:
+            try:
                 blocklist.check(url)
-    except PolicyDenied:
+            except PolicyDenied:
+                blocked += 1
+    error_rate = errors / attempts if attempts else 1.0
+    coverage = sum(bool(row.links) for row in rows) / len(rows) if rows else 0.0
+    results = [
+        ("stories", "Có tin đạt độ liên quan", len(rows), ">= 1", bool(rows)),
+        (
+            "llm_error_rate",
+            "Tỷ lệ LLM lỗi",
+            round(error_rate, 3),
+            f"< {gate.max_llm_error_rate}",
+            bool(attempts) and error_rate < gate.max_llm_error_rate,
+        ),
+        (
+            "source_streams",
+            "Số luồng nguồn",
+            len(streams),
+            f">= {gate.min_source_streams_per_scope}",
+            len(streams) >= gate.min_source_streams_per_scope,
+        ),
+        (
+            "link_coverage",
+            "Tỷ lệ tin có link",
+            round(coverage, 3),
+            f">= {gate.min_story_link_coverage}",
+            bool(rows) and coverage >= gate.min_story_link_coverage,
+        ),
+        (
+            "blocked_urls",
+            "URL thuộc danh sách cấm",
+            blocked,
+            f"<= {gate.blocked_domains_allowed}",
+            blocked <= gate.blocked_domains_allowed,
+        ),
+    ]
+    if checks is not None:
+        checks.extend(
+            {"id": key, "label": label, "value": value, "threshold": limit, "passed": passed}
+            for key, label, value, limit, passed in results
+        )
+    if not all(passed for *_, passed in results):
         return False
     domain.published_run_id = run_id
     return True
@@ -76,6 +181,7 @@ def run_fixture(
     root: Path = Path("config"),
     llm: LLMClient | None = None,
     embedding: EmbeddingClient | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> str:
     # Constructing the blocklist first makes a missing file fatal before any DB writes.
     blocklist = Blocklist(root / "blocklist.txt")
@@ -109,10 +215,24 @@ def run_fixture(
                 domain = Domain(id=pack.domain_id, name=pack.name, pack=pack.model_dump())
                 session.add(domain)
             domains.append((pack, domain))
-        metrics = {"discovered": 0, "fetched": 0, "duplicates": 0, "rejected": 0, "llm_errors": 0}
+        metrics = {
+            "discovered": 0,
+            "fetched": 0,
+            "new": 0,
+            "duplicates": 0,
+            "rejected": 0,
+            "llm_errors": 0,
+        }
         seen: set[str] = set()
         source_metrics: dict[str, dict[str, int | str]] = {}
-        for connector, plan, stream, publisher in connectors(client):
+        fixture_connectors = connectors(client)
+        for index, (connector, plan, stream, publisher) in enumerate(fixture_connectors):
+            if on_progress:
+                on_progress(
+                    CollectionProgress(
+                        "discovering", plan.source_id, index, len(fixture_connectors)
+                    )
+                )
             before = metrics.copy()
             error = ""
             if session.get(SourceRow, plan.source_id) is None:
@@ -157,27 +277,11 @@ def run_fixture(
                             text=text,
                         )
                     )
+                    metrics["new"] += 1
                     vector = embedding.embed(text)
                     if len(vector) != config.pipeline.embedding["dimensions"]:
                         raise ValueError("Embedding dimension mismatch")
-                    story_id = raw_id
-                    for prior in session.scalars(select(Article)):
-                        prior_story = session.get(Story, prior.story_id)
-                        assert prior_story is not None
-                        created = prior_story.created_at
-                        if created.tzinfo is None:
-                            created = created.replace(tzinfo=utcnow().tzinfo)
-                        if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
-                            continue
-                        if (
-                            cosine(vector, prior.embedding)
-                            >= config.pipeline.story_merge["cosine_threshold"]
-                        ):
-                            story_id = prior.story_id
-                            break
-                    if session.get(Story, story_id) is None:
-                        session.add(Story(id=story_id))
-                        session.flush()
+                    story_id = assign_story(session, raw_id, vector, config)
                     session.add(
                         Article(
                             id=raw_id,
@@ -199,21 +303,52 @@ def run_fixture(
                 "error": error,
                 **{key: metrics[key] - before[key] for key in before},
             }
+            if on_progress:
+                stats = source_metrics[plan.source_id]
+                on_progress(
+                    CollectionProgress(
+                        "source_complete",
+                        plan.source_id,
+                        index + 1,
+                        len(fixture_connectors),
+                        int(stats["discovered"]),
+                        int(stats["fetched"]),
+                        int(stats["new"]) + int(stats["duplicates"]),
+                        int(bool(error)),
+                    )
+                )
+        if on_progress:
+            on_progress(
+                CollectionProgress(
+                    "processing", "", len(fixture_connectors), len(fixture_connectors)
+                )
+            )
         session.flush()
         articles = list(session.scalars(select(Article).where(Article.id.in_(seen))))
         grouped: dict[str, list[Article]] = {}
         for article in articles:
             grouped.setdefault(article.story_id, []).append(article)
         publication = {}
+        gate: dict[str, list[dict[str, Any]]] = {}
         for pack, domain in domains:
             streams: set[str] = set()
             errors = 0
             for story_id, members in grouped.items():
-                raw = session.get(RawDocument, members[0].id)
-                assert raw is not None
+                raws = [session.get(RawDocument, member.id) for member in members]
+                assert all(raws)
+                raw, *others = [item for item in raws if item]
+                related = [
+                    (other.canonical_url, other.text)
+                    for other in others[: config.pipeline.llm.max_documents_per_story - 1]
+                ]
                 try:
                     result = enrich(
-                        llm, raw.text, pack, raw.canonical_url, config.rubrics[pack.domain_id].text
+                        llm,
+                        raw.text,
+                        pack,
+                        raw.canonical_url,
+                        config.rubrics[pack.domain_id].text,
+                        related,
                     )
                 except ValueError:
                     errors += 1
@@ -235,18 +370,15 @@ def run_fixture(
                 if result.relevance == 0:
                     continue
                 links = []
-                publishers = set()
-                for member in members:
-                    member_raw = session.get(RawDocument, member.id)
-                    assert member_raw is not None
+                documents = []
+                for member_raw in [raw, *others]:
                     source = session.get(SourceRow, member_raw.source_id)
                     assert source is not None
                     links.append(member_raw.canonical_url)
-                    publishers.add(source.publisher)
+                    documents.append((member_raw.canonical_url, source.publisher, member_raw.text))
                     streams.add(source.stream)
-                score = rank(
-                    result.relevance, None, len(publishers), "B", result.flags, pack, config
-                )
+                independent = independent_sources(documents, result.seeding_urls, config)
+                score = rank(result.relevance, None, independent, "B", result.flags, pack, config)
                 session.add(
                     StoryDomain(
                         story_id=story_id,
@@ -262,50 +394,39 @@ def run_fixture(
                         tier="B",
                         flags=result.flags,
                         links=links,
+                        topics=result.topics,
                         published_date=config.pipeline.extraction["missing_value"],
+                        collected_date=run.started_at.date().isoformat(),
+                        independent_sources=independent,
+                        **report_fields(result, ["Dữ liệu giả lập không có ngày đăng"]),
                     )
                 )
             session.flush()
-            # Select a bounded diversified list. Snapshot rows preserve older published periods.
-            rows = list(
-                session.scalars(
-                    select(StoryDomain)
-                    .where(StoryDomain.domain_id == domain.id, StoryDomain.run_id == run_id)
-                    .order_by(StoryDomain.score.desc())
-                )
-            )
-            counts: dict[str, int] = {}
-            selected: list[StoryDomain] = []
             vectors = {key: values[0].embedding for key, values in grouped.items()}
-            while rows and len(selected) < max(config.pipeline.ranking["top_k"]):
-                weight = config.pipeline.ranking["mmr_lambda"]
-                row = max(
-                    rows,
-                    key=lambda item: (
-                        weight * item.score
-                        - (1 - weight)
-                        * max(
-                            (
-                                cosine(vectors[item.story_id], vectors[other.story_id])
-                                for other in selected
-                            ),
-                            default=0,
-                        )
-                    ),
-                )
-                rows.remove(row)
-                if (
-                    counts.get(row.dimension, 0)
-                    >= config.pipeline.ranking["max_stories_per_dimension"]
-                ):
-                    continue
-                row.selected = True
-                selected.append(row)
-                counts[row.dimension] = counts.get(row.dimension, 0) + 1
+            select_diverse(session, domain.id, run_id, vectors, config)
+            gate[domain.id] = []
             publication[domain.id] = publish_scope(
-                session, domain, run_id, streams, errors, len(grouped), config, blocklist
+                session,
+                domain,
+                run_id,
+                streams,
+                errors,
+                len(grouped),
+                config,
+                blocklist,
+                gate[domain.id],
             )
         run.status = "published" if all(publication.values()) and publication else "held"
-        run.metrics = {**metrics, "sources": source_metrics, "publication": publication}
+        run.metrics = {
+            **metrics,
+            "sources": source_metrics,
+            "streams": stream_totals(source_metrics),
+            "publication": publication,
+            "gate": gate,
+        }
         session.commit()
+    if on_progress:
+        on_progress(
+            CollectionProgress("complete", "", len(fixture_connectors), len(fixture_connectors))
+        )
     return run_id

@@ -1,0 +1,107 @@
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+from streamlit.testing.v1 import AppTest
+from test_process import TEXT, VerifiedLLM, process, seed
+
+from bc02.adapters.clients import FakeLLMClient
+from bc02.config import load_config
+from bc02.dashboard.data import DatabaseFlowData
+from bc02.db.models import CrawlRun
+from bc02.pipeline.runner import run_fixture
+
+FUNNEL = {
+    "live_news": {
+        "stream": "newsletter_website",
+        "discovered": 10,
+        "too_old": 3,
+        "off_topic": 5,
+        "fetched": 2,
+        "new": 1,
+        "duplicates": 1,
+        "topical_rate": 0.2,
+        "error": "",
+    }
+}
+
+
+def seed_collection(engine, **kwargs) -> None:
+    run_id = seed(engine, **kwargs)
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run is not None
+        run.metrics = {"sources": FUNNEL}
+        session.commit()
+
+
+def test_flow_data_reports_each_stage(engine) -> None:
+    seed_collection(engine)
+    data = DatabaseFlowData(engine, load_config())
+    collection = data.latest_collection()
+    assert collection is not None
+    assert (collection.total("discovered"), collection.total("saved")) == (10, 2)
+    inventory = data.raw_inventory()
+    assert (inventory.total, inventory.unprocessed, inventory.eligible) == (3, 3, 3)
+    assert inventory.by_scope == {"o_cu": 3, "cham_soc_sau_sinh": 3}
+    assert data.latest_processing() is None
+    run_id = process(engine, llm=VerifiedLLM())
+    processing = data.latest_processing()
+    assert processing is not None and processing.run_id == run_id
+    assert all(check.passed for checks in processing.gate.values() for check in checks)
+    assert {check.id for check in processing.gate["o_cu"]} == {
+        "stories",
+        "llm_error_rate",
+        "source_streams",
+        "link_coverage",
+        "blocked_urls",
+    }
+    assert data.raw_inventory().unprocessed == 0
+    assert {item.published_run_id for item in data.publications()} == {run_id}
+
+
+def test_held_scope_explains_failed_checks(engine) -> None:
+    seed(engine, streams={"live_news": "newsletter_website"})
+    process(engine, llm=VerifiedLLM())
+    processing = DatabaseFlowData(engine, load_config()).latest_processing()
+    assert processing is not None and processing.status == "held"
+    streams = next(check for check in processing.gate["o_cu"] if check.id == "source_streams")
+    assert (streams.value, streams.passed) == (1, False)
+
+
+def test_fixture_runs_do_not_count_as_live_publication(engine) -> None:
+    seed(engine)
+    live = process(engine, llm=VerifiedLLM())
+    run_fixture(engine, load_config())
+    data = DatabaseFlowData(engine, load_config())
+    assert {item.published_run_id for item in data.publications()} == {live}
+    processing = data.latest_processing()
+    assert processing is not None and processing.run_id == live
+
+
+def test_readiness_reports_secret_presence_only(engine, monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "secret-key-value")
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
+    readiness = {item.id: item for item in DatabaseFlowData(engine, load_config()).readiness()}
+    assert readiness["llm"].ready and not readiness["blocklist"].ready
+    assert all("secret-key-value" not in item.detail for item in readiness.values())
+
+
+def test_flow_page_never_shows_unpublished_content(engine, monkeypatch) -> None:
+    seed_collection(engine)
+    process(engine, llm=FakeLLMClient())
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    monkeypatch.setenv("DEMO_MODE", "true")
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    assert not app.exception
+    assert app.header[0].value == "Luồng E2E"
+    texts = [
+        str(element.value)
+        for kind in ("markdown", "caption", "info", "warning", "success", "metric")
+        for element in app.get(kind)
+    ]
+    texts += [element.value.to_string() for element in app.dataframe]
+    rendered = "\n".join(texts)
+    assert "Tin thật" not in rendered and TEXT.split("\n")[0] not in rendered
+    assert "giữ kỳ cũ" in rendered
