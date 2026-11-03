@@ -6,9 +6,11 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from bc02.config import load_config
 from bc02.dashboard.repository import published_rows, save_feedback
 from bc02.db.models import CrawlRun
 from bc02.db.session import engine_for
+from bc02.pipeline.trends import topic_signals, weekly_topic_counts
 
 NOTICE = "Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."
 
@@ -35,8 +37,11 @@ def main() -> None:
         ("tier", "Tầng nguồn"),
     ]:
         options = sorted({str(row[field]) for row in rows})
+        # Trends need every published period, so only other pages default to the current one.
         default = (
-            sorted({str(row[field]) for row in rows if row["current"]}) if field == "run_id" else []
+            sorted({str(row[field]) for row in rows if row["current"]})
+            if field == "run_id" and page != "Xu hướng"
+            else []
         )
         choice = st.sidebar.multiselect(label, options, default=default)
         if choice:
@@ -60,16 +65,41 @@ def main() -> None:
         st.write("Chưa có tin mới đạt publish gate. Scope giữ kỳ trước nếu có.")
         return
     if page == "Xu hướng":
-        st.caption("Dữ liệu mẫu chưa đủ 8–12 tuần để kết luận xu hướng.")
-        counts: dict[str, int] = {}
-        for row in rows:
-            key = f"{row['week']} / {row['domain_id']} / {row['dimension']} / {row['country']}"
-            counts[key] = counts.get(key, 0) + 1
-        st.bar_chart(counts)
+        config = load_config()
+        settings = config.pipeline.trends
+        st.caption(
+            f"Đếm tin đã qua publish gate theo tuần và chủ đề. Nhãn Tăng/Giảm chỉ hiện khi scope "
+            f"có ít nhất {settings.min_observed_weeks} kỳ; kỳ mới nhất so với trung bình "
+            f"{settings.baseline_weeks} kỳ trước. Đây là số đếm, không phải dự báo."
+        )
+        signals = topic_signals(rows, config)
+        for pack in config.domains:
+            if not any(row["domain_id"] == pack.domain_id for row in rows):
+                continue
+            st.subheader(pack.name)
+            series = weekly_topic_counts(rows, pack.domain_id, config)
+            if series:
+                st.line_chart(series)
+            st.dataframe(
+                [
+                    {
+                        "Chủ đề": item["label"],
+                        "Trạng thái": item["status"],
+                        "Kỳ mới nhất": item["latest_week"],
+                        "Số tin kỳ mới nhất": item["latest"],
+                        "Trung bình nền": item["baseline"],
+                        "Số kỳ quan sát": item["observed_weeks"],
+                        "Quốc gia": ", ".join(f"{k}: {v}" for k, v in item["countries"].items()),
+                        "Link đối chiếu": " ".join(item["links"]),
+                    }
+                    for item in signals
+                    if item["domain_id"] == pack.domain_id
+                ]
+            )
         return
     if page == "Tổng quan kỳ":
         st.metric("Số tin trong bộ lọc", len(rows))
-        counts = {}
+        counts: dict[str, int] = {}
         for row in rows:
             scope = str(row["domain_id"])
             counts[scope] = counts.get(scope, 0) + 1

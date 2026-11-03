@@ -48,3 +48,24 @@ def test_existing_config() -> None:
 def test_config_requires_blocklist(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="blocklist"):
         load_config(tmp_path)
+
+
+def test_query_url_needs_placeholder(tmp_path: Path) -> None:
+    root = copy_config(tmp_path)
+    path = root / "sources.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    source = next(item for item in value["sources"] if item.get("query_url"))
+    source["query_url"] = "https://example.invalid/tag/postpartum/feed/"
+    path.write_text(yaml.safe_dump(value, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="placeholder"):
+        load_config(root)
+
+
+def test_active_pack_needs_trend_topics(tmp_path: Path) -> None:
+    root = copy_config(tmp_path)
+    path = root / "domains/o_cu.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value["topics"] = {}
+    path.write_text(yaml.safe_dump(value, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="topics"):
+        load_config(root)

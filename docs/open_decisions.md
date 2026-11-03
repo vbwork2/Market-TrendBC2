@@ -16,8 +16,11 @@ Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho �
 - BO duyệt dashboard và 2 scope.
 - DPO và VinSOC cung cấp danh sách website bị cấm.
 - DPO xác nhận cách dùng dữ liệu công khai, điều khoản nguồn và thời hạn lưu văn bản thô 90 ngày.
-- DPO đọc điều khoản của Exa và Firecrawl. Sau đó so sánh bằng 100 truy vấn thật.
-- Chốt nhà cung cấp LLM API đã được duyệt.
+- DPO đọc điều khoản của Exa và Firecrawl. Sau đó so sánh bằng 100 truy vấn thật. Đề xuất ngày 03/11/2026 đổi sang Tavily và Exa, xem `docs/web_search_proposal.md`.
+- Chốt nhà cung cấp LLM API đã được duyệt. Ngày 03/11/2026, người dùng chọn OpenAI cho bước trích xuất và kiểm chứng (`LLM_PROVIDER=openai`). Vẫn cần DPO xác nhận điều khoản dữ liệu và chốt model, đơn giá.
+- Người dùng xác nhận bật thêm CDC Newsroom, Korea Biomedical Review và theAsianparent SG. Cả 3 đã đọc được feed và robots.txt ngày 03/11 nhưng nằm ngoài danh sách đã duyệt.
+- Khối Kinh doanh rà soát danh sách `topics` của 2 domain pack. Đây là từ vựng cố định cho trang Xu hướng.
+- Kỳ thật chỉ có 1 luồng nguồn (`newsletter_website`) nên luôn bị publish gate giữ lại. Cần duyệt Naver hoặc web search API, hoặc thêm nguồn `web_list`, để đủ 3 luồng.
 - Khối Kinh doanh cử 2 người gán nhãn.
 - Khối Kinh doanh xác nhận danh sách nguồn và từ khóa ban đầu.
 
@@ -40,3 +43,6 @@ Các giá trị này chưa có trong thiết kế đã thống nhất. Hãy ki�
 | Trọng số V1 | Bằng nhau | BC02 chưa chốt |
 | Mọi nguồn cho từ khóa | Naver chỉ nhận tiếng Hàn. Web search nhận các ngôn ngữ còn lại | Tránh trả phí cho truy vấn trùng |
 | Công cụ dự án | Alembic, Pydantic, ruff, mypy, pytest | Mặc định cho phần dựng workspace |
+| Nhãn xu hướng | Tăng khi kỳ mới nhất ≥ 3 tin và ≥ 1,5 lần trung bình 4 kỳ trước; Giảm khi kỳ mới nhất ≤ trung bình / 1,5; chỉ gắn nhãn khi đủ 8 kỳ | Chưa có chỉ số chuẩn; kiểm chứng ở E6 |
+| Hạn mức LLM | 25 tin mỗi scope mỗi kỳ, mỗi tin 2 lần gọi | Giữ trong `max_calls_per_run` = 120 |
+| Feed theo từ khóa | Bài từ tag feed được tải dù tiêu đề không chứa từ khóa, nhưng toàn văn vẫn phải khớp scope | Tag do nguồn gán đáng tin hơn tiêu đề; kiểm chứng ở E1 và E4 |

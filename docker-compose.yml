@@ -20,7 +20,11 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-developer@example.invalid}
       TZ: Asia/Ho_Chi_Minh
-      LLM_PROVIDER: fake
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_INPUT_USD_PER_MILLION: ${OPENAI_INPUT_USD_PER_MILLION:-0}
+      OPENAI_OUTPUT_USD_PER_MILLION: ${OPENAI_OUTPUT_USD_PER_MILLION:-0}
       EMBEDDING_PROVIDER: fake
       WEB_SEARCH_PROVIDER: fake
     depends_on:

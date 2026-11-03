@@ -1,5 +1,5 @@
 PYTHON ?= python
-.PHONY: setup up migrate lint test config dry-run
+.PHONY: setup up migrate lint test config dry-run crawl process live
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -17,3 +17,9 @@ config:
 	$(PYTHON) -m bc02.cli config
 dry-run:
 	$(PYTHON) -m bc02.cli dry-run
+crawl:
+	$(PYTHON) -m bc02.cli crawl $(CRAWL_ARGS)
+process:
+	$(PYTHON) -m bc02.cli process $(CRAWL_ARGS)
+live:
+	$(PYTHON) -m bc02.cli live $(CRAWL_ARGS)

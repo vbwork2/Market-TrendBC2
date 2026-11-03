@@ -47,6 +47,7 @@ class RawDocument(Base):
     canonical_url: Mapped[str]
     content_hash: Mapped[str]
     text: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -89,6 +90,7 @@ class StoryDomain(Base):
     tier: Mapped[str]
     flags: Mapped[list[str]] = mapped_column(JSON)
     links: Mapped[list[str]] = mapped_column(JSON)
+    topics: Mapped[list[str]] = mapped_column(JSON, default=list)
     published_date: Mapped[str]
     selected: Mapped[bool] = mapped_column(default=False)
 

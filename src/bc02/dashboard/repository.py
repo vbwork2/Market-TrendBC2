@@ -7,6 +7,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.db.models import CrawlRun, Domain, Feedback, StoryDomain
+from bc02.pipeline.trends import week_start
 
 
 def published_rows(
@@ -33,6 +34,7 @@ def published_rows(
             "tier",
             "flags",
             "links",
+            "topics",
             "published_date",
             "selected",
         )
@@ -46,7 +48,7 @@ def published_rows(
                 {
                     **{field: getattr(row, field) for field in fields},
                     "current": row.run_id == current,
-                    "week": run.started_at.date().isoformat(),
+                    "week": week_start(run.started_at.date()),
                 }
             )
         return result

@@ -10,6 +10,7 @@ source_groups:
   o_cu_vendors: Website chuỗi ở cữ
   postpartum_services: Website dịch vụ chăm sóc sau sinh
   market_reports: Trang báo cáo thị trường
+  asia_news: Báo quốc tế khu vực châu Á
   search_apis: Naver Search API và web search API
 
 sources:
@@ -32,6 +33,165 @@ sources:
     tier: C
     enabled: false
 
+  # Nguồn RSS người dùng xác nhận chạy thử ngày 2026-11-02. Tier tạm là B, chờ người quản lý gán.
+  - id: vnexpress_suc_khoe
+    name: VnExpress Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://vnexpress.net/rss/suc-khoe.rss
+    languages: [vi]
+    tier: B
+    enabled: true
+
+  - id: vnexpress_gia_dinh
+    name: VnExpress Gia đình
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://vnexpress.net/rss/gia-dinh.rss
+    languages: [vi]
+    tier: B
+    enabled: true
+
+  - id: tuoitre_suc_khoe
+    name: Tuổi Trẻ Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://tuoitre.vn/rss/suc-khoe.rss
+    languages: [vi]
+    tier: B
+    enabled: true
+
+  - id: sciencedaily_pregnancy
+    name: ScienceDaily Pregnancy and Childbirth
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://www.sciencedaily.com/rss/health_medicine/pregnancy_and_childbirth.xml
+    languages: [en]
+    tier: B
+    enabled: true
+
+  - id: parentdata
+    name: ParentData
+    connector: rss
+    group: femtech_newsletters
+    stream: newsletter_website
+    url: https://www.parentdata.org/feed
+    languages: [en]
+    tier: B
+    enabled: true
+
+  - id: yonhap_health
+    name: Yonhap Health
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://www.yna.co.kr/rss/health.xml
+    languages: [ko]
+    tier: B
+    enabled: true
+
+  # Nguồn quốc tế người dùng duyệt nhóm ngày 2026-11-03. Đã thử feed và robots.txt qua
+  # PolicyClient cùng ngày; chỉ bật nguồn đọc được. Tier tạm, chờ người quản lý gán.
+  # Báo tổng hợp gần như không có bài khớp từ khóa trong một lần đọc, nên chỉ để đo tỷ lệ
+  # trúng chủ đề (E1). Nguồn có query_url đọc thêm tag feed theo từng từ khóa.
+  - id: straitstimes_life
+    name: The Straits Times Life
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.straitstimes.com/news/life/rss.xml
+    languages: [en]
+    region: SG
+    tier: B
+    enabled: true
+
+  - id: scmp_lifestyle
+    name: South China Morning Post Lifestyle
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.scmp.com/rss/94/feed/
+    languages: [en]
+    region: HK
+    tier: B
+    enabled: true
+
+  - id: koreaherald_all
+    name: The Korea Herald
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.koreaherald.com/rss/newsAll
+    languages: [en]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: femtechworld
+    name: FemTech World
+    connector: rss
+    group: femtech_newsletters
+    stream: newsletter_website
+    url: https://www.femtechworld.co.uk/feed/
+    query_url: https://www.femtechworld.co.uk/tag/{query}/feed/
+    query_terms: [postpartum, maternal-health, breastfeeding]
+    languages: [en]
+    region: GB
+    tier: B
+    enabled: true
+
+  - id: techcrunch_femtech
+    name: TechCrunch Femtech
+    connector: rss
+    group: femtech_newsletters
+    stream: newsletter_website
+    url: https://techcrunch.com/tag/femtech/feed/
+    query_url: https://techcrunch.com/tag/{query}/feed/
+    query_terms: [postpartum]      # tag maternal-health trả 404 ngày 2026-11-03
+    languages: [en]
+    region: US
+    tier: B
+    enabled: true
+
+  # Đề xuất thêm, đã đọc được feed và robots.txt ngày 2026-11-03. Chưa bật vì ngoài danh
+  # sách người dùng đã duyệt; bật khi người dùng xác nhận.
+  - id: cdc_newsroom
+    name: CDC Online Newsroom
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://tools.cdc.gov/api/v2/resources/media/132608.rss
+    languages: [en]
+    region: US
+    tier: A
+    enabled: false
+
+  - id: koreabiomed
+    name: Korea Biomedical Review
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.koreabiomed.com/rss/allArticle.xml
+    languages: [en]
+    region: KR
+    tier: B
+    enabled: false
+
+  - id: theasianparent_sg
+    name: theAsianparent Singapore
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://sg.theasianparent.com/feed
+    languages: [en]
+    region: SG
+    tier: C
+    enabled: false
+
   # Mẫu nguồn RSS hoặc website. Sao chép và điền khi có nguồn đã duyệt.
   # - id: example_source
   #   name: Tên nguồn
@@ -39,7 +199,10 @@ sources:
   #   group: femtech_newsletters
   #   stream: newsletter_website
   #   url: https://example.com/feed
+  #   query_url: https://example.com/tag/{query}/feed/   # tùy chọn: feed theo từ khóa
+  #   query_terms: [postpartum]    # trống thì lấy queries của domain pack theo ngôn ngữ nguồn
   #   languages: [en]
+  #   region: SG                   # mã quốc gia của nhà xuất bản
   #   tier: B
   #   render_js: false
   #   enabled: false

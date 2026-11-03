@@ -36,6 +36,64 @@ from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
 logger = logging.getLogger(__name__)
 
 
+def assign_story(session: Session, raw_id: str, vector: list[float], config: Configuration) -> str:
+    """Join the first recent story above the merge threshold, or start a new one."""
+    story_id = raw_id
+    for prior in session.scalars(select(Article)):
+        prior_story = session.get(Story, prior.story_id)
+        assert prior_story is not None
+        created = prior_story.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=utcnow().tzinfo)
+        if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
+            continue
+        if cosine(vector, prior.embedding) >= config.pipeline.story_merge["cosine_threshold"]:
+            story_id = prior.story_id
+            break
+    if session.get(Story, story_id) is None:
+        session.add(Story(id=story_id))
+        session.flush()
+    return story_id
+
+
+def select_diverse(
+    session: Session,
+    domain_id: str,
+    run_id: str,
+    vectors: dict[str, list[float]],
+    config: Configuration,
+) -> None:
+    # Select a bounded diversified list. Snapshot rows preserve older published periods.
+    rows = list(
+        session.scalars(
+            select(StoryDomain)
+            .where(StoryDomain.domain_id == domain_id, StoryDomain.run_id == run_id)
+            .order_by(StoryDomain.score.desc())
+        )
+    )
+    counts: dict[str, int] = {}
+    selected: list[StoryDomain] = []
+    weight = config.pipeline.ranking["mmr_lambda"]
+    while rows and len(selected) < max(config.pipeline.ranking["top_k"]):
+        row = max(
+            rows,
+            key=lambda item: (
+                weight * item.score
+                - (1 - weight)
+                * max(
+                    (cosine(vectors[item.story_id], vectors[other.story_id]) for other in selected),
+                    default=0,
+                )
+            ),
+        )
+        rows.remove(row)
+        if counts.get(row.dimension, 0) >= config.pipeline.ranking["max_stories_per_dimension"]:
+            continue
+        row.selected = True
+        selected.append(row)
+        counts[row.dimension] = counts.get(row.dimension, 0) + 1
+
+
 def publish_scope(
     session: Session,
     domain: Domain,
@@ -160,24 +218,7 @@ def run_fixture(
                     vector = embedding.embed(text)
                     if len(vector) != config.pipeline.embedding["dimensions"]:
                         raise ValueError("Embedding dimension mismatch")
-                    story_id = raw_id
-                    for prior in session.scalars(select(Article)):
-                        prior_story = session.get(Story, prior.story_id)
-                        assert prior_story is not None
-                        created = prior_story.created_at
-                        if created.tzinfo is None:
-                            created = created.replace(tzinfo=utcnow().tzinfo)
-                        if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
-                            continue
-                        if (
-                            cosine(vector, prior.embedding)
-                            >= config.pipeline.story_merge["cosine_threshold"]
-                        ):
-                            story_id = prior.story_id
-                            break
-                    if session.get(Story, story_id) is None:
-                        session.add(Story(id=story_id))
-                        session.flush()
+                    story_id = assign_story(session, raw_id, vector, config)
                     session.add(
                         Article(
                             id=raw_id,
@@ -262,46 +303,13 @@ def run_fixture(
                         tier="B",
                         flags=result.flags,
                         links=links,
+                        topics=result.topics,
                         published_date=config.pipeline.extraction["missing_value"],
                     )
                 )
             session.flush()
-            # Select a bounded diversified list. Snapshot rows preserve older published periods.
-            rows = list(
-                session.scalars(
-                    select(StoryDomain)
-                    .where(StoryDomain.domain_id == domain.id, StoryDomain.run_id == run_id)
-                    .order_by(StoryDomain.score.desc())
-                )
-            )
-            counts: dict[str, int] = {}
-            selected: list[StoryDomain] = []
             vectors = {key: values[0].embedding for key, values in grouped.items()}
-            while rows and len(selected) < max(config.pipeline.ranking["top_k"]):
-                weight = config.pipeline.ranking["mmr_lambda"]
-                row = max(
-                    rows,
-                    key=lambda item: (
-                        weight * item.score
-                        - (1 - weight)
-                        * max(
-                            (
-                                cosine(vectors[item.story_id], vectors[other.story_id])
-                                for other in selected
-                            ),
-                            default=0,
-                        )
-                    ),
-                )
-                rows.remove(row)
-                if (
-                    counts.get(row.dimension, 0)
-                    >= config.pipeline.ranking["max_stories_per_dimension"]
-                ):
-                    continue
-                row.selected = True
-                selected.append(row)
-                counts[row.dimension] = counts.get(row.dimension, 0) + 1
+            select_diverse(session, domain.id, run_id, vectors, config)
             publication[domain.id] = publish_scope(
                 session, domain, run_id, streams, errors, len(grouped), config, blocklist
             )

@@ -1,7 +1,8 @@
-"""Fixture-only connector contracts; no production network access is exposed."""
+"""Connector contracts; every request goes through the shared policy client."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from bc02.policy.gate import PolicyClient
@@ -12,6 +13,7 @@ class QueryPlan:
     source_id: str
     entry_url: str
     keywords: tuple[str, ...] = ()
+    allowed_hosts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,8 @@ class Candidate:
     source_id: str
     url: str
     title: str
+    published: datetime | None = None
+    summary: str = ""
 
 
 @dataclass(frozen=True)

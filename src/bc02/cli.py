@@ -1,4 +1,4 @@
-"""Safe developer entry points. All scheduled jobs remain fixture-only."""
+"""Entry points. Live jobs run only when BLOCKLIST_APPROVED=true or with an explicit flag."""
 
 import argparse
 import json
@@ -8,13 +8,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sqlalchemy import select
+import httpx
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import load_config
 from bc02.db.models import CrawlRun
 from bc02.db.session import database_url, engine_for, migrate
 from bc02.logging import JsonFormatter
+from bc02.pipeline.collect import run_collection
+from bc02.pipeline.process import run_processing
 from bc02.pipeline.runner import run_fixture
 
 
@@ -34,18 +37,79 @@ def dry_run(url: str | None = None) -> None:
             raise RuntimeError("Fixture publish gate failed")
 
 
+def blocklist_approved() -> bool:
+    return os.getenv("BLOCKLIST_APPROVED", "false").lower() == "true"
+
+
+def require_approval(allow_unapproved_blocklist: bool) -> None:
+    if not blocklist_approved():
+        if not allow_unapproved_blocklist:
+            raise RuntimeError(
+                "BLOCKLIST_APPROVED is not true; pass --allow-unapproved-blocklist to run anyway"
+            )
+        logging.getLogger(__name__).warning("Live job with an unapproved blocklist")
+
+
+def print_run(engine: Engine, run_id: str) -> None:
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run is not None
+        print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
+
+
+def crawl(allow_unapproved_blocklist: bool = False) -> None:
+    config = load_config()
+    require_approval(allow_unapproved_blocklist)
+    url = database_url()
+    migrate(url)
+    engine = engine_for(url)
+    timeout = config.pipeline.crawler.request_timeout_seconds
+    with httpx.Client(timeout=timeout) as http:
+        run_id = run_collection(engine, config, http)
+    print_run(engine, run_id)
+
+
+def process(allow_unapproved_blocklist: bool = False) -> None:
+    # Unverified (fake) LLM output never publishes, so a live run needs the approved provider.
+    config = load_config()
+    require_approval(allow_unapproved_blocklist)
+    url = database_url()
+    migrate(url)
+    engine = engine_for(url)
+    print_run(engine, run_processing(engine, config))
+
+
 def fixture_job() -> None:
-    # Real collection is intentionally unavailable until providers and sources are approved.
     config = load_config()
     migrate(database_url())
     run_fixture(engine_for(), config)
 
 
+def scheduled_job() -> None:
+    # Real collection starts only after DPO and VinSOC approve the blocklist.
+    if blocklist_approved():
+        crawl()
+        process()
+    else:
+        fixture_job()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["config", "dry-run", "fixture", "schedule", "dashboard"]
+        "command",
+        choices=[
+            "config",
+            "dry-run",
+            "crawl",
+            "process",
+            "live",
+            "fixture",
+            "schedule",
+            "dashboard",
+        ],
     )
+    parser.add_argument("--allow-unapproved-blocklist", action="store_true")
     args = parser.parse_args()
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
@@ -56,6 +120,13 @@ def main() -> None:
         print(f"Configuration valid: {len(config.domains)} domain packs")
     elif args.command == "dry-run":
         dry_run()
+    elif args.command == "crawl":
+        crawl(args.allow_unapproved_blocklist)
+    elif args.command == "process":
+        process(args.allow_unapproved_blocklist)
+    elif args.command == "live":
+        crawl(args.allow_unapproved_blocklist)
+        process(args.allow_unapproved_blocklist)
     elif args.command == "fixture":
         fixture_job()
     elif args.command == "schedule":
@@ -67,7 +138,7 @@ def main() -> None:
         scheduler = BlockingScheduler(timezone=config.pipeline.timezone)
         for schedule in {d.schedule for d in config.domains if d.status == "active"}:
             scheduler.add_job(
-                fixture_job,
+                scheduled_job,
                 cron_trigger(schedule, config.pipeline.timezone),
                 max_instances=1,
                 coalesce=True,
@@ -75,9 +146,10 @@ def main() -> None:
         scheduler.start()
     elif args.command == "dashboard":
         demo = os.getenv("DEMO_MODE", "true").lower() == "true"
-        if not demo:
-            raise RuntimeError("This foundation only exposes the developer fixture dashboard")
-        fixture_job()
+        if not demo and not blocklist_approved():
+            raise RuntimeError("The business dashboard opens only after blocklist approval")
+        if demo:
+            fixture_job()
         app = Path(__file__).parent / "dashboard" / "app.py"
         # Container networking binds internally; Compose publishes only on host loopback.
         address = "0.0.0.0" if Path("/.dockerenv").exists() else "127.0.0.1"

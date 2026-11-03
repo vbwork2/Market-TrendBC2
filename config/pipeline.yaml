@@ -13,6 +13,8 @@ crawler:
   max_429_retries: 3
   stop_source_on_403: true
   skip_source_if_robots_unreadable: true
+  request_timeout_seconds: 20
+  max_items_per_source: 20       # Fetch budget after topic and age filtering
 
 extraction:
   order_by_language:
@@ -33,10 +35,28 @@ story_merge:
 embedding:
   model: BAAI/bge-m3
   dimensions: 1024
+  max_chars: 8000                # Cắt văn bản trước khi embed; BGE-M3 nhận tối đa 8.192 token
 
 llm:
   relevance_scale: [0, 1, 2, 3]
   max_error_rate: 0.10
+  api_url: https://api.openai.com/v1/responses
+  timeout_seconds: 60
+  max_input_chars: 24000
+  max_output_tokens: 2500
+  max_calls_per_run: 120
+  max_cost_usd_per_run: 5
+  # Mỗi tin tốn 2 lần gọi (trích xuất + kiểm chứng). 2 scope x 25 x 2 = 100 <= max_calls_per_run.
+  max_stories_per_scope: 25
+  prompt_version: source-review-v2
+
+# Giả định ban đầu cho trang Xu hướng. Chỉ đổi khi có số đo từ thực nghiệm E6.
+trends:
+  min_observed_weeks: 8          # Chưa đủ số kỳ thì chỉ hiện số đếm, không gắn nhãn tăng/giảm
+  baseline_weeks: 4              # Kỳ mới nhất so với trung bình 4 kỳ trước
+  min_stories_for_signal: 3      # Tối thiểu số tin trong kỳ mới nhất để gắn nhãn tăng
+  rising_ratio: 1.5              # Tăng khi kỳ mới nhất >= 1,5 lần trung bình nền
+  example_links: 3               # Số link nguồn kèm mỗi tín hiệu để người dùng đối chiếu
 
 ranking:
   # D = relevance*R + freshness*F + sources*S - P. Trọng số nằm trong domain pack.

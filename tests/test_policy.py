@@ -118,3 +118,36 @@ def test_non_text_blocked(tmp_path: Path) -> None:
 
     with pytest.raises(PolicyDenied, match="text"):
         client(tmp_path, handler).get("https://allowed.invalid/image", "source")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/",
+        "http://10.0.0.5/a",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/",
+        "http://postgres:5432/",
+        "http://localhost/",
+        "http://api.internal/",
+    ],
+)
+def test_non_public_host_blocked(tmp_path: Path, url: str) -> None:
+    policy = client(tmp_path, lambda req: pytest.fail("Must not request internal host"))
+    with pytest.raises(PolicyDenied, match="Non-public host"):
+        policy.get(url, "source")
+
+
+def test_redirect_to_internal_host_blocked(tmp_path: Path) -> None:
+    requested = []
+
+    def handler(request):
+        requested.append(request.url.host)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+
+    policy = client(tmp_path, handler)
+    with pytest.raises(PolicyDenied, match="Non-public host"):
+        policy.get("https://allowed.invalid/article", "source")
+    assert "169.254.169.254" not in requested

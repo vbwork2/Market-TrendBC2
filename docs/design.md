@@ -45,7 +45,7 @@ Tool chỉ thu thập văn bản công khai, không cần đăng nhập, từ c�
 | Mạng xã hội & cộng đồng | Xiaohongshu | Tạm hoãn | Nhà cung cấp dữ liệu được phê duyệt | [Được mô tả là không có API công khai và có cơ chế chống bot mạnh](https://dev.to/sami_8858131362756585e4f4/how-to-scrape-rednote-xiaohongshu-data-in-2026-the-complete-guide-25hk); nguồn này do nhà bán scraper viết nên cần xác minh |
 | Mạng xã hội & cộng đồng | Douyin | Tạm hoãn | Chưa chọn | Chủ yếu là video, trong khi BC02 chỉ lấy văn bản |
 
-**Chọn web search API:** Brave không phù hợp vì [điều khoản cấm lưu kết quả thành cơ sở dữ liệu](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026). Tui đề xuất so sánh Exa và Firecrawl bằng 100 truy vấn thật, sau khi DPO đọc điều khoản lưu dữ liệu của cả hai. Connector được thiết kế để đổi nhà cung cấp mà không sửa pipeline.
+**Chọn web search API:** Brave không phù hợp vì [điều khoản cấm lưu kết quả thành cơ sở dữ liệu](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026). Tui đề xuất so sánh Exa và Firecrawl bằng 100 truy vấn thật, sau khi DPO đọc điều khoản lưu dữ liệu của cả hai. Connector được thiết kế để đổi nhà cung cấp mà không sửa pipeline. Cập nhật 03/11/2026: đề xuất đổi sang so sánh Tavily và Exa, Firecrawl làm dự phòng; xem [web_search_proposal.md](web_search_proposal.md).
 
 **Từ khóa khởi tạo:**
 
@@ -142,6 +142,30 @@ Tool chạy lúc 01:00 thứ Hai theo giờ Việt Nam để có dữ liệu đ�
 
 Các ngưỡng này là giá trị khởi đầu, cần chỉnh sau 2 kỳ chạy thật.
 
+### Chiến thuật nguồn quốc tế (cập nhật 03/11/2026)
+
+Lần crawl thử ngày 02/11 đọc 100 bài từ feed sức khỏe tổng hợp nhưng gần như không có bài nào khớp scope. Ngày 03/11, feed tổng hợp của báo châu Á (Straits Times, SCMP, Korea Herald, CNA) cũng có 0 bài khớp từ khóa trong một lần đọc, còn tag feed theo chủ đề cho tỷ lệ cao nhất: Femtech World `tag/postpartum` đạt 7/10 và TechCrunch `tag/postpartum` đạt 2/2. Chủ đề hậu sản quá hẹp với feed tổng hợp, nên chiến thuật đổi như sau:
+
+1. **Feed theo từ khóa trước.** Nguồn có thể khai báo `query_url` chứa `{query}` (tag feed hoặc search feed của chính nguồn) và `query_terms`. Collector đọc các feed này trước feed chính để dùng ngân sách tải bài cho tin trúng chủ đề. `query_terms` trống thì lấy `queries` của domain pack theo ngôn ngữ nguồn. Mỗi URL vẫn qua policy gate như mọi request khác.
+2. **Lọc 2 lớp.** Bài từ feed theo từ khóa được tải dù tiêu đề không chứa từ khóa, vì nguồn đã lọc theo tag. Sau đó toàn văn vẫn phải khớp scope mới được lưu. Bài từ feed chính phải khớp từ khóa ngay ở tiêu đề hoặc đoạn mô tả.
+3. **Đo hiệu quả nguồn.** Mỗi nguồn ghi `feeds_read`, `feeds_failed` và `topical_rate` (tỷ lệ bài giữ lại trên bài tìm thấy) lên trang Vận hành. Nguồn có tỷ lệ thấp kéo dài là ứng viên loại ở thực nghiệm E1.
+4. **Gắn khu vực nhà xuất bản.** `region` của nguồn được lưu cùng bài thô. Quốc gia trên dashboard là thị trường bài viết nói đến, do LLM trích từ bài và được kiểm chứng.
+5. **Feed tổng hợp chỉ để đo.** Feed tổng hợp của báo châu Á vẫn bật để đo tỷ lệ trúng chủ đề qua nhiều kỳ. Nếu sau 4 kỳ vẫn gần 0 thì tắt.
+
+Kết quả thử feed và robots.txt ngày 03/11/2026 qua `PolicyClient`. Thử bằng một lần đọc feed, không tải bài:
+
+| Nguồn | Kết quả | Trạng thái |
+| --- | --- | --- |
+| Straits Times Life, SCMP Lifestyle, Korea Herald | Đọc được; 0 bài khớp trong lần đọc | Bật, để đo E1 |
+| Femtech World (feed + tag) | Đọc được; tag postpartum 7/10 khớp | Bật |
+| TechCrunch femtech (feed + tag) | Đọc được; tag postpartum 2/2 khớp | Bật |
+| CDC Newsroom, Korea Biomedical Review, theAsianparent SG | Đọc được | Chưa bật, chờ người dùng xác nhận |
+| WHO, NIH, Japan Times, Focus Taiwan, Medical Xpress, Korea Times, GlobeNewswire, PR Newswire, Sixth Tone | Không đọc được robots.txt | Bỏ qua theo quy tắc |
+| MobiHealthNews, ParentData search feed, FemTech Insider search feed | HTTP 403 | Bỏ qua theo quy tắc |
+| FemTech Insider feed, UNICEF | Feed rỗng hoặc 404 | Bỏ qua |
+
+Luồng thật hiện chỉ có `newsletter_website`. Publish gate cần ít nhất 3 luồng nguồn, nên các kỳ thật sẽ bị giữ lại cho đến khi bật thêm Naver hoặc web search API và nguồn `web_list`.
+
 ## Phần 2 – Kiến trúc E2E của MVP
 
 Hệ thống gồm 4 lớp chạy trên một cụm Docker Compose: thu thập, xử lý, lưu trữ và hiển thị. MVP là một batch job hằng tuần, chưa cần hàng đợi hay microservice. Dashboard chỉ đọc dữ liệu đã xử lý, nên lỗi pipeline không làm mất dữ liệu kỳ trước.
@@ -228,7 +252,9 @@ Bước xử lý biến bài thô thành danh sách tin đã xếp hạng, có n
 | --- | --- | --- |
 | Lọc sơ bộ | So từ khóa, độ dài, ngày đăng và ngôn ngữ | Bỏ bài lạc đề rõ ràng trước khi gọi LLM |
 | Gộp tin | So embedding trong cửa sổ 30 ngày; ngưỡng cosine khởi đầu 0,88 | Một `story` với nhiều link |
-| Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động | Tiêu đề và tóm tắt tiếng Việt, chiều thông tin, quốc gia, độ liên quan 0–3 |
+| Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động | Tiêu đề và tóm tắt tiếng Việt, chiều thông tin, quốc gia, chủ đề trong danh sách `topics` của domain pack, độ liên quan 0–3 |
+| Kiểm chứng LLM | Lần gọi thứ hai đối chiếu bản nháp với bài gốc; trích dẫn bằng chứng phải có nguyên văn trong bài | Chỉ tin `verified` được publish; tin bị từ chối được lưu `valid=false` để chấm lại |
+| Giới hạn chi phí | Mỗi scope gọi LLM tối đa `max_stories_per_scope` tin, ưu tiên tin nhiều nguồn rồi tin mới | Tin vượt hạn mức được ghi `deferred`, không tính là lỗi |
 | Gắn cờ | LLM và luật cùng phát hiện | Nghi quảng cáo trá hình, kiêng cữ dân gian, thiếu dữ liệu |
 | Đếm nguồn độc lập | Đếm nhà xuất bản khác nhau trong `story`, loại bài đăng lại | Số nguồn độc lập |
 
@@ -263,7 +289,7 @@ Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh
 | --- | --- | --- |
 | Tổng quan kỳ | 5 tin điểm cao nhất của từng scope, số tin mới, phân bố theo scope, chiều thông tin và quốc gia | Nội dung email BC02 |
 | Danh sách tin | Bảng tin theo điểm, bộ lọc, chi tiết tóm tắt, link, ngày đăng, nguồn, cờ | Sheet 1 |
-| Xu hướng | Số tin theo tuần, chủ đề và quốc gia | Mở rộng so với BC02 |
+| Xu hướng | Số tin theo tuần và chủ đề cho từng scope; bảng tín hiệu so kỳ mới nhất với trung bình 4 kỳ trước, kèm quốc gia và link đối chiếu. Nhãn Tăng/Giảm chỉ hiện khi đủ 8 kỳ | Mở rộng so với BC02 |
 | Vận hành | Số tin thu được, bị loại, còn lại theo từng luồng; lỗi theo nguồn | Sheet 2 |
 
 **Bộ lọc chung:** scope, kỳ, chiều thông tin, quốc gia, ngôn ngữ gốc, tầng nguồn, cờ cần kiểm tra.

@@ -62,10 +62,32 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make test` | Unit, integration offline |
 | `make config` | Kiểm tra YAML, rubric, tham chiếu và trọng số |
 | `make dry-run` | E2E fixture vào DB test |
+| `make crawl` | Thu thập thật từ nguồn RSS/web_list có `enabled: true` |
+| `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý |
+| `make live` | `crawl` rồi `process` trong một lệnh |
+
+`make crawl` chỉ thu thập và lưu bài thô vào `raw_documents` (chưa enrich, chưa publish,
+nên dashboard không hiển thị). Mọi request đi qua policy gate: blocklist kể cả sau
+redirect, chặn host nội bộ (IP riêng, localhost, hostname một nhãn), robots.txt,
+2 giây mỗi domain, 403 dừng nguồn, 429 theo `Retry-After`. Một bài lỗi chỉ bỏ bài đó.
+Lệnh từ chối chạy khi `BLOCKLIST_APPROVED` khác `true`; muốn chạy thử khi chưa duyệt
+thì truyền `make crawl CRAWL_ARGS=--allow-unapproved-blocklist`. Mỗi lần chạy ghi
+thêm `data/crawl/<run_id>.jsonl` gồm tiêu đề, URL, ngày đăng và scope khớp từ khóa.
+Đặt `CONTACT_EMAIL` là email liên hệ thật trước khi crawl.
+
+Nguồn có `query_url` được đọc theo từng từ khóa trước feed chính (ví dụ tag feed
+`/tag/{query}/feed/`). Bài từ feed theo từ khóa vẫn phải khớp scope trên toàn văn.
+Trang Vận hành hiện `topical_rate` của từng nguồn để loại nguồn ít trúng chủ đề.
+
+`make process` chỉ publish tin đã được LLM kiểm chứng lần hai với bài gốc
+(`LLM_PROVIDER=openai`, đặt các biến `OPENAI_*` theo `.env.example`). Client giả
+không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị giữ lại. Mỗi kỳ gọi LLM
+tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
+Scope cần ít nhất 3 luồng nguồn mới được publish; chỉ có RSS thì kỳ thật bị giữ.
 
 Pipeline container chạy cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack;
-hiện chỉ gọi fixture. Chạy một job: `docker compose run --rm pipeline python -m bc02.cli fixture`.
-Không có production connector hay provider được chọn trong bản nền này.
+gọi fixture khi `BLOCKLIST_APPROVED` khác `true`, ngược lại chạy `crawl` rồi `process`. Chạy một job: `docker compose run --rm pipeline python -m bc02.cli fixture`.
+Dashboard nghiệp vụ (`DEMO_MODE=false`) chỉ mở khi `BLOCKLIST_APPROVED=true`.
 
 ## Kiến trúc và giới hạn
 
@@ -80,8 +102,8 @@ normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 Dashboard chỉ truy vấn summary snapshot và link, không truy vấn toàn văn. Phản hồi
 được ghi DB với scope/kỳ. Các khóa idempotency dựa trên URL chuẩn và hash nội dung.
 Embedding giả 1024 chiều chỉ kiểm tra plumbing, không đánh giá chất lượng BGE-M3.
-Adapter đọc `LLM_PROVIDER` và `EMBEDDING_PROVIDER` từ môi trường; giá trị khác `fake`
-bị từ chối trong bản nền. Model embedding thực tế và chi phí giả được lưu trong
+Adapter đọc `LLM_PROVIDER` (`fake` hoặc `openai`) và `EMBEDDING_PROVIDER` (`fake` hoặc
+`bge_m3`) từ môi trường; giá trị khác bị từ chối. Model embedding thực tế và chi phí giả được lưu trong
 snapshot cấu hình của kỳ chạy; kết quả LLM lưu model, prompt version và chi phí riêng.
 Extraction/ranking dữ liệu thật, nhận diện ngôn ngữ, ngày đăng, tính độc lập nhà
 xuất bản, seeding, xử lý mâu thuẫn và chất lượng tóm tắt cần thực nghiệm Tuần 1–4.
