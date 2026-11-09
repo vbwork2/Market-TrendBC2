@@ -6,15 +6,17 @@ Trả lời người dùng bằng tiếng Việt. Tên biến, tên hàm và com
 
 ## Nguồn sự thật
 
-Khi tài liệu mâu thuẫn, đọc theo thứ tự này:
+Mọi công việc phải phân biệt **yêu cầu nghiệp vụ**, **quy định an toàn**, **quyết định được phê duyệt**, **trạng thái code** và **giả thuyết nghiên cứu**:
 
-1. `AGENTS.md`
-2. `docs/open_decisions.md`
-3. `docs/design.md`
-4. `docs/research_plan.md`
-5. `docs/BRD_BC02_requirements.pdf`
+1. `AGENTS.md` — **bắt buộc về an toàn, quyền hạn thay đổi và quy trình development**; không được dùng để ngầm thay đổi yêu cầu nghiệp vụ.
+2. `docs/BRD_BC02_requirements.pdf` — yêu cầu nghiệp vụ gốc (AI-RPT-BC02 v1.1); các mục 7.2 và 11 được dẫn chiếu nhưng thiếu trong bản được cung cấp.
+3. `docs/open_decisions.md` — quyết định, ngoại lệ MVP, ai phê duyệt và phần còn chờ. **Đề xuất hoặc phê duyệt demo không tự động là phê duyệt chính thức từ BO/DPO**.
+4. `docs/requirements_traceability.md` — mapping BRD FR-01–07, chỗ khác biệt, tiêu chí nghiệm thu và khoảng trống.
+5. `docs/research_evidence.md` + `docs/evaluation_protocol.md` — paper, baseline và cách kiểm chứng; **chưa phải yêu cầu đã duyệt**.
+6. `docs/implementation_instructions.md` + `docs/research_plan.md` — kế hoạch và instruction cập nhật code khi có kết quả thực nghiệm/phê duyệt.
+7. `docs/design.md` — ảnh chụp thiết kế tháng 11/2026, xem lịch sử hệ thống, không lấy làm đặc tả nghiệp vụ duy nhất.
 
-MVP cố ý khác BRD ở một số điểm, ví dụ có thêm dashboard bên cạnh Excel và email. Các điểm này nằm trong `docs/open_decisions.md`. Không tự sửa theo BRD.
+Xem [docs/README.md](docs/README.md) để phân loại vòng đời các tài liệu. MVP cố ý khác BRD một số điểm (dashboard, hai scope, nguồn social, ranking). **Không tự sửa sản phẩm theo BRD cũng không tự dùng khác biệt MVP để thay thế BRD**; ghi gap và xin quyết định đúng vai trò trước khi đổi.
 
 ## Phạm vi MVP
 
