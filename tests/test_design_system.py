@@ -28,7 +28,8 @@ def test_styles_embed_local_fonts_and_resolve_every_custom_property(monkeypatch,
     assert rendered == [(styles, {"unsafe_allow_html": True})]
 
 
-def test_native_streamlit_palette_matches_the_shared_tokens():
+@pytest.mark.parametrize(("mode", "prefix"), [("light", ""), ("dark", "dark-")])
+def test_native_streamlit_palette_matches_the_shared_tokens(mode, prefix):
     settings = tomllib.loads(Path(".streamlit/config.toml").read_text(encoding="utf-8"))["theme"]
     for setting, token in {
         "primaryColor": "primary",
@@ -36,7 +37,10 @@ def test_native_streamlit_palette_matches_the_shared_tokens():
         "secondaryBackgroundColor": "surface",
         "textColor": "text",
     }.items():
-        assert settings[setting] == theme.design_color(token)
+        assert settings[mode][setting] == theme.design_color(f"{prefix}{token}")
+    chart_colors = settings[mode]["chartCategoricalColors"]
+    assert chart_colors[0] == theme.design_color(f"{prefix}primary")
+    assert len(set(chart_colors)) >= 6
     with pytest.raises(ValueError, match="Unknown design color"):
         theme.design_color("missing")
 

@@ -16,6 +16,16 @@
   --color-accent: #c83538;
   --color-focus: #c83538;
 
+  /* BC02 dark palette */
+  --color-dark-background: #141c30;
+  --color-dark-surface: #202a43;
+  --color-dark-text: #f0f2fb;
+  --color-dark-text-muted: #bac4df;
+  --color-dark-border: #8492bc;
+  --color-dark-primary: #b9c8ff;
+  --color-dark-primary-foreground: #18213b;
+  --color-dark-accent: #ff9d9e;
+
   /* Palette: every colour measured on the site, by hue and lightness */
   --color-indigo-800: #35426e;
   --color-red-600: #c83538;

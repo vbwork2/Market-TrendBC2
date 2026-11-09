@@ -176,6 +176,10 @@ Giao diện demo dùng phong cách editorial đo từ phần công khai của
 [demo.edufun.ai](https://demo.edufun.ai): nền kem, chữ xanh mực, điểm nhấn đỏ,
 Inter Tight và Bricolage Grotesque. Quy tắc và giới hạn phép đo nằm trong
 [DESIGN.md](DESIGN.md); token và CSS nằm trong `design-system/`.
+Demo dùng khung bo tròn cho từng nhóm nội dung và thẻ số liệu nền xanh mực,
+chữ số lớn để dễ đọc lướt.
+Mở menu ba chấm góc trên bên phải để chọn **Dark**, **Light** hoặc **System**
+theo cài đặt của thiết bị.
 Font có giấy phép OFL và được đóng gói cục bộ. Khi sửa theme, khởi động lại
 Streamlit để tránh module/CSS còn trong cache của phiên cũ.
 Mở `design-system/preview.html` để xem token và thành phần;

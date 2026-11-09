@@ -6,6 +6,7 @@
 <title>BC02 Editorial design system: preview</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="dashboard.css">
 <style>
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--color-background); color: var(--color-text); font-family: var(--font-sans); font-family:var(--font-sans);font-size:var(--text-body);line-height:var(--text-body--line-height, normal);letter-spacing:var(--text-body--letter-spacing, 0);font-weight:var(--text-body--font-weight); -webkit-font-smoothing: antialiased; }
@@ -81,6 +82,17 @@
   </div>
   <form class="px-form" onsubmit="return false"><input class="px-input" type="email" placeholder="you@example.com" aria-label="Email"><button class="px-btn px-btn-primary">Join</button></form>
   <div class="px-band"><h2>A contrasting band, like the site's own</h2><p>Background, text and spacing from the inverse roles.</p></div>
+</div></section>
+
+<section class="px-section"><div class="px-wrap">
+  <p class="px-label">BC02 dashboard adaptation</p>
+  <div data-testid="stVerticalBlock" class="st-key-section-preview" style="border-style:solid;border-width:var(--border-width)">
+    <h2>Số liệu tổng quan</h2>
+    <div class="px-grid">
+      <div data-testid="stMetric"><div data-testid="stMetricLabel"><p>Bài đã cào</p></div><div data-testid="stMetricValue">1.228</div></div>
+      <div data-testid="stMetric"><div data-testid="stMetricLabel"><p>Nguồn có bài</p></div><div data-testid="stMetricValue">24</div></div>
+    </div>
+  </div>
 </div></section>
 
 <section class="px-section"><div class="px-wrap">

@@ -98,30 +98,35 @@ def render_story(engine: Engine, row: dict[str, Any], config: Configuration, sen
 
 
 def render_reader(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:
-    search, sort = st.columns([3, 1])
-    query = search.text_input(
-        "Tìm trong tin đã xuất bản", key="story_search", placeholder="Tiêu đề, tóm tắt, quốc gia…"
-    )
-    order = sort.selectbox("Sắp xếp", ["Điểm cao nhất", "Mới nhất", "Cần kiểm tra trước"])
-    filtered = search_stories(rows, query)
-    if order == "Mới nhất":
-        filtered.sort(key=published_date, reverse=True)
-    elif order == "Cần kiểm tra trước":
-        filtered.sort(key=lambda row: (bool(row["flags"]), float(row["score"])), reverse=True)
-    else:
-        filtered.sort(key=lambda row: float(row["score"]), reverse=True)
-    st.caption(f"{len(filtered)} tin phù hợp / {len(rows)} tin trong bộ lọc")
-    if not filtered:
-        empty_state(
-            "Không tìm thấy tin phù hợp", "Thử từ khóa khác hoặc bỏ bớt bộ lọc ở thanh bên."
+    with st.container(key="section-reader-search", border=True):
+        search, sort = st.columns([3, 1])
+        query = search.text_input(
+            "Tìm trong tin đã xuất bản",
+            key="story_search",
+            placeholder="Tiêu đề, tóm tắt, quốc gia…",
         )
-        return
-    pages = math.ceil(len(filtered) / config.pipeline.dashboard.stories_per_page)
-    # Including the result identities resets pagination after a filter or publication change.
-    identity = "|".join(f"{row['story_id']}:{row['domain_id']}:{row['run_id']}" for row in filtered)
-    page_key = sha256(identity.encode()).hexdigest()
-    page = st.selectbox("Trang kết quả", range(1, pages + 1), key=f"reader_page-{page_key}")
-    start = (page - 1) * config.pipeline.dashboard.stories_per_page
+        order = sort.selectbox("Sắp xếp", ["Điểm cao nhất", "Mới nhất", "Cần kiểm tra trước"])
+        filtered = search_stories(rows, query)
+        if order == "Mới nhất":
+            filtered.sort(key=published_date, reverse=True)
+        elif order == "Cần kiểm tra trước":
+            filtered.sort(key=lambda row: (bool(row["flags"]), float(row["score"])), reverse=True)
+        else:
+            filtered.sort(key=lambda row: float(row["score"]), reverse=True)
+        st.caption(f"{len(filtered)} tin phù hợp / {len(rows)} tin trong bộ lọc")
+        if not filtered:
+            empty_state(
+                "Không tìm thấy tin phù hợp", "Thử từ khóa khác hoặc bỏ bớt bộ lọc ở thanh bên."
+            )
+            return
+        pages = math.ceil(len(filtered) / config.pipeline.dashboard.stories_per_page)
+        # Including the result identities resets pagination after a filter or publication change.
+        identity = "|".join(
+            f"{row['story_id']}:{row['domain_id']}:{row['run_id']}" for row in filtered
+        )
+        page_key = sha256(identity.encode()).hexdigest()
+        page = st.selectbox("Trang kết quả", range(1, pages + 1), key=f"reader_page-{page_key}")
+        start = (page - 1) * config.pipeline.dashboard.stories_per_page
     sender = st.sidebar.text_input("Người phản hồi", key="reviewer_name")
     for row in filtered[start : start + config.pipeline.dashboard.stories_per_page]:
         render_story(engine, row, config, sender)

@@ -49,13 +49,14 @@ def render_about() -> None:
         "<div><dt>Đầu ra</dt><dd>Dashboard nội bộ và Excel qua email hằng tuần</dd></div>"
         "</dl>"
     )
-    st.subheader("Các chức năng của BC02")
-    accent = design_color("accent")
-    cards = "".join(
-        '<article class="about-card">'
-        f'<img class="about-icon" alt="" aria-hidden="true" '
-        f'src="{icon_url(icon, accent)}">'
-        f"<h3>{escape(title)}</h3><p>{escape(description)}</p></article>"
-        for title, description, icon in FEATURES
-    )
-    st.html(f'<div class="about-features">{cards}</div>')
+    with st.container(key="section-features", border=True):
+        st.subheader("Các chức năng của BC02")
+        accent = design_color("accent")
+        cards = "".join(
+            '<article class="about-card">'
+            f'<img class="about-icon" alt="" aria-hidden="true" '
+            f'src="{icon_url(icon, accent)}">'
+            f"<h3>{escape(title)}</h3><p>{escape(description)}</p></article>"
+            for title, description, icon in FEATURES
+        )
+        st.html(f'<div class="about-features">{cards}</div>')

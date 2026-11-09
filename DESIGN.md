@@ -104,10 +104,10 @@ independent pages. No account, authenticated dashboard or private data was acces
 
 ## Overview
 
-Use an ivory page with navy type and ruled section boundaries. The heading is
+Use an ivory page with navy type and distinct rounded sections. The heading is
 Bricolage Grotesque at weight 800; interface text is Inter Tight. The signature is
-a printed-journal rhythm: compact uppercase labels, strong headings, straight
-rules and square controls. The sidebar pairs an original BC02 logo with the
+a printed-journal rhythm with compact uppercase labels, strong headings and
+fine rules. The sidebar pairs an original BC02 logo with the
 “Market Trends” title. The mark uses ascending ivory bars on the red accent.
 
 ## Colors
@@ -121,10 +121,14 @@ rules and square controls. The sidebar pairs an original BC02 logo with the
 - `{colors.text-muted}` stays navy; preserve readable contrast for metadata.
 - `dashboard.css` derives a 5% ink wash and a 24% ink border tint for dense panels.
   These are BC02 adaptations, not separately measured source colors.
+- Dark mode uses a deep navy background, pale text, lavender metric
+  cards and a light coral accent. Its tokens live in `tokens.css`. Dashboard
+  recipes follow Streamlit's active color scheme, including the system setting.
 
 The source exposes a gold accent `#d2ae6d` in its stylesheet, but it was not visible
 in the inspected screen; it is not promoted into the working palette. No chart
-palette was measured. Existing BC02 native charts use the primary token.
+palette was measured. The BC02 chart palettes start with the primary token of
+each mode and add distinct colors for multi-series comparisons.
 
 ## Typography
 
@@ -162,22 +166,24 @@ white cards, glossy gradients or decorative shadows.
 
 ## Shapes
 
-The measured button and text input are square. Use `{rounded.none}` for buttons,
-fields, cards, notices and navigation. `{rounded.sm}` = 4px was measured only on
-the compact cohort selector. Use 1px rules and 2px major section rules.
+The measured button and text input are square. The demo adapts the reference
+with 16px panels and native fields, plus 10px buttons and navigation rows.
+Use 1px borders and retain a 2px accent rule where needed.
 
 ## Components
 
-Primary buttons use navy fill and ivory text, with a 1px navy border, square
+Primary buttons use navy fill and ivory text, with a 1px navy border, rounded
 corners and a 51px minimum height. The source's 159px horizontal button padding
 comes from a fixed-width login form. BC02 uses 24px horizontal padding so labels
 fit reusable actions; this is an explicit adaptation.
 
-Inputs are transparent, navy-bordered and at least 47px tall. Preserve their
+Inputs use an ivory fill, a tinted navy border and a 47px minimum height. Preserve their
 labels and visible red focus outline. Navigation rows retain native radio inputs
 for keyboard use; the selected row has navy fill, ivory text and a red left rule.
-Metric blocks and stage cards use rules instead of rounded tiles. The hero uses
-a red overline, a 32px heading and explanatory text between two navy rules.
+Group related content in rounded sections with a subtle ink wash, padding and
+space between sections. Use navy metric cards with ivory labels and bold 36px
+tabular numerals. The hero uses a red overline and a 32px heading in its own
+rounded panel.
 
 ## Do's and Don'ts
 
@@ -194,7 +200,6 @@ a red overline, a 32px heading and explanatory text between two navy rules.
 - Do not reuse the source's brand assets, copy, logo or texture image.
 - Do not imitate the source's stamp artwork.
 - Do not turn body paragraphs into uppercase captions.
-- Do not add a dark theme without a separately approved design.
 - Do not present unpublished summaries or fixture records as real reports.
 
 ## Motion
@@ -240,5 +245,6 @@ or business logic can be inferred from this design measurement.
 
 The wheel bundles runtime styles, fonts and the logo using Hatch force-include.
 The Docker build copies these assets before building the wheel. CSS does not depend on the
-process working directory. Streamlit's native theme colors are mirrored in
-`.streamlit/config.toml` and checked against the tokens by offline tests.
+process working directory. Streamlit's light and dark palettes and chart series
+colors are mirrored in `.streamlit/config.toml` and checked against the tokens
+by offline tests.

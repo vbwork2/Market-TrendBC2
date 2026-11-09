@@ -16,6 +16,20 @@ def open_app(engine, monkeypatch):
     return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
 
 
+def test_pipeline_controls_progress_and_publications_have_separate_sections(engine, monkeypatch):
+    app = open_app(engine, monkeypatch)
+    app.button(key="go-Vận hành").click().run()
+
+    sections = {block.key: block for block in app.get("flex_container")}
+    controls = sections["e2e-run"]
+    progress = sections["section-pipeline-progress"]
+    publication = sections["section-pipeline-publication"]
+    assert all(section.proto.flex_container.border for section in (controls, progress, publication))
+    assert controls.button(key="start_workflow")
+    assert progress.subheader[0].value == "Tiến độ theo bước"
+    assert publication.subheader[0].value == "Kết quả xuất bản theo scope"
+
+
 def test_pages_separate_actions_and_navigation_never_starts_jobs(engine, monkeypatch):
     app = open_app(engine, monkeypatch)
     assert app.header[0].value == "Giới thiệu"

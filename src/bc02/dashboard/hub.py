@@ -141,15 +141,17 @@ def render_hub(data: FlowData, config: Configuration) -> None:
         "Scope và tín hiệu thị trường là kết quả lọc sơ bộ. "
         "Khu vực nguồn không phải thị trường bài viết."
     )
-    refresh, reset = st.columns([1, 1])
-    refresh.button("Làm mới dữ liệu", key="hub_refresh")
-    reset.button("Xóa bộ lọc", on_click=reset_filters, key="reset_hub_filters")
+    with st.container(key="section-hub-actions", border=True):
+        refresh, reset = st.columns([1, 1])
+        refresh.button("Làm mới dữ liệu", key="hub_refresh")
+        reset.button("Xóa bộ lọc", on_click=reset_filters, key="reset_hub_filters")
     if not documents:
         empty_state(
             "Kho bài đang trống", "Mở Thu thập dữ liệu để chạy thu thập thật từ nguồn đã duyệt."
         )
         return
-    with st.container(border=True):
+    with st.container(key="section-hub-filters", border=True):
+        st.subheader("Bộ lọc bài đã cào")
         query = st.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
         first, second, third, fourth = st.columns(4)
         sources = first.multiselect(
@@ -203,30 +205,33 @@ def render_hub(data: FlowData, config: Configuration) -> None:
         tuple(dates) if isinstance(dates, tuple) else (),
     )
     matched = filter_documents(documents, filters, timezone)
-    first, second, third = st.columns([2, 2, 1])
-    sort = first.selectbox(
-        "Sắp xếp",
-        ["newest", "published", "oldest", "title", "source"],
-        format_func=lambda s: {
-            "newest": "Thu thập mới nhất",
-            "published": "Đăng mới nhất",
-            "oldest": "Thu thập cũ nhất",
-            "title": "Tiêu đề A–Z",
-            "source": "Nguồn A–Z",
-        }[s],
-        key="hub_sort",
-    )
-    view = second.radio("Cách xem", ["Thẻ bài", "Bảng dữ liệu"], horizontal=True, key="hub_view")
-    size = third.selectbox(
-        "Bài mỗi trang",
-        sorted(
-            {
-                config.pipeline.dashboard.stories_per_page,
-                config.pipeline.dashboard.collected_preview_rows,
-            }
-        ),
-        key="hub_size",
-    )
+    with st.container(key="section-hub-display", border=True):
+        first, second, third = st.columns([2, 2, 1])
+        sort = first.selectbox(
+            "Sắp xếp",
+            ["newest", "published", "oldest", "title", "source"],
+            format_func=lambda s: {
+                "newest": "Thu thập mới nhất",
+                "published": "Đăng mới nhất",
+                "oldest": "Thu thập cũ nhất",
+                "title": "Tiêu đề A–Z",
+                "source": "Nguồn A–Z",
+            }[s],
+            key="hub_sort",
+        )
+        view = second.radio(
+            "Cách xem", ["Thẻ bài", "Bảng dữ liệu"], horizontal=True, key="hub_view"
+        )
+        size = third.selectbox(
+            "Bài mỗi trang",
+            sorted(
+                {
+                    config.pipeline.dashboard.stories_per_page,
+                    config.pipeline.dashboard.collected_preview_rows,
+                }
+            ),
+            key="hub_size",
+        )
     if sort == "published":
         matched.sort(key=lambda doc: publication_sort_key(doc.published, timezone), reverse=True)
     else:
@@ -240,22 +245,23 @@ def render_hub(data: FlowData, config: Configuration) -> None:
             ),
             reverse=sort == "newest",
         )
-    st.subheader(f"{len(matched):,} bài khớp / {len(documents):,} bài trong kho")
-    if not matched:
-        empty_state(
-            "Không có bài khớp", "Thử bớt điều kiện hoặc bấm Xóa bộ lọc để xem toàn bộ kho."
-        )
-        return
-    pages = ceil(len(matched) / size)
-    # A changed filter must never strand the reader on an invalid or unrelated page.
-    signature = (filters, sort, size)
-    if st.session_state.get("hub_signature") != signature:
-        st.session_state["hub_page"] = 1
-        st.session_state["hub_signature"] = signature
-    page = st.selectbox("Trang", range(1, pages + 1), key="hub_page")
-    start = (page - 1) * size
-    shown = matched[start : start + size]
-    st.caption(f"Đang xem {start + 1}–{start + len(shown)} · Trang {page}/{pages} · Giờ Hà Nội")
+    with st.container(key="section-hub-results", border=True):
+        st.subheader(f"{len(matched):,} bài khớp / {len(documents):,} bài trong kho")
+        if not matched:
+            empty_state(
+                "Không có bài khớp", "Thử bớt điều kiện hoặc bấm Xóa bộ lọc để xem toàn bộ kho."
+            )
+            return
+        pages = ceil(len(matched) / size)
+        # A changed filter must never strand the reader on an invalid or unrelated page.
+        signature = (filters, sort, size)
+        if st.session_state.get("hub_signature") != signature:
+            st.session_state["hub_page"] = 1
+            st.session_state["hub_signature"] = signature
+        page = st.selectbox("Trang", range(1, pages + 1), key="hub_page")
+        start = (page - 1) * size
+        shown = matched[start : start + size]
+        st.caption(f"Đang xem {start + 1}–{start + len(shown)} · Trang {page}/{pages} · Giờ Hà Nội")
     if view == "Thẻ bài":
         for doc in shown:
             render_document(doc, names, timezone)
