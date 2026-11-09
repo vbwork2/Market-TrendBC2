@@ -9,8 +9,8 @@
 3. Never fabricate sources, dates, translations, product specs or numerical claims. Every published story has attributable source URLs; missing/contradictory values are flagged.
 4. Keep **exactly one of the four BRD primary dimensions** per story. A fixed-topic trend taxonomy is optional and separate from the dimension.
 5. Never present folklore/promotion as medical recommendations; flag/penalize ambiguous information, not silently delete it contrary to §3.5.
-6. Preserve current approved production scope, ranking weights, output schema and publish gate **until specific approvals**; do not weaken gate to unblock demo.
-7. Keep Excel/email required, dashboard optional, and test/demo data separate from real published content.
+6. **MVP fixed scope: exactly two domain packs `o_cu` and `cham_soc_sau_sinh`, plus dashboard Streamlit and Excel/email.** Preserve their behavior, ranking weights, output schema and publish gate until specific approvals; do not weaken gate to unblock demo.
+7. **Keep both output surfaces required for MVP: dashboard Streamlit and Excel/email**, sharing only published/approved snapshots, with test/demo data separate from real published content.
 8. All secrets and recipients are environment variables. External web text is untrusted; LLM gets structured delimiters, strict JSON schema and no tools.
 9. No destructive migrations or retention deletes without approval. Test network calls remain mocked.
 10. Every change logs experiment ID, requirements, code SHA, dataset version, `as_of_utc`, metrics, cost, assumptions and unresolved approvals.
@@ -26,14 +26,14 @@
 | Summarization/flags | `adapters/openai.py`, `pipeline/process.py`, rubrics | verifiable original claims; missing/conflict flags | E7/E8/P04 |
 | Scoring | `pipeline/processing.py`, `config/domains/*.yaml` | D3 decision; existing baseline; source provenance | E5/P06/P07/P08 |
 | Optional trends | `pipeline/trends.py`, dashboard | do not relabel low-history time series as reliable trends | E6/P03/P10 |
-| Delivery | `delivery/excel.py`, `delivery/mail.py`, `pipeline/report.py` | exact BRD sheet and email acceptance; no unapproved SMTP | FR-07 |
+| Delivery + dashboard | `delivery/excel.py`, `delivery/mail.py`, `pipeline/report.py`, `dashboard/` | both mandatory MVP outputs for both scopes; published snapshots; no unapproved SMTP | FR-07 + MVP decision |
 | Policy/security | `policy/gate.py`, `tests/test_policy.py` | fail closed, no bypass | FR-04 |
 
 ## 3. Work packages, in dependency order
 
 ### WP0 — BRD + evidence baseline (docs-only)
 
-- Obtain business decisions for D1–D6. Mark missing §7.2 and §11.
+- Treat **two scopes + dashboard as the user-confirmed MVP decision (2026-11-09)**. Resolve remaining D1 collection-stream divergence and pending D2–D6 and any separate formal BO/DPO approvals. Mark missing §7.2 and §11.
 - Document which source streams are truly connected vs merely listed.
 - Freeze a snapshot of current real-source metadata and offline fixtures, with source approval, before any modeling changes.
 - **Done:** `requirements_traceability.md` has evidence/owner for every FR, plus a test plan; no code changed.
@@ -80,9 +80,9 @@
 - **Tests:** monotonicity of freshness, link provenance, tie stability, missing date, penalties, zero independence, deterministic replay.
 - **Stop:** no alteration of deployed weights/formula without D3.
 
-### WP6 — E2E outputs (FR-07)
+### WP6 — E2E outputs (FR-07 + confirmed MVP dashboard)
 
-- Validate both Excel sheets with exact agreed columns, coverage and streaming counts. The dashboard must not be the substitute deliverable.
+- Validate both Excel sheets with exact agreed columns, coverage and streaming counts. **Validate required Streamlit dashboard for both scopes** (correct per-scope snapshots, sources, filters, publish-gate status, no fixture leakage). Dashboard and Excel/email are **co-required** MVP outputs; neither substitutes for the other.
 - Test weekly no-news email, at least one monthly report, top-5 list, count, idempotent once-per-week send, published-only data and publish-gate hold semantics.
 - Require D2/D5 plus SMTP sender and recipient approval before first real send.
 
@@ -90,7 +90,7 @@
 
 - Freeze ≥8 observed comparable weekly periods and source mix, then trial BERTrend/burst vs existing ratio heuristic.
 - Report effective coverage, denominator normalization, independent-story counts and human-rated lead time/false alarms.
-- **Stop:** never launch speculative trend labels as verified market truth or expand scope without BO approval.
+- **Stop:** never launch speculative trend labels as verified market truth or expand beyond the two confirmed scopes without BO approval.
 
 ## 4. Template for a coding-agent task
 
