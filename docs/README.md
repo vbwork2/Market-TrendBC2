@@ -4,7 +4,7 @@
 
 ## Purpose and reading order
 
-BC02 is a **weekly market-intelligence/news-curation system** for the "ở cữ" and postpartum-care market. Its contractual output is a Vietnamese Excel workbook (two sheets) sent by email, or a no-news email where applicable. The core BRD is **AI-RPT-BC02 v1.1, 20/10/2026**, `BRD_BC02_requirements.pdf`. The Markdown transcription supplied for this review has Sections 1–5; referenced Sections 7.2 and 11 are **not provided**. Do not fabricate D4 quality thresholds or D5 scheduling/recipient decisions.
+BC02 is a **weekly market-intelligence/news-curation system** for the "ở cữ" and postpartum-care market. **Confirmed MVP (2026-11-09): two scopes (ở cữ, chăm sóc sau sinh) and internal Streamlit dashboard in addition to Excel/email.** Its contractual output is a Vietnamese Excel workbook (two sheets) sent by email, or a no-news email where applicable. The core BRD is **AI-RPT-BC02 v1.1, 20/10/2026**, `BRD_BC02_requirements.pdf`. The Markdown transcription supplied for this review has Sections 1–5; referenced Sections 7.2 and 11 are **not provided**. Do not fabricate D4 quality thresholds or D5 scheduling/recipient decisions.
 
 Read in this order, each for a different purpose:
 
@@ -38,10 +38,10 @@ Root `AGENTS.md` remains mandatory for safety, development workflow and reposito
 
 ## Explicit current deviations from BRD
 
-1. BRD §2.3 pilots **ở cữ**; code currently has two scopes (`o_cu`, `cham_soc_sau_sinh`).
+1. BRD §2.3 pilots **ở cữ**. **MVP scope confirmed by project user on 2026-11-09**: two scopes (`o_cu`, `cham_soc_sau_sinh`) are required; this is a documented MVP expansion, not an open implementation question.
 2. BRD §3.4 identifies **four source streams**, including social/community; current MVP design limits social collection, and current enabled sources all use a single `newsletter_website` stream. Neither “four in BRD” nor “three in design” means four are operational.
 3. BRD §3.5 bases ranking on `freshness + independent sources - penalty`; code adds relevance as a weighted term. Evaluate both, but **do not change production weights** without D3 approval.
-4. BRD §3.2 makes **Excel/email** the deliverable; dashboard is an extra MVP surface and must not replace the required email path.
+4. BRD §3.2 makes **Excel/email** the deliverable. **MVP confirmed on 2026-11-09** additionally requires the internal **Streamlit dashboard**; both dashboard and Excel/email must work and use the same approved/published data. Dashboard does not replace email.
 5. BRD §3.5 and §3.6 say suspicious promotion/folk remedies should be **flagged and penalized, not silently removed**; FR-03 separately says “loại seeding”. Maintain a decision/annotation policy that distinguishes hard-excluded spam and reposts from publishable flagged claims.
 6. BRD §2.2 requires 100% source links and publication dates on output; placeholders for unavailable dates are **not the same as known publication dates**. Track actual-date completeness separately.
 
@@ -49,4 +49,4 @@ Root `AGENTS.md` remains mandatory for safety, development workflow and reposito
 
 Every method change needs a **method decision record** containing: requirement ID, frozen dataset version, paper(s), hypothesis, baseline, metrics, quality slices by source and language, error analysis, resource/cost measurement, outcome (adopt/reject/undecided), approver and timestamp. A paper's reported scores are **not** BC02 acceptance criteria.
 
-Do not add scope, sources, social scraping, new paid API, ranking formula, publish-gate relaxation, retention policy or SMTP recipients merely because a research document recommends it. No production implementation changes are included in this docs-only PR.
+Do not add a **third scope**, sources, social scraping, new paid API, ranking formula, publish-gate relaxation, retention policy or SMTP recipients merely because a research document recommends it. No production implementation changes are included in this docs-only PR.
