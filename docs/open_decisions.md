@@ -1,5 +1,7 @@
 # Quyết định còn mở
 
+> **Decision-history register (review 09/11/2026).** Các ghi nhận về người dùng duyệt nguồn/demo và các giá trị khởi tạo không đồng nghĩa với quyết định chính thức của BO/DPO. Đối chiếu [BRD traceability](requirements_traceability.md) và [documentation map](README.md). Không tự đổi D1–D6; mọi quyết định mới phải có owner, ngày, phạm vi, bằng chứng và trạng thái phê duyệt.
+
 Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
 
 ## Demo chạy thật ngày 03/11/2026
