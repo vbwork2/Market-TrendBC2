@@ -1,5 +1,7 @@
 # Prompt khởi tạo cho Codex
 
+> **LEGACY BOOTSTRAP PROMPT — DO NOT EXECUTE AS CURRENT IMPLEMENTATION TASK (review 09/11/2026).** File này mô tả bước khởi tạo workspace đã qua, không phải kế hoạch cập nhật theo BRD. Dùng `docs/implementation_instructions.md`, `docs/requirements_traceability.md`, `docs/evaluation_protocol.md` và `AGENTS.md` cho yêu cầu mới; chỉ lưu file này để truy vết trước khi archive.
+
 Dán nguyên phần dưới đây vào Codex, sau khi đã mở thư mục dự án.
 
 ---

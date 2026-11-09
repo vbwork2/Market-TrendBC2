@@ -1,5 +1,7 @@
 # Đề xuất luồng tìm kiếm cho BC02
 
+> **PROPOSE ARCHIVE — dated vendor proposal 03/11/2026.** Chưa chọn nhà cung cấp chính thức, giá/điều khoản trong tài liệu là thông tin lịch sử phải kiểm chứng lại trước khi sử dụng. Không tự triển khai API từ đây. Định hướng thực nghiệm thay thế: [research evidence](research_evidence.md) E1 + [implementation instructions](implementation_instructions.md) WP1; lộ trình và các quyết định ở [requirements traceability](requirements_traceability.md). Chưa xóa file để giữ provenance.
+
 > Bản đề xuất ngày 03/11/2026. Chưa chọn nhà cung cấp. Cần DPO đọc điều khoản và BO duyệt trước khi tích hợp, theo `AGENTS.md`.
 
 ## Vì sao cần

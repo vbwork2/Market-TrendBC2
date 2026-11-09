@@ -1,6 +1,15 @@
 # Quyết định còn mở
 
+> **Decision-history register (review 09/11/2026).** Các ghi nhận về người dùng duyệt nguồn/demo và các giá trị khởi tạo không đồng nghĩa với quyết định chính thức của BO/DPO. Đối chiếu [BRD traceability](requirements_traceability.md) và [documentation map](README.md). Không tự đổi D1–D6; mọi quyết định mới phải có owner, ngày, phạm vi, bằng chứng và trạng thái phê duyệt.
+
 Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
+
+## Chốt phạm vi MVP ngày 09/11/2026
+
+- **Đã được người dùng xác nhận trong cuộc trao đổi ngày 09/11/2026:** MVP có đúng **hai chủ đề/scope**: `o_cu` (Ở cữ) và `cham_soc_sau_sinh` (Chăm sóc sau sinh).
+- **Dashboard nội bộ Streamlit là đầu ra bắt buộc của MVP**, bổ sung bên cạnh **Excel 2 sheet và email hằng tuần** theo FR-07. Cả hai dùng chung các kỳ dữ liệu đã qua publish gate.
+- Đây là quyết định chốt **phạm vi/đầu ra MVP của dự án**; không tự suy diễn thành duyệt các nguồn, nhà cung cấp, thay công thức ranking hoặc gửi SMTP. Các thủ tục BO/DPO riêng (nếu có) vẫn được theo dõi.
+- BRD gốc vẫn có pilot một chủ đề và Excel/email (đối chiếu trong `requirements_traceability.md`); không sửa BRD để che giấu thay đổi đã chốt cho MVP.
 
 ## Demo chạy thật ngày 03/11/2026
 
@@ -44,14 +53,14 @@ Cập nhật ngày 02/11/2026. Code làm theo cột "Cách MVP đang làm" cho �
 
 | # | BRD | Cách MVP đang làm | Người chốt |
 | --- | --- | --- | --- |
-| 1 | Đầu ra là Excel qua email. Dashboard để giai đoạn sau. | Ngày 03/11/2026 người dùng chọn làm cả hai: Excel 2 sheet qua email (FR-07) và dashboard, cùng đọc dữ liệu đã qua publish gate. Dashboard vẫn khác BRD | BO |
-| 2 | Pilot chỉ có chủ đề ở cữ. | Chạy 2 scope: ở cữ và chăm sóc sau sinh. | BO |
+| 1 | Đầu ra là Excel qua email. Dashboard để giai đoạn sau. | **Chốt MVP 09/11/2026:** Excel 2 sheet qua email (FR-07) **và** dashboard Streamlit, cùng đọc dữ liệu đã qua publish gate. Khác BRD nhưng là output bắt buộc của MVP | BO / project user (confirmed scope) |
+| 2 | Pilot chỉ có chủ đề ở cữ. | **Chốt MVP 09/11/2026:** chạy đúng 2 scope `o_cu` (Ở cữ) và `cham_soc_sau_sinh` (Chăm sóc sau sinh) | BO / project user (confirmed scope) |
 | 3 | Thu thập theo 4 luồng. | Làm 3 luồng. Luồng mạng xã hội chỉ có đoạn tóm tắt từ Naver API. | BO, DPO |
 | 4 | Điểm gồm độ mới, số nguồn, điểm trừ. | Thêm điểm độ liên quan R. V1 vẫn giữ công thức gốc để so sánh. | BO (D3) |
 
 ## Chờ phê duyệt trước khi chạy thật
 
-- BO duyệt dashboard và 2 scope.
+- **Dashboard và 2 scope đã được người dùng chốt cho MVP ngày 09/11/2026.** Nếu quy trình quản trị yêu cầu văn bản BO phê duyệt riêng, cần bổ sung chứng cứ; không xem đây là câu hỏi lựa chọn phạm vi triển khai nữa.
 - Chốt D2 (cột Excel, nội dung email) và D5 (lịch gửi, danh sách người nhận). Cần máy chủ SMTP nội bộ và địa chỉ gửi do IT cấp. Trước khi chốt, email chỉ ghi vào `data/outbox`.
 - DPO và VinSOC cung cấp danh sách website bị cấm chính thức; người dùng đã duyệt danh sách
   hiện tại để chạy thật ngày 03/11/2026, xem mục Demo chạy thật ở trên.

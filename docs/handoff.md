@@ -1,5 +1,7 @@
 # Gói bàn giao BC02 cho Codex
 
+> **LEGACY HANDOFF — PROPOSE ARCHIVE.** Các chỉ dẫn dựng workspace đầu tiên có thể không còn phù hợp với pipeline hiện tại. **Không chạy lại các bước init hoặc thay đổi trạng thái repo từ tài liệu này**. Đọc [docs/README.md](README.md) và [implementation instructions](implementation_instructions.md); `AGENTS.md` vẫn bắt buộc. Giữ file này cho audit cho đến khi archive được duyệt.
+
 Gói này chứa quy tắc, thiết kế và cấu hình để Codex dựng workspace cho MVP dashboard, với 2 scope ở cữ và chăm sóc sau sinh.
 
 ## Cách dùng
