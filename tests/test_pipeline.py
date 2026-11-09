@@ -18,7 +18,6 @@ from bc02.db.models import (
     StoryDomain,
 )
 from bc02.pipeline.runner import publish_scope, run_fixture
-from bc02.policy.gate import Blocklist
 
 
 def counts(engine):
@@ -29,7 +28,7 @@ def counts(engine):
         ]
 
 
-def test_migration_has_ten_business_tables(engine) -> None:
+def test_migration_has_business_and_frontier_tables(engine) -> None:
     tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     assert tables == {
         "sources",
@@ -42,6 +41,8 @@ def test_migration_has_ten_business_tables(engine) -> None:
         "enrichment_runs",
         "feedback",
         "report_deliveries",
+        "crawl_urls",
+        "job_locks",
     }
 
 
@@ -70,12 +71,6 @@ def test_explicit_fixture_is_offline_with_live_environment(engine, monkeypatch) 
         assert run.config["runtime"]["llm_client"] == "FakeLLMClient"
 
 
-def test_missing_blocklist_aborts_job(engine, tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        run_fixture(engine, load_config(), tmp_path)
-    assert counts(engine) == [0, 0, 0]
-
-
 def test_gate_failure_preserves_previous_period(engine) -> None:
     config = load_config()
     old = run_fixture(engine, config)
@@ -91,7 +86,6 @@ def test_gate_failure_preserves_previous_period(engine) -> None:
             0,
             1,
             config,
-            Blocklist(Path("config/blocklist.txt")),
         )
         session.commit()
     rows = published_rows(engine, demo=True)
@@ -99,13 +93,11 @@ def test_gate_failure_preserves_previous_period(engine) -> None:
     assert next(row["run_id"] for row in rows if row["domain_id"] != "o_cu") == new
 
 
-@pytest.mark.parametrize("reason", ["links", "blocklist", "llm"])
+@pytest.mark.parametrize("reason", ["links", "llm"])
 def test_publish_gate_rejects_bad_snapshots(engine, tmp_path: Path, reason: str) -> None:
     config = load_config()
     old = run_fixture(engine, config)
     new = run_fixture(engine, config)
-    path = tmp_path / "blocklist.txt"
-    path.write_text("a.example.invalid" if reason == "blocklist" else "", encoding="utf-8")
     with Session(engine) as session:
         domain = session.get(Domain, "o_cu")
         domain.published_run_id = old
@@ -125,7 +117,6 @@ def test_publish_gate_rejects_bad_snapshots(engine, tmp_path: Path, reason: str)
             1 if reason == "llm" else 0,
             10,
             config,
-            Blocklist(path),
         )
         assert domain.published_run_id == old
 

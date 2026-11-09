@@ -1,6 +1,6 @@
 # Danh sách nguồn phải được Khối Kinh doanh và DPO rà soát trước khi bật.
 # tier do người quản lý gán: A, B hoặc C.
-# stream: newsletter_website, web_crawl hoặc search_engine.
+# stream: newsletter_website, web_crawl, search_engine or social_community.
 version: 1
 review_status: approved
 
@@ -12,6 +12,7 @@ source_groups:
   market_reports: Trang báo cáo thị trường
   asia_news: Báo quốc tế khu vực châu Á
   search_apis: Naver Search API và web search API
+  parent_communities: Cộng đồng cha mẹ công khai
 
 sources:
   # Chưa bật vì chưa có khóa API và chưa qua rà soát điều khoản.
@@ -157,8 +158,7 @@ sources:
     tier: B
     enabled: true
 
-  # Đề xuất thêm, đã đọc được feed và robots.txt ngày 2026-11-03. Chưa bật vì ngoài danh
-  # sách người dùng đã duyệt; bật khi người dùng xác nhận.
+  # Đã đọc được feed và robots.txt ngày 2026-11-03; người dùng xác nhận bật ngày 2026-11-04.
   - id: cdc_newsroom
     name: CDC Online Newsroom
     connector: rss
@@ -168,7 +168,7 @@ sources:
     languages: [en]
     region: US
     tier: A
-    enabled: false
+    enabled: true
 
   - id: koreabiomed
     name: Korea Biomedical Review
@@ -179,7 +179,7 @@ sources:
     languages: [en]
     region: KR
     tier: B
-    enabled: false
+    enabled: true
 
   - id: theasianparent_sg
     name: theAsianparent Singapore
@@ -190,12 +190,560 @@ sources:
     languages: [en]
     region: SG
     tier: C
+    enabled: true
+
+  # Người dùng duyệt ngày 2026-11-04 sau khi dò robots.txt và trang đầu vào qua PolicyClient.
+  # Lúc dò, các feed tổng hợp gần như không có mục khớp scope; giữ để đo đóng góp nguồn (E1).
+  # Tier tạm, chờ người quản lý gán.
+  - id: dantri_suc_khoe
+    name: Dân trí Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://dantri.com.vn/rss/suc-khoe.rss
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: thanhnien_suc_khoe
+    name: Thanh Niên Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://thanhnien.vn/rss/suc-khoe.rss
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: vietnamnet_suc_khoe
+    name: VietNamNet Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://vietnamnet.vn/rss/suc-khoe.rss
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: tienphong_suc_khoe
+    name: Tiền Phong Sức khỏe
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://tienphong.vn/rss/suc-khoe-210.rss
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: mothership
+    name: Mothership
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://mothership.sg/feed/
+    languages: [en]
+    region: SG
+    tier: B
+    enabled: true
+
+  - id: fiercehealthcare
+    name: Fierce Healthcare
+    connector: rss
+    group: market_reports
+    stream: newsletter_website
+    url: https://www.fiercehealthcare.com/rss/xml
+    languages: [en]
+    region: US
+    tier: B
+    enabled: true
+
+  - id: ltn_life
+    name: 自由時報 生活
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://news.ltn.com.tw/rss/life.xml
+    languages: [zh]
+    region: TW
+    tier: B
+    enabled: true
+
+  - id: nhk_society
+    name: NHK ニュース 社会
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www3.nhk.or.jp/rss/news/cat1.xml
+    languages: [ja]
+    region: JP
+    tier: B
+    enabled: true
+
+  # Trang tag cần render JavaScript: lúc dò có 98 script và 0 link khớp từ khóa trước khi render.
+  # Tắt ngày 2026-11-04: script dựng danh sách nằm ở cdn.thestar.com.my, host này không có
+  # robots.txt đọc được nên theo quy tắc phải bỏ qua; render chỉ với www không ra link bài.
+  - id: thestar_confinement
+    name: The Star tag confinement
+    connector: web_list
+    group: asia_news
+    stream: web_crawl
+    url: https://www.thestar.com.my/tag/confinement
+    allowed_hosts: [www.thestar.com.my]
+    languages: [en]
+    region: MY
+    tier: B
+    render_js: true
     enabled: false
+
+  # Mở rộng theo BRD Mục 3.4, người dùng duyệt theo đề xuất ngày 2026-11-05. Đã dò robots.txt và
+  # feed/sitemap qua PolicyClient cùng ngày; chỉ thêm nguồn đọc được. Tier tạm, chờ người quản lý
+  # gán. Thông cáo báo chí để tier C vì dễ là quảng cáo trá hình (bị trừ điểm và gắn cờ, không xóa).
+
+  # Luồng newsletter & website: cẩm nang bệnh viện, trang mẹ và bé, thông cáo ngành.
+  - id: suckhoedoisong_me_va_be
+    name: Sức khỏe & Đời sống Mẹ và bé
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://suckhoedoisong.vn/me-va-be.rss
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  # Feed không có pubDate; ngày đăng lấy từ meta của trang bài.
+  - id: afamily_me_va_be
+    name: Afamily Mẹ và bé
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://afamily.vn/me-va-be.rss
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+
+  - id: tamanh_cam_nang
+    name: Bệnh viện Tâm Anh - Cẩm nang
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://tamanhhospital.vn/feed/
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: ibabynews
+    name: 베이비뉴스 (Baby News)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/allArticle.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: docdocdoc
+    name: 청년의사 (Korea Doctors' Weekly)
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: https://www.docdocdoc.co.kr/rss/allArticle.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: prnewswire_health
+    name: PR Newswire Health
+    connector: rss
+    group: market_reports
+    stream: newsletter_website
+    url: https://www.prnewswire.com/rss/health-latest-news/health-latest-news-list.rss
+    languages: [en]
+    region: US
+    tier: C
+    enabled: true
+
+  - id: globenewswire_keywords
+    name: GlobeNewswire theo từ khóa
+    connector: rss
+    group: market_reports
+    stream: newsletter_website
+    url: https://www.globenewswire.com/RssFeed/keyword/femtech
+    query_url: https://www.globenewswire.com/RssFeed/keyword/{query}
+    query_terms:
+      - postpartum
+      - maternal health
+      - breastfeeding
+      - lactation
+      - confinement
+      - confinement center
+      - confinement centre
+      - postnatal retreat
+      - postnatal care
+      - postpartum mental health
+      - pelvic floor
+      - doula
+      - breast pump
+    languages: [en]
+    region: US
+    tier: C
+    enabled: true
+
+  # Khoảng 200 thông cáo mỗi lần đọc; chỉ tải mục có tiêu đề khớp scope.
+  - id: prtimes_releases
+    name: PR TIMES
+    connector: rss
+    group: market_reports
+    stream: newsletter_website
+    url: https://prtimes.jp/index.rdf
+    discovery_filter: scope_hints
+    languages: [ja]
+    region: JP
+    tier: C
+    enabled: true
+
+  # Public international sources approved for collection on 2026-11-09.
+  - id: govuk_postnatal_policy
+    name: GOV.UK · Chính sách chăm sóc mẹ và gia đình
+    connector: rss
+    group: market_reports
+    stream: newsletter_website
+    url: https://www.gov.uk/search/news-and-communications.atom?keywords=postnatal
+    query_url: https://www.gov.uk/search/news-and-communications.atom?keywords={query}
+    query_terms: [postpartum, maternity services, maternity leave, maternal mental health]
+    languages: [en]
+    region: GB
+    tier: B
+    enabled: true
+    terms_url: https://www.gov.uk/help/terms-conditions
+    purpose: Public policy, maternity services and parental benefits
+
+  - id: kr_mohw_press
+    name: Bộ Y tế và Phúc lợi Hàn Quốc · Thông cáo
+    connector: rss
+    group: global_health
+    stream: newsletter_website
+    url: 'https://www.mohw.go.kr/rss/board.es?mid=a10503000000&bid=0027&info'
+    discovery_filter: scope_hints
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+    terms_url: https://www.mohw.go.kr/menu.es?mid=a10103010100
+    purpose: Public health policy and maternal services; reuse terms vary by item
+
+  - id: jp_cfa_maternal_health
+    name: Cơ quan Trẻ em và Gia đình Nhật Bản · Sức khỏe bà mẹ
+    connector: web_list
+    group: global_health
+    stream: web_crawl
+    url: https://www.cfa.go.jp/policies/boshihoken
+    discovery_filter: scope_hints
+    languages: [ja]
+    region: JP
+    tier: B
+    enabled: true
+    terms_url: https://www.cfa.go.jp/copyright-policy
+    purpose: Public maternal health and postpartum care program updates
+
+  - id: tw_hpa_postpartum
+    name: Cơ quan Xúc tiến Sức khỏe Đài Loan · Sau sinh
+    connector: web_list
+    group: global_health
+    stream: web_crawl
+    url: https://www.hpa.gov.tw/Pages/List.aspx?nodeid=317
+    discovery_filter: scope_hints
+    languages: [zh]
+    region: TW
+    tier: B
+    enabled: true
+    terms_url: https://www.hpa.gov.tw/Pages/Detail.aspx?nodeid=92&pid=5141&sid=5140
+    purpose: Postpartum services, maternal recovery and breastfeeding support
+
+  - id: us_nichd_maternal_health
+    name: NICHD Hoa Kỳ · Sức khỏe bà mẹ
+    connector: web_list
+    group: global_health
+    stream: web_crawl
+    url: https://www.nichd.nih.gov/health/topics/maternal-morbidity-mortality
+    discovery_filter: scope_hints
+    languages: [en]
+    region: US
+    tier: B
+    enabled: true
+    terms_url: https://www.nichd.nih.gov/disclaimer
+    purpose: Public research and programs on maternal health and outcomes
+
+  # Luồng web crawl định kỳ: news sitemap của báo đã duyệt (mọi chuyên mục, lọc theo news:title),
+  # sitemap cẩm nang y khoa và báo cáo thị trường iiMedia.
+  - id: dantri_news_sitemap
+    name: Dân trí news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://dantri.com.vn/google-news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: tuoitre_news_sitemap
+    name: Tuổi Trẻ news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://tuoitre.vn/sitemaps/googlenews.ashx
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: thanhnien_news_sitemap
+    name: Thanh Niên news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://thanhnien.vn/google-news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: vietnamnet_news_sitemap
+    name: VietNamNet news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://vietnamnet.vn/sitemap-news.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: tienphong_news_sitemap
+    name: Tiền Phong news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://tienphong.vn/sitemaps/google-news.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: suckhoedoisong_news_sitemap
+    name: Sức khỏe & Đời sống news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://suckhoedoisong.vn/sitemaps/googlenews.ashx
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: afamily_news_sitemap
+    name: Afamily news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://afamily.vn/google-news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+
+  - id: straitstimes_news_sitemap
+    name: The Straits Times news sitemap
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://www.straitstimes.com/googlenews.xml
+    discovery_filter: scope_hints
+    languages: [en]
+    region: SG
+    tier: B
+    enabled: true
+
+  - id: yonhap_news_sitemap
+    name: Yonhap news sitemap
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://www.yna.co.kr/news-sitemap3.xml
+    discovery_filter: scope_hints
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: techcrunch_news_sitemap
+    name: TechCrunch news sitemap
+    connector: sitemap
+    group: femtech_newsletters
+    stream: web_crawl
+    url: https://techcrunch.com/news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [en]
+    region: US
+    tier: B
+    enabled: true
+
+  # Cẩm nang y khoa: sitemap không có tiêu đề, bài mới ít nên tải toàn bộ bài trong cửa sổ tuổi.
+  - id: hellobacsi_sitemap
+    name: Hello Bacsi cẩm nang
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://hellobacsi.com/sitemap/sitemap.xml
+    sitemap_children: [sitemap-pt-post-]
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: marrybaby_sitemap
+    name: MarryBaby cẩm nang
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://www.marrybaby.vn/sitemap/sitemap.xml
+    sitemap_children: [sitemap-pt-post-]
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+
+  - id: iimedia_articles
+    name: 艾媒网 iiMedia
+    connector: sitemap
+    group: market_reports
+    stream: web_crawl
+    url: https://www.iimedia.cn/sitemap_article_current.xml
+    languages: [zh]
+    region: CN
+    tier: B
+    enabled: true
+
+  # Bing News RSS keeps the broad queries and adds market-specific searches on the same feeds.
+  # Link kết quả là link click của Bing; tham số url chứa bài gốc. Google News bị robots chặn.
+  # Bing zh-CN chuyển về trang chủ nên tiếng Trung dùng zh-hant/TW.
+  - id: bing_news_vi
+    name: Bing News tiếng Việt
+    connector: rss
+    group: search_apis
+    stream: search_engine
+    url: https://www.bing.com/news/search?q=h%E1%BA%ADu+s%E1%BA%A3n&format=rss&setlang=vi&cc=VN
+    query_url: https://www.bing.com/news/search?q={query}&format=rss&setlang=vi&cc=VN
+    query_terms:
+      - ở cữ
+      - trung tâm ở cữ
+      - chăm sóc sau sinh
+      - phục hồi sau sinh
+      - dịch vụ hậu sản
+      - trung tâm ở cữ khai trương
+      - trung tâm hậu sản bảng giá
+      - chăm sóc sau sinh tại nhà giá dịch vụ
+    unwrap_param: url
+    languages: [vi]
+    tier: C
+    enabled: true
+
+  - id: bing_news_en
+    name: Bing News English
+    connector: rss
+    group: search_apis
+    stream: search_engine
+    url: https://www.bing.com/news/search?q=postpartum&format=rss&setlang=en&cc=US
+    query_url: https://www.bing.com/news/search?q={query}&format=rss&setlang=en&cc=US
+    query_terms:
+      - confinement center
+      - postnatal retreat
+      - postpartum care
+      - postnatal care
+      - confinement centre opens
+      - postpartum retreat launches
+      - postpartum care insurance coverage
+    unwrap_param: url
+    languages: [en]
+    tier: C
+    enabled: true
+
+  - id: bing_news_ko
+    name: Bing News 한국어
+    connector: rss
+    group: search_apis
+    stream: search_engine
+    url: https://www.bing.com/news/search?q=%EC%82%B0%EB%AA%A8&format=rss&setlang=ko&cc=KR
+    query_url: https://www.bing.com/news/search?q={query}&format=rss&setlang=ko&cc=KR
+    query_terms:
+      - 산후조리원
+      - 산후 관리
+      - 산후조리원 이용료
+      - 산후조리원 지원
+      - 산후 건강관리 지원
+    unwrap_param: url
+    languages: [ko]
+    tier: C
+    enabled: true
+
+  - id: bing_news_ja
+    name: Bing News 日本語
+    connector: rss
+    group: search_apis
+    stream: search_engine
+    url: https://www.bing.com/news/search?q=%E7%94%A3%E5%BE%8C&format=rss&setlang=ja&cc=JP
+    query_url: https://www.bing.com/news/search?q={query}&format=rss&setlang=ja&cc=JP
+    query_terms:
+      - 産後ケア施設
+      - 産後ケア
+      - 産後ケア施設 開業
+      - 産後ホテル 料金
+      - 産後ケア 利用料 補助
+    unwrap_param: url
+    languages: [ja]
+    tier: C
+    enabled: true
+
+  - id: bing_news_zh
+    name: Bing News 中文
+    connector: rss
+    group: search_apis
+    stream: search_engine
+    url: https://www.bing.com/news/search?q=%E7%94%A2%E5%BE%8C%E8%AD%B7%E7%90%86&format=rss&setlang=zh-hant&cc=TW
+    query_url: https://www.bing.com/news/search?q={query}&format=rss&setlang=zh-hant&cc=TW
+    query_terms:
+      - 月子中心
+      - 坐月子
+      - 产后护理
+      - 产后修复
+      - 月子中心 收費
+      - 產後護理之家 補助
+      - 產後照護 到府 服務收費
+    unwrap_param: url
+    languages: [zh]
+    tier: C
+    enabled: true
 
   # Mẫu nguồn RSS hoặc website. Sao chép và điền khi có nguồn đã duyệt.
   # - id: example_source
   #   name: Tên nguồn
-  #   connector: rss               # rss hoặc web_list
+  #   connector: rss               # rss, web_list hoặc sitemap
   #   group: femtech_newsletters
   #   stream: newsletter_website
   #   url: https://example.com/feed
@@ -204,5 +752,103 @@ sources:
   #   languages: [en]
   #   region: SG                   # mã quốc gia của nhà xuất bản
   #   tier: B
-  #   render_js: false
+  #   render_js: false             # true chỉ với web_list; cần make browser-setup
+  #   allowed_hosts: [example.com] # host được tải script/XHR khi render_js: true
+  #   page_url: https://example.com/tag/page/{page}  # web_list: trang 2..max_pages
+  #   max_pages: 1
+  #   unwrap_param: url            # feed tìm kiếm: tham số chứa link bài gốc
+  #   include_paths: [/suc-khoe/]  # sitemap: chỉ lấy bài có path chứa đoạn này
+  #   sitemap_children: [post-]    # sitemap index: chỉ đọc sitemap con có URL chứa đoạn này
+  #   discovery_filter: scope_hints  # ghi đè crawler.discovery_filter cho nguồn quá rộng
   #   enabled: false
+
+  # Public community collection authorized by the user on 2026-11-06.
+  # This is trial approval, not a platform license or a completed terms review.
+  - id: mamari_public_questions
+    name: Mamari QA · Mang thai và sau sinh
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [ja]
+    region: JP
+    tier: C
+    enabled: true
+    url: https://qa.mamari.jp/category/1
+    allowed_hosts: [qa.mamari.jp]
+    page_url: https://qa.mamari.jp/category/1?page={page}
+    max_pages: 5
+    discovery_filter: scope_hints
+    terms_status: pending
+    terms_url: https://qa.mamari.jp/terms
+    purpose: Public question text only; no answers or commenter identities
+    community:
+      mode: html
+      article_path_pattern: '/question/[0-9]+/?'
+      links_xpath: '//a[contains(concat(" ", normalize-space(@class), " "), " q-list-link ")]'
+      title_xpath: '//h1[@class="q-title"]'
+      body_xpath: '//p[@class="q-content"]'
+      date_xpath: '//div[@class="q-main"]//li[contains(@class,"q-time")]//time/@datetime'
+
+  - id: hellobacsi_community_women
+    name: Hello Bacsi · Cộng đồng sức khỏe phụ nữ
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+    url: https://hellobacsi.com/community/suc-khoe-phu-nu/
+    allowed_hosts: [hellobacsi.com]
+    page_url: https://hellobacsi.com/community/suc-khoe-phu-nu/?page={page}
+    max_pages: 5
+    discovery_filter: scope_hints
+    terms_status: pending
+    purpose: Public post fields embedded in the page; no profiles or comments
+    community: &public_parent_posts
+      mode: embedded_json
+      article_path_pattern: '/community/[^/]+/[^/]+/'
+      script_xpath: '//script[@id="__NEXT_DATA__"]/text()'
+      items_path: props.pageProps.posts
+      title_field: title
+      body_field: description
+      date_field: createdDate
+      slug_field: slug
+      community_field: community.slug
+      url_template: '{origin}/community/{community}/{slug}/'
+
+  - id: hellobacsi_community_parenting
+    name: Hello Bacsi · Cộng đồng nuôi dạy con
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+    url: https://hellobacsi.com/community/nuoi-day-con/
+    allowed_hosts: [hellobacsi.com]
+    page_url: https://hellobacsi.com/community/nuoi-day-con/?page={page}
+    max_pages: 5
+    discovery_filter: scope_hints
+    terms_status: pending
+    purpose: Public parenting posts matching postpartum scopes; no profiles or comments
+    community: *public_parent_posts
+
+  - id: marrybaby_community_postpartum
+    name: MarryBaby · Cộng đồng chăm sóc mẹ sau sinh
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+    url: https://www.marrybaby.vn/community/cham-soc-me-sau-sinh/
+    allowed_hosts: [www.marrybaby.vn]
+    page_url: https://www.marrybaby.vn/community/cham-soc-me-sau-sinh/?page={page}
+    max_pages: 3
+    discovery_filter: scope_hints
+    terms_status: pending
+    purpose: Public postpartum posts; original dates retained even when too old
+    community: *public_parent_posts

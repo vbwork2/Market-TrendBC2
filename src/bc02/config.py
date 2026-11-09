@@ -1,9 +1,12 @@
 """Validate configuration and cross-file references before running jobs."""
 
+import re
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from lxml import etree
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -32,6 +35,9 @@ class DomainPack(StrictModel):
     dimensions: list[str]
     queries: dict[str, list[str]]
     discovery_terms: dict[str, list[str]] = Field(default_factory=dict)
+    # Direct scope vocabulary is narrower than the discovery vocabulary.
+    filter_terms: dict[str, list[str]] = Field(default_factory=dict)
+    ignored_phrases: list[str] = Field(default_factory=list)
     # Controlled trend vocabulary: the LLM may only pick these ids.
     topics: dict[str, str] = Field(default_factory=dict)
     source_groups: list[str]
@@ -40,12 +46,66 @@ class DomainPack(StrictModel):
     schedule: str
 
 
+class CommunitySettings(StrictModel):
+    mode: Literal["html", "embedded_json"]
+    article_path_pattern: str
+    links_xpath: str = ""
+    title_xpath: str = ""
+    body_xpath: str = ""
+    date_xpath: str = ""
+    script_xpath: str = ""
+    items_path: str = ""
+    title_field: str = ""
+    body_field: str = ""
+    date_field: str = ""
+    slug_field: str = ""
+    community_field: str = ""
+    url_template: str = ""
+
+    @model_validator(mode="after")
+    def check_extraction(self) -> "CommunitySettings":
+        try:
+            re.compile(self.article_path_pattern)
+            for xpath in (
+                self.links_xpath,
+                self.title_xpath,
+                self.body_xpath,
+                self.date_xpath,
+                self.script_xpath,
+            ):
+                if xpath:
+                    etree.XPath(xpath)
+        except (re.error, etree.XPathSyntaxError) as exc:
+            raise ValueError("Community source has an invalid pattern or XPath") from exc
+        required = (
+            (self.links_xpath, self.title_xpath, self.body_xpath, self.date_xpath)
+            if self.mode == "html"
+            else (
+                self.script_xpath,
+                self.items_path,
+                self.title_field,
+                self.body_field,
+                self.date_field,
+                self.slug_field,
+                self.community_field,
+                self.url_template,
+            )
+        )
+        if not all(required):
+            raise ValueError("Community sources need explicit content and date selectors")
+        if self.mode == "embedded_json" and not all(
+            slot in self.url_template for slot in ("{origin}", "{community}", "{slug}")
+        ):
+            raise ValueError("Community URL template needs origin, community and slug")
+        return self
+
+
 class Source(StrictModel):
     id: str
     name: str
-    connector: Literal["rss", "web_list", "naver", "web_search"]
+    connector: Literal["rss", "web_list", "sitemap", "naver", "web_search", "community"]
     group: str
-    stream: Literal["newsletter_website", "web_crawl", "search_engine"]
+    stream: Literal["newsletter_website", "web_crawl", "search_engine", "social_community"]
     languages: list[str]
     tier: Literal["A", "B", "C"]
     enabled: bool
@@ -59,13 +119,35 @@ class Source(StrictModel):
     # Keyword feed of the source itself, e.g. a tag or search feed with a {query} slot.
     query_url: str | None = None
     query_terms: list[str] = Field(default_factory=list)
+    # Search feeds wrap article links in a redirect URL; this query parameter holds the target.
+    unwrap_param: str | None = None
+    # web_list pagination: extra list pages 2..max_pages from a {page} template.
+    page_url: str | None = None
+    max_pages: int = Field(default=1, ge=1, le=20)
+    # sitemap: keep only article URLs whose path contains one of these fragments.
+    include_paths: list[str] = Field(default_factory=list)
+    # sitemap index: read only child sitemaps whose URL contains one of these fragments.
+    sitemap_children: list[str] = Field(default_factory=list)
+    # Overrides crawler.discovery_filter, e.g. scope_hints on a whole-site news firehose.
+    discovery_filter: Literal["none", "scope_hints"] | None = None
+    community: CommunitySettings | None = None
 
     @model_validator(mode="after")
     def check_query_url(self) -> "Source":
+        if self.connector == "community" and self.community is None:
+            raise ValueError("Community connector needs explicit extraction settings")
+        if self.community is not None and self.connector != "community":
+            raise ValueError("Community settings need the community connector")
         if self.query_url is not None and "{query}" not in self.query_url:
             raise ValueError(f"query_url of {self.id} needs a {{query}} placeholder")
         if self.query_terms and self.query_url is None:
             raise ValueError(f"query_terms of {self.id} need a query_url")
+        if self.render_js and self.connector != "web_list":
+            raise ValueError(f"render_js of {self.id} needs the web_list connector")
+        if self.page_url is not None and "{page}" not in self.page_url:
+            raise ValueError(f"page_url of {self.id} needs a {{page}} placeholder")
+        if self.max_pages > 1 and self.page_url is None:
+            raise ValueError(f"max_pages of {self.id} needs a page_url")
         return self
 
 
@@ -83,16 +165,33 @@ class Crawler(StrictModel):
     skip_source_if_robots_unreadable: Literal[True]
     request_timeout_seconds: float = Field(gt=0)
     max_items_per_source: int = Field(gt=0)
+    # Sources run in parallel; the per-domain spacing above still holds across workers.
+    max_workers: int = Field(ge=1, le=64)
+    poll_interval_minutes: int = Field(ge=30)
+    # none: fetch every in-window link and leave topic filtering to the later steps.
+    discovery_filter: Literal["none", "scope_hints"]
+    max_fetch_attempts: int = Field(ge=1, le=5)
+    max_sitemaps_per_source: int = Field(ge=1)
+    lock_ttl_minutes: int = Field(gt=0)
+
+
+class BrowserSettings(StrictModel):
+    """Playwright limits for sources with render_js: true; requests still pass the policy client."""
+
+    navigation_timeout_seconds: float = Field(gt=0)
+    settle_timeout_seconds: float = Field(ge=0)
+    max_requests_per_page: int = Field(gt=0)
 
 
 class PublishGate(StrictModel):
-    blocked_domains_allowed: Literal[0]
     min_story_link_coverage: float = Field(ge=1, le=1)
     max_llm_error_rate: float = Field(gt=0, le=0.1)
     min_source_streams_per_scope: int = Field(ge=3)
 
 
 class LLMSettings(StrictModel):
+    lock_ttl_minutes: int = Field(gt=0)
+    evidence_segment_chars: int = Field(gt=0, le=1000)
     relevance_scale: list[int]
     max_error_rate: float = Field(gt=0, le=0.1)
     api_url: str
@@ -119,6 +218,7 @@ class TrendSettings(StrictModel):
 
 
 class DeliverySettings(StrictModel):
+    lock_ttl_minutes: int = Field(gt=0)
     top_stories_in_email: int = Field(ge=1)
     min_files_per_month: int = Field(ge=1)
     output_dir: Path
@@ -131,13 +231,46 @@ class DashboardSettings(StrictModel):
     stories_per_page: int = Field(default=10, gt=0, le=50)
 
 
+class EdaSettings(StrictModel):
+    output_dir: Path
+    crawl_dir: Path
+    legacy_before: date
+    random_seed: int
+    excluded_samples_per_scope: int = Field(ge=0)
+    context_chars: int = Field(gt=0, le=500)
+    near_duplicate_documents: int = Field(ge=0, le=1000)
+    near_duplicate_max_chars: int = Field(gt=0)
+    shingle_size: int = Field(gt=0)
+    near_duplicate_threshold: float = Field(gt=0, le=1)
+
+
+class EvaluationSettings(StrictModel):
+    output_dir: Path
+    max_documents: int = Field(gt=0)
+    random_seed: int
+    max_calls_per_run: int = Field(gt=0)
+    max_cost_usd_per_run: float = Field(gt=0)
+    max_output_tokens: int = Field(gt=0)
+    prompt_version: str
+    semantic_min_similarity: float = Field(ge=-1, le=1)
+    useful_relevance: int = Field(ge=1, le=3)
+    event_context_chars: int = Field(gt=0)
+    audit_source_ids: list[str]
+    audit_articles_per_source: int = Field(ge=0)
+    corpus_start: date | None = None
+    train_weeks: int = Field(gt=0)
+    test_weeks: int = Field(gt=0)
+
+
 class PipelineConfig(StrictModel):
     timezone: str
     backfill_weeks: int = Field(gt=0)
     dimension_labels: dict[str, str]
     crawler: Crawler
+    browser: BrowserSettings
     extraction: dict[str, Any]
     prefilter: dict[str, int]
+    market_signals: dict[str, list[str]]
     story_merge: dict[str, float]
     embedding: dict[str, Any]
     llm: LLMSettings
@@ -146,6 +279,8 @@ class PipelineConfig(StrictModel):
     publish_gate: PublishGate
     delivery: DeliverySettings
     dashboard: DashboardSettings
+    eda: EdaSettings
+    evaluation: EvaluationSettings
     alerts: dict[str, float]
     retention: dict[str, int]
 
@@ -167,8 +302,6 @@ def read_yaml(path: Path) -> Any:
 
 
 def load_config(root: Path = Path("config")) -> Configuration:
-    if not (root / "blocklist.txt").is_file():
-        raise FileNotFoundError(root / "blocklist.txt")
     pipeline = PipelineConfig.model_validate(read_yaml(root / "pipeline.yaml"))
     sources = Sources.model_validate(read_yaml(root / "sources.yaml"))
     domains = [
@@ -191,8 +324,15 @@ def load_config(root: Path = Path("config")) -> Configuration:
             raise ValueError(f"Invalid information dimension in {domain.domain_id}")
         if domain.status == "active" and not domain.topics:
             raise ValueError(f"Active domain {domain.domain_id} needs trend topics")
+        if domain.status == "active" and not any(domain.filter_terms.values()):
+            raise ValueError(f"Active domain {domain.domain_id} needs filter_terms")
         path = (root / domain.relevance_rubric).resolve()
         if not path.is_relative_to((root / "rubrics").resolve()):
             raise ValueError("Rubric must stay inside config/rubrics")
         rubrics[domain.domain_id] = Rubric(path=path, text=path.read_text(encoding="utf-8"))
+    if not pipeline.market_signals or any(
+        not terms or any(not term.strip() for term in terms)
+        for terms in pipeline.market_signals.values()
+    ):
+        raise ValueError("market_signals needs nonempty categories and terms")
     return Configuration(pipeline=pipeline, sources=sources, domains=domains, rubrics=rubrics)

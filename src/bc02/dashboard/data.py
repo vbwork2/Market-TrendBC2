@@ -13,10 +13,12 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import Configuration
+from bc02.dashboard.time_display import publication_sort_key
 from bc02.db.models import Article, CrawlRun, RawDocument, SourceRow
+from bc02.pipeline.filtering import filter_signature
 
-COLLECTION_STATUSES = ("collected", "empty")
-PROCESSING_STATUSES = ("processing", "published", "held")
+COLLECTION_STATUSES = ("collected", "empty", "partial")
+PROCESSING_STATUSES = ("processing", "processing_failed", "published", "held")
 
 
 @dataclass(frozen=True)
@@ -61,8 +63,9 @@ class CollectionView:
 class RawInventory:
     total: int
     unprocessed: int
-    # Only unprocessed documents with a keyword scope hint are sent to the LLM.
+    # Only current market candidates are eligible; processing always screens again.
     eligible: int = 0
+    by_filter: dict[str, int] = field(default_factory=dict)
     by_source: dict[str, int] = field(default_factory=dict)
     by_scope: dict[str, int] = field(default_factory=dict)
 
@@ -78,6 +81,14 @@ class CollectedDocument:
     language: str
     scopes: tuple[str, ...]
     processed: bool
+    filter_status: str = "unassessed"
+    filter_reasons: tuple[str, ...] = ()
+    eligible_scopes: tuple[str, ...] = ()
+    id: str = ""
+    source_id: str = ""
+    stream: str = ""
+    region: str = ""
+    relevant_scopes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -119,7 +130,15 @@ class FlowData(Protocol):
     def sources(self) -> list[SourceView]: ...
     def latest_collection(self) -> CollectionView | None: ...
     def raw_inventory(self) -> RawInventory: ...
-    def collected_documents(self) -> list[CollectedDocument]: ...
+    def collected_documents(
+        self,
+        status: str | None = None,
+        scope: str | None = None,
+        query: str = "",
+        *,
+        preview: bool = True,
+        newest_published: bool = False,
+    ) -> list[CollectedDocument]: ...
     def latest_processing(self) -> ProcessingView | None: ...
     def readiness(self) -> list[Readiness]: ...
     def publications(self) -> list[ScopePublication]: ...
@@ -194,32 +213,52 @@ class DatabaseFlowData:
             )
         by_source: dict[str, int] = {}
         by_scope: dict[str, int] = {}
+        by_filter: dict[str, int] = {}
+        eligible = 0
+        signature = filter_signature(self.config)
         for doc in documents:
             by_source[doc.source_id] = by_source.get(doc.source_id, 0) + 1
-            for scope in doc.details.get("candidate_scopes", []):
+            decision = doc.details.get("relevance_filter", {})
+            current = decision.get("signature") == signature
+            status = decision.get("status", "unassessed") if current else "unassessed"
+            by_filter[status] = by_filter.get(status, 0) + 1
+            eligible += int(
+                current and bool(decision.get("eligible_scopes")) and doc.id not in processed
+            )
+            for scope in decision.get("eligible_scopes", []) if current else []:
                 by_scope[scope] = by_scope.get(scope, 0) + 1
         return RawInventory(
             total=len(documents),
             unprocessed=len(documents) - len(processed),
-            eligible=sum(
-                bool(doc.details.get("candidate_scopes")) and doc.id not in processed
-                for doc in documents
-            ),
+            eligible=eligible,
+            by_filter=by_filter,
             by_source=by_source,
             by_scope=by_scope,
         )
 
-    def collected_documents(self) -> list[CollectedDocument]:
+    def collected_documents(
+        self,
+        status: str | None = None,
+        scope: str | None = None,
+        query: str = "",
+        *,
+        preview: bool = True,
+        newest_published: bool = False,
+    ) -> list[CollectedDocument]:
         """Select metadata only; never load raw text into the dashboard process."""
         missing = str(self.config.pipeline.extraction["missing_value"])
+        signature = filter_signature(self.config)
         with Session(self.engine) as session:
             rows = session.execute(
                 select(
+                    RawDocument.id.label("document_id"),
+                    RawDocument.source_id,
                     RawDocument.canonical_url,
                     RawDocument.details,
                     RawDocument.last_seen_at,
                     CrawlRun.started_at,
                     SourceRow.name,
+                    SourceRow.stream,
                     Article.id,
                 )
                 .join(CrawlRun, CrawlRun.id == RawDocument.run_id)
@@ -227,22 +266,67 @@ class DatabaseFlowData:
                 .outerjoin(Article, Article.id == RawDocument.id)
                 .where(CrawlRun.fixture.is_(False))
                 .order_by(RawDocument.last_seen_at.desc(), RawDocument.id)
-                .limit(self.config.pipeline.dashboard.collected_preview_rows)
             ).mappings()
-            return [
-                CollectedDocument(
-                    title=str(row["details"].get("title") or missing),
-                    url=row["canonical_url"],
-                    source=row["name"],
-                    published=str(row["details"].get("published") or missing),
-                    collected_at=row["started_at"],
-                    last_seen_at=row["last_seen_at"],
-                    language=str(row["details"].get("language") or missing),
-                    scopes=tuple(row["details"].get("candidate_scopes", [])),
-                    processed=row["id"] is not None,
+            documents = []
+            for row in rows:
+                decision = row["details"].get("relevance_filter", {})
+                if decision.get("signature") != signature:
+                    decision = {}
+                current_status = decision.get("status", "unassessed")
+                eligible_scopes = tuple(decision.get("eligible_scopes", []))
+                scoped = decision.get("scopes", {})
+                if status and current_status != status:
+                    continue
+                if scope and scoped.get(scope, {}).get("status") not in {"candidate", "review"}:
+                    continue
+                if (
+                    query.casefold()
+                    not in (
+                        str(row["details"].get("title", "")) + " " + row["canonical_url"]
+                    ).casefold()
+                ):
+                    continue
+                documents.append(
+                    CollectedDocument(
+                        title=str(row["details"].get("title") or missing),
+                        url=row["canonical_url"],
+                        source=row["name"],
+                        published=str(row["details"].get("published") or missing),
+                        collected_at=row["started_at"],
+                        last_seen_at=row["last_seen_at"],
+                        language=str(row["details"].get("language") or missing),
+                        scopes=tuple(row["details"].get("candidate_scopes", [])),
+                        processed=row["id"] is not None,
+                        filter_status=current_status,
+                        filter_reasons=tuple(decision.get("reasons", [])),
+                        eligible_scopes=eligible_scopes,
+                        id=row["document_id"],
+                        source_id=row["source_id"],
+                        stream=row["stream"],
+                        region=str(row["details"].get("region") or missing),
+                        relevant_scopes=tuple(
+                            key
+                            for key, value in scoped.items()
+                            if value.get("status") in {"candidate", "review"}
+                        ),
+                    )
                 )
-                for row in rows
-            ]
+                if (
+                    preview
+                    and not newest_published
+                    and len(documents) >= self.config.pipeline.dashboard.collected_preview_rows
+                ):
+                    break
+        if newest_published:
+            timezone = self.config.pipeline.timezone
+            documents.sort(
+                key=lambda doc: publication_sort_key(doc.published, timezone), reverse=True
+            )
+        return (
+            documents[: self.config.pipeline.dashboard.collected_preview_rows]
+            if preview
+            else documents
+        )
 
     def latest_processing(self) -> ProcessingView | None:
         run = self.latest_run(PROCESSING_STATUSES)
@@ -275,14 +359,7 @@ class DatabaseFlowData:
         llm_ready = provider == "openai" and all(
             os.getenv(name) for name in ("OPENAI_API_KEY", "OPENAI_MODEL")
         )
-        approved = os.getenv("BLOCKLIST_APPROVED", "false").lower() == "true"
         return [
-            Readiness(
-                "blocklist",
-                "Blocklist được DPO và VinSOC duyệt",
-                "BLOCKLIST_APPROVED=true" if approved else "BLOCKLIST_APPROVED=false",
-                approved,
-            ),
             Readiness(
                 "sources_review",
                 "Danh sách nguồn đã rà soát",

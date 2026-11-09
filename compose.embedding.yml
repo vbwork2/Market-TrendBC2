@@ -16,10 +16,18 @@ services:
       - --max-client-batch-size
       - "1"
       - --max-batch-tokens
-      - "8192"
+      # CPU warm-up uses this token budget; the default fits the local pilot.
+      - "${BGE_M3_MAX_BATCH_TOKENS:-4096}"
       - --tokenization-workers
       - "2"
     cpus: 4
     mem_limit: 6g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
 volumes:
   bge_model_cache:

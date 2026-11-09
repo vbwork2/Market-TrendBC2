@@ -49,6 +49,46 @@ def stream_totals(
     return totals
 
 
+def frontier_totals(
+    links: Iterable[tuple[str, str, str]], errors: dict[str, set[str]] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Sheet 2 from the crawl frontier: each (stream, source_id, status) link counted once.
+
+    Continuous collection polls every few hours, so a period sums unique links rather than
+    the counters of its last poll.
+    """
+    totals: dict[str, dict[str, Any]] = {}
+    sources: dict[str, set[str]] = {}
+    for stream, source_id, status in links:
+        item = totals.setdefault(
+            stream,
+            dict.fromkeys(
+                ("sources", "errors", "collected", "rejected", "kept", "over_budget", "other"),
+                0,
+            )
+            | dict.fromkeys(REJECT_REASONS, 0),
+        )
+        sources.setdefault(stream, set()).add(source_id)
+        item["collected"] += 1
+        if status == "stored":
+            item["kept"] += 1
+            continue
+        item["rejected"] += 1
+        if status in REJECT_REASONS:
+            item[status] += 1
+        elif status == "budget":
+            item["over_budget"] += 1
+        else:
+            item["other"] += 1
+    for stream, item in totals.items():
+        item["sources"] = len(sources[stream])
+        item["errors"] = len((errors or {}).get(stream, set()))
+        item["rejected_rate"] = (
+            round(100 * item["rejected"] / item["collected"], 1) if item["collected"] else 0.0
+        )
+    return totals
+
+
 def weekly_updates(outcomes: Iterable[tuple[date, bool]], today: date) -> tuple[int, int]:
     """(weeks with a published period or a no-news notice, weeks since the first batch)."""
     values = list(outcomes)

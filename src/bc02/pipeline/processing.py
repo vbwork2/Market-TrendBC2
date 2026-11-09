@@ -1,8 +1,10 @@
 """Pure extraction, normalization and ranking operations."""
 
+import json
 import math
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -35,6 +37,117 @@ def extract(content: str, kind: str, language: str, config: Configuration) -> st
         if text:
             return text.strip()
     return ""
+
+
+PUBLISHED_META = {
+    "article:published_time",
+    "og:published_time",
+    "datepublished",
+    "pubdate",
+    "publishdate",
+    "date",
+    "dc.date.issued",
+    "dcterms.created",
+}
+MODIFIED_META = {"article:modified_time", "og:updated_time", "datemodified", "last-modified"}
+
+
+class DateParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.values: list[str] = []
+        self.modified: list[str] = []
+        self.titles: list[str] = []
+        self.json_blocks: list[str] = []
+        self._title = False
+        self._json = False
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {key: value or "" for key, value in attrs}
+        if tag == "meta":
+            key = values.get("property") or values.get("name") or values.get("itemprop") or ""
+            if key.lower() in PUBLISHED_META and values.get("content"):
+                self.values.append(values["content"])
+            if key.lower() in MODIFIED_META and values.get("content"):
+                self.modified.append(values["content"])
+            if key.lower() in {"og:title", "twitter:title"} and values.get("content"):
+                self.titles.append(values["content"])
+        elif tag == "time" and values.get("itemprop", "").lower() == "datepublished":
+            self.values.append(values.get("datetime", ""))
+        elif tag == "script" and values.get("type", "").lower() == "application/ld+json":
+            self._json, self._parts = True, []
+        elif tag == "title":
+            self._title = True
+
+    def handle_data(self, data: str) -> None:
+        if self._json:
+            self._parts.append(data)
+        elif self._title:
+            self.titles.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._json:
+            self.json_blocks.append("".join(self._parts))
+            self._json = False
+        elif tag == "title":
+            self._title = False
+
+
+def structured_dates(value: Any) -> list[str]:
+    """Read article publication dates, never dates nested under comments or author profiles."""
+    if isinstance(value, list):
+        return [date for item in value for date in structured_dates(item)]
+    if not isinstance(value, dict):
+        return []
+    types = value.get("@type", [])
+    types = [types] if isinstance(types, str) else types
+    allowed = {"Article", "NewsArticle", "BlogPosting", "MedicalScholarlyArticle", "WebPage"}
+    dates = (
+        [value["datePublished"]]
+        if ((not types or set(types) & allowed) and isinstance(value.get("datePublished"), str))
+        else []
+    )
+    return dates + structured_dates(value.get("@graph", []))
+
+
+def page_metadata(content: str) -> dict[str, Any]:
+    parser = DateParser()
+    try:
+        parser.feed(content[:200_000])
+    except (AssertionError, ValueError):
+        pass
+    values = list(parser.values)
+    for block in parser.json_blocks:
+        try:
+            values.extend(structured_dates(json.loads(block)))
+        except (ValueError, TypeError):
+            continue
+
+    def dates(items: list[str]) -> list[datetime]:
+        result = []
+        for value in items:
+            try:
+                parsed = datetime.fromisoformat(value.strip().replace(" ", "T", 1))
+            except ValueError:
+                continue
+            result.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC))
+        return result
+
+    published = dates(values)
+    modified = dates(parser.modified)
+    return {
+        "title": next((value.strip() for value in parser.titles if value.strip()), ""),
+        "published": published[0] if published else None,
+        "modified": modified[0] if modified else None,
+        "publication_conflict": len(set(published)) > 1,
+    }
+
+
+def published_from_html(content: str) -> datetime | None:
+    """Publication time declared in page metadata; naive values are read as UTC."""
+    result: datetime | None = page_metadata(content)["published"]
+    return result
 
 
 def cosine(left: list[float], right: list[float]) -> float:

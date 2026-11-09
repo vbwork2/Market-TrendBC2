@@ -1,3 +1,4 @@
+import copy
 import json
 
 import httpx
@@ -29,6 +30,9 @@ def draft(topics: list[str]) -> dict:
         "highlights": [],
         "contradictions": [],
         "seeding_urls": [],
+        "claims": [
+            {"field": "summary", "text": "Tóm tắt", "source_url": URL, "evidence": EVIDENCE}
+        ],
     }
 
 
@@ -39,6 +43,46 @@ def responses(*outputs: dict):
         payload = json.loads(request.content)
         calls.append(payload)
         assert payload["tools"] == [] and payload["store"] is False
+        output = copy.deepcopy(outputs[len(calls) - 1])
+        if payload["text"]["format"]["name"] in {"Content", "SegmentContent"}:
+            block = (
+                payload["input"]
+                .split("<untrusted_document>", 1)[1]
+                .split("</untrusted_document>", 1)[0]
+            )
+            try:
+                table = json.loads(block)
+            except ValueError:
+                table = {}
+
+            def evidence_ids(value):
+                if isinstance(value, dict):
+                    if "evidence" in value and isinstance(value["evidence"], str):
+                        quote = value["evidence"]
+                        for url, segments in table.items():
+                            if isinstance(segments, dict) and (
+                                not value.get("source_url") or value["source_url"] == url
+                            ):
+                                match = next(
+                                    (key for key, text in segments.items() if quote in text), None
+                                )
+                                if match:
+                                    value["evidence"] = match
+                                    break
+                    for item in value.values():
+                        evidence_ids(item)
+                elif isinstance(value, list):
+                    for item in value:
+                        evidence_ids(item)
+
+            evidence_ids(output)
+        if payload["text"]["format"]["name"] == "ClaimVerification":
+            output = {
+                **output,
+                "checks": output.get(
+                    "checks", [{"claim_index": 0, "supported": True, "error_kind": "none"}]
+                ),
+            }
         body = {
             "status": "completed",
             "model": "test-model",
@@ -46,9 +90,7 @@ def responses(*outputs: dict):
             "output": [
                 {
                     "type": "message",
-                    "content": [
-                        {"type": "output_text", "text": json.dumps(outputs[len(calls) - 1])}
-                    ],
+                    "content": [{"type": "output_text", "text": json.dumps(output)}],
                 }
             ],
         }
@@ -106,6 +148,37 @@ def test_topics_outside_domain_pack_are_rejected(openai_env) -> None:
     handler, _ = responses(draft(["invented_topic"]), verdict)
     with pytest.raises(ValueError, match="Topics"):
         run(handler)
+
+
+def test_verification_audit_distinguishes_missing_claim_indices(openai_env) -> None:
+    config = load_config()
+    pack = config.domains[0]
+    handler, _ = responses(
+        draft([next(iter(pack.topics))]),
+        {"supported": True, "reason": "ok", "evidence": [EVIDENCE], "checks": []},
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = OpenAIClient(config.pipeline.llm, http)
+        with pytest.raises(ValueError, match="omitted or duplicated"):
+            enrich(client, TEXT, pack, URL, "Rubric")
+    assert client.audit[-1]["failure_code"] == "invalid_claim_indices"
+
+
+def test_extraction_audit_identifies_output_token_limit(openai_env) -> None:
+    config = load_config()
+    pack = config.domains[0]
+    response = {
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "usage": {"input_tokens": 100, "output_tokens": config.pipeline.llm.max_output_tokens},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    ) as http:
+        client = OpenAIClient(config.pipeline.llm, http)
+        with pytest.raises(ValueError, match="extraction failed"):
+            enrich(client, TEXT, pack, URL, "Rubric")
+    assert client.audit[-1]["failure_code"] == "output_token_limit"
 
 
 def test_connection_check_uses_one_bounded_call_and_persists_safe_audit(openai_env, tmp_path):

@@ -1,30 +1,24 @@
+import socket
+import threading
+import time
 from pathlib import Path
 
 import httpx
 import pytest
 
 from bc02.config import load_config
-from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
+from bc02.policy import gate
+from bc02.policy.gate import PolicyClient, PolicyDenied, PublicOnlyTransport
 
 
 def client(tmp_path: Path, handler, sleep=lambda _: None, clock=lambda: 100):
-    path = tmp_path / "blocklist.txt"
-    path.write_text("blocked.invalid\n", encoding="utf-8")
     return PolicyClient(
         httpx.Client(transport=httpx.MockTransport(handler)),
-        Blocklist(path),
         load_config().pipeline.crawler,
         "test@example.invalid",
         sleep,
         clock,
     )
-
-
-def test_blocked_url_and_subdomain(tmp_path: Path) -> None:
-    policy = client(tmp_path, lambda req: pytest.fail("Must not request blocked domain"))
-    for url in ["https://blocked.invalid/a", "https://child.blocked.invalid/a"]:
-        with pytest.raises(PolicyDenied, match="Blocked"):
-            policy.get(url, "source")
 
 
 @pytest.mark.parametrize("robots_redirect", [False, True])
@@ -35,17 +29,12 @@ def test_redirect_is_rechecked(tmp_path: Path, robots_redirect: bool) -> None:
         requested.append(str(request.url))
         if request.url.path == "/robots.txt" and not robots_redirect:
             return httpx.Response(200, text="User-agent: *\nAllow: /")
-        return httpx.Response(302, headers={"location": "https://blocked.invalid/private"})
+        return httpx.Response(302, headers={"location": "http://10.0.0.8/private"})
 
     policy = client(tmp_path, handler)
     with pytest.raises(PolicyDenied):
         policy.get("https://allowed.invalid/article", "source")
-    assert all("blocked.invalid" not in url for url in requested)
-
-
-def test_missing_blocklist(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        Blocklist(tmp_path / "missing.txt")
+    assert all("10.0.0.8" not in url for url in requested)
 
 
 @pytest.mark.parametrize("contact", ["", "   "])
@@ -58,16 +47,10 @@ def test_collection_without_contact_keeps_system_user_agent(tmp_path: Path, cont
             return httpx.Response(200, text="User-agent: *\nAllow: /")
         return httpx.Response(200, text="Article", headers={"content-type": "text/plain"})
 
-    path = tmp_path / "blocklist.txt"
-    path.write_text("blocked.invalid\n", encoding="utf-8")
     with httpx.Client(transport=httpx.MockTransport(handler)) as http:
-        policy = PolicyClient(
-            http, Blocklist(path), load_config().pipeline.crawler, contact, sleep=lambda _: None
-        )
+        policy = PolicyClient(http, load_config().pipeline.crawler, contact, sleep=lambda _: None)
         assert policy.get("https://allowed.invalid/article", "source").status_code == 200
         assert all(request.headers["User-Agent"] == "BC02/0.1" for request in requests)
-        with pytest.raises(PolicyDenied, match="Blocked"):
-            policy.get("https://blocked.invalid/article", "source")
     assert len(requests) == 2
 
 
@@ -84,6 +67,29 @@ def test_unreadable_robots_stops_source(tmp_path: Path, caplog) -> None:
     assert "source" in policy.stopped_sources
     assert requested == ["/robots.txt"]
     assert "Skipping source" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        ("<!DOCTYPE html><title>Temporarily unavailable</title>", "text/html"),
+        ('{"error": "rate limited"}', "application/json"),
+        ("<html><body>Access denied</body></html>", "text/plain"),
+        ("   ", "text/plain"),
+    ],
+)
+def test_error_page_as_robots_stops_source(tmp_path: Path, body: str, kind: str) -> None:
+    requested = []
+
+    def handler(request):
+        requested.append(request.url.path)
+        return httpx.Response(200, text=body, headers={"content-type": kind})
+
+    policy = client(tmp_path, handler)
+    with pytest.raises(PolicyDenied, match="Robots unreadable"):
+        policy.get("https://allowed.invalid/article", "source")
+    assert requested == ["/robots.txt"]
+    assert "source" in policy.stopped_sources
 
 
 def test_robots_disallow(tmp_path: Path) -> None:
@@ -133,11 +139,76 @@ def test_rate_limit_shared_by_domain(tmp_path: Path) -> None:
     assert waits == [2]
 
 
-def test_non_text_blocked(tmp_path: Path) -> None:
+def test_rate_limit_holds_across_worker_threads(tmp_path: Path) -> None:
+    starts: list[float] = []
+    lock = threading.Lock()
+    now = [0.0]
+
+    def clock() -> float:
+        with lock:
+            return now[0]
+
+    def sleep(seconds: float) -> None:
+        with lock:
+            now[0] += seconds
+
+    def handler(request):
+        starts.append(clock())
+        return httpx.Response(200)
+
+    policy = client(tmp_path, handler, sleep, clock)
+    threads = [
+        threading.Thread(
+            target=policy.request, args=(f"https://allowed.invalid/{index}", f"s{index}")
+        )
+        for index in range(6)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    ordered = sorted(starts)
+    assert len(ordered) == 6
+    assert all(
+        later - earlier >= 2 for earlier, later in zip(ordered[:-1], ordered[1:], strict=True)
+    )
+
+
+def test_robots_read_once_per_origin_by_parallel_sources(tmp_path: Path) -> None:
+    robots = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            robots.append(request)
+            time.sleep(0.01)
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(200, text="ok", headers={"content-type": "text/plain"})
+
+    policy = client(tmp_path, handler)
+    threads = [
+        threading.Thread(target=policy.get, args=(f"https://allowed.invalid/{index}", f"s{index}"))
+        for index in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(robots) == 1
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "image/png",
+        "image/svg+xml",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+)
+def test_non_text_blocked(tmp_path: Path, content_type: str) -> None:
     def handler(request):
         if request.url.path == "/robots.txt":
             return httpx.Response(200, text="User-agent: *\nAllow: /")
-        return httpx.Response(200, content=b"image", headers={"content-type": "image/png"})
+        return httpx.Response(200, content=b"sample\x00", headers={"content-type": content_type})
 
     with pytest.raises(PolicyDenied, match="text"):
         client(tmp_path, handler).get("https://allowed.invalid/image", "source")
@@ -153,6 +224,10 @@ def test_non_text_blocked(tmp_path: Path) -> None:
         "http://postgres:5432/",
         "http://localhost/",
         "http://api.internal/",
+        "http://127.1/private",
+        "http://2130706433/",
+        "http://0x7f.0.0.1/",
+        "http://017700000001/",
     ],
 )
 def test_non_public_host_blocked(tmp_path: Path, url: str) -> None:
@@ -174,3 +249,14 @@ def test_redirect_to_internal_host_blocked(tmp_path: Path) -> None:
     with pytest.raises(PolicyDenied, match="Non-public host"):
         policy.get("https://allowed.invalid/article", "source")
     assert "169.254.169.254" not in requested
+
+
+@pytest.mark.parametrize("address", ["10.1.2.3", "127.0.0.1", "169.254.169.254", "::1"])
+def test_hostname_resolving_to_private_address_is_refused(monkeypatch, address: str) -> None:
+    def resolve(host, port, *args, **kwargs):
+        family = socket.AF_INET6 if ":" in address else socket.AF_INET
+        return [(family, socket.SOCK_STREAM, 6, "", (address, port))]
+
+    monkeypatch.setattr(gate.socket, "getaddrinfo", resolve)
+    with pytest.raises(PolicyDenied, match="Non-public address"):
+        PublicOnlyTransport().handle_request(httpx.Request("GET", "https://rebind.example/"))

@@ -11,13 +11,12 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
     migrate(url)
     seed(engine_for(url))
     process(engine_for(url))
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("DEMO_MODE", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
     assert "đối chiếu nguồn gốc" in app.info[0].value
-    assert app.header[0].value == "Luồng E2E"
+    assert app.header[0].value == "Giới thiệu"
     for page in [
         "Thu thập dữ liệu",
         "Xử lý AI",
@@ -62,7 +61,6 @@ def test_held_period_shows_notice(tmp_path, monkeypatch) -> None:
         session.delete(article)
         session.commit()
     process(engine_for(url), llm=InvalidLLM())
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("DEMO_MODE", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
@@ -72,9 +70,40 @@ def test_held_period_shows_notice(tmp_path, monkeypatch) -> None:
     assert any("chưa đạt publish gate" in item.value for item in app.warning)
 
 
-def test_unapproved_dashboard_is_closed(monkeypatch) -> None:
+def test_dashboard_opens_without_approval_flag(engine, monkeypatch) -> None:
     monkeypatch.setenv("DEMO_MODE", "false")
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve()).run()
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
-    assert "chưa được duyệt" in app.error[0].value
+    assert not any("chưa được duyệt" in item.value for item in app.error)
+    assert app.sidebar.radio
+
+
+def test_operations_shows_uncertain_delivery_without_calling_transport(engine, monkeypatch):
+    from sqlalchemy.orm import Session
+
+    from bc02.db.models import ReportDelivery
+
+    with Session(engine) as session:
+        session.add(
+            ReportDelivery(
+                id="live-2026-11-02",
+                week="2026-11-02",
+                fixture=False,
+                kind="notice",
+                stories=0,
+                file_name=None,
+                transport="outbox",
+                status="uncertain",
+            )
+        )
+        session.commit()
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app.sidebar.radio[0].set_value("Vận hành").run()
+    assert not app.exception
+    assert any("Cần đối soát giao báo cáo tuần 2026-11-02" in item.value for item in app.warning)
+    ledger = next(
+        frame.value for frame in app.dataframe if "Trạng thái giao" in frame.value.columns
+    )
+    assert ledger.iloc[0]["Trạng thái giao"] == "Chưa rõ kết quả, cần đối soát"

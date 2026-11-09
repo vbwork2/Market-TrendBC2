@@ -6,9 +6,23 @@ address = "127.0.0.1"
 headless = true
 
 [theme]
-base = "light"
-primaryColor = "#137766"
-backgroundColor = "#f6f7f3"
-secondaryBackgroundColor = "#e9eee7"
-textColor = "#19352f"
 font = "sans serif"
+baseRadius = "16px"
+buttonRadius = "10px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#35426e"
+backgroundColor = "#f5efe0"
+secondaryBackgroundColor = "#f5efe0"
+textColor = "#35426e"
+borderColor = "#c7c5c5"
+chartCategoricalColors = ["#35426e", "#aa353e", "#187061", "#805708", "#76458e", "#226499"]
+
+[theme.dark]
+primaryColor = "#b9c8ff"
+backgroundColor = "#141c30"
+secondaryBackgroundColor = "#202a43"
+textColor = "#f0f2fb"
+borderColor = "#8492bc"
+chartCategoricalColors = ["#b9c8ff", "#ff9d9e", "#6fdec4", "#f1c46b", "#e4a8f3", "#78c8ff"]

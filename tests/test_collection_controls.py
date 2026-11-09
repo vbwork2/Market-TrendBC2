@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -15,39 +16,32 @@ from bc02.dashboard.collection import (
     run_dashboard_collection,
     run_dashboard_processing,
 )
+from bc02.db.locks import job_lock
 from bc02.db.models import CrawlRun, RawDocument
 from bc02.pipeline.collect import run_collection
 
 
-def test_demo_flag_cannot_enable_fixtures_or_bypass_approval(engine, monkeypatch) -> None:
+def test_demo_flag_cannot_enable_fixtures(engine, monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
     app.run()
     assert not app.exception
-    assert "chưa được duyệt" in app.error[0].value
-    assert not app.button
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 0
 
 
-@pytest.mark.parametrize("case", ["blocklist", "sources", "missing_file", "disabled"])
+@pytest.mark.parametrize("case", ["sources", "disabled"])
 def test_live_controls_fail_closed_before_network(engine, monkeypatch, tmp_path, case) -> None:
     config = load_config()
     config.sources.review_status = "approved"
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     root = Path("config")
-    if case == "blocklist":
-        monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
-    elif case == "sources":
+    if case == "sources":
         config.sources.review_status = "pending"
-    elif case == "disabled":
+    else:
         for source in config.sources.sources:
             source.enabled = False
-    else:
-        root = tmp_path
 
     def forbidden(*args, **kwargs):
         pytest.fail("A blocked action must not create an HTTP client")
@@ -60,28 +54,22 @@ def test_live_controls_fail_closed_before_network(engine, monkeypatch, tmp_path,
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 0
 
 
-def test_missing_blocklist_disables_live_button(engine, monkeypatch) -> None:
-    import bc02.dashboard.collection as controls
+def test_scheduled_poll_lock_blocks_dashboard_collection(engine, monkeypatch) -> None:
+    def forbidden(*args, **kwargs):
+        pytest.fail("A blocked collection must not send requests")
 
-    def missing(*args, **kwargs):
-        raise FileNotFoundError("missing blocklist")
-
-    monkeypatch.setattr(controls, "Blocklist", missing)
-    monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
-    assert not app.exception
-    assert app.button(key="start_collection").disabled
-    assert any("Không đọc được blocklist" in warning.value for warning in app.warning)
-    with pytest.raises(PermissionError):
-        run_dashboard_collection(engine, load_config())
+    monkeypatch.setattr(httpx.Client, "get", forbidden)
+    config = load_config()
+    with job_lock(engine, "collection", timedelta(minutes=5)):
+        with pytest.raises(PermissionError, match="định kỳ"):
+            run_dashboard_collection(engine, config)
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(CrawlRun)) == 0
 
 
 def test_parallel_collection_is_rejected_and_lock_recovers_after_error(engine, monkeypatch) -> None:
     import bc02.dashboard.collection as controls
 
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     lock = collection_lock(engine.url.render_as_string(hide_password=False))
     with lock, pytest.raises(PermissionError, match="lượt thu thập khác"):
@@ -117,8 +105,8 @@ def test_progress_reports_live_events_and_source_errors(engine, tmp_path, monkey
         "complete",
     }
     completed = next(event for event in events if event.phase == "source_complete")
-    assert (completed.total, completed.completed, completed.discovered) == (1, 1, 4)
-    assert (completed.fetched, completed.saved, completed.failed) == (1, 1, 3)
+    assert (completed.total, completed.completed, completed.discovered) == (1, 1, 2)
+    assert (completed.fetched, completed.saved, completed.failed) == (1, 1, 1)
     assert events[-1].phase == "complete"
     assert (tmp_path / "out" / f"{run_id}.jsonl").exists()
 
@@ -126,13 +114,12 @@ def test_progress_reports_live_events_and_source_errors(engine, tmp_path, monkey
 def test_live_button_service_collects_without_processing(engine, tmp_path, monkeypatch) -> None:
     import bc02.dashboard.collection as controls
 
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.delenv("CONTACT_EMAIL", raising=False)
     root = setup(tmp_path)
     config = load_config(root)
     config.sources.review_status = "approved"
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(controls.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: client)
     original = run_collection
 
     def offline(*args, **kwargs):
@@ -155,7 +142,6 @@ def test_button_error_is_visible_without_exposing_exception(engine, monkeypatch)
         raise RuntimeError("private-document-text-and-api-key")
 
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     monkeypatch.setattr(controls, "run_dashboard_collection", fail)
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
@@ -171,14 +157,13 @@ def test_live_button_keeps_result_and_displays_collected_metadata(engine, tmp_pa
     import bc02.dashboard.collection as controls
 
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     monkeypatch.setenv("DEMO_MODE", "true")
     root = setup(tmp_path)
     config = load_config(root)
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(controls.httpx, "Client", lambda **kwargs: http)
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: http)
     original = run_collection
 
     def offline(*args, **kwargs):
@@ -192,9 +177,12 @@ def test_live_button_keeps_result_and_displays_collected_metadata(engine, tmp_pa
     app.button(key="start_collection").click().run()
     assert not app.exception and app.status[0].state == "complete"
     assert app.get("progress")[0].value == 100
+    # General care content is retained for review instead of entering the AI shortlist.
+    assert app.selectbox(key="raw_filter_status").value == "candidate"
+    app.selectbox(key="raw_filter_status").set_value("review").run()
     tables = "\n".join(table.value.to_string() for table in app.dataframe)
     assert "Chăm sóc sau sinh" in tables and "https://news.example.invalid/ok" in tables
-    assert "Chờ xử lý AI" in tables
+    assert "Chờ rà soát" in tables
     app.run()
     assert not app.exception and app.success
     with Session(engine) as session:
@@ -203,9 +191,8 @@ def test_live_button_keeps_result_and_displays_collected_metadata(engine, tmp_pa
         assert session.scalar(select(func.count()).select_from(RawDocument)) == 1
 
 
-@pytest.mark.parametrize("case", ["blocklist", "llm", "key", "embedding", "price", "file"])
+@pytest.mark.parametrize("case", ["llm", "key", "embedding", "price"])
 def test_processing_rejects_missing_real_configuration(engine, monkeypatch, tmp_path, case):
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "private-key")
     monkeypatch.setenv("OPENAI_MODEL", "test-model")
@@ -214,9 +201,7 @@ def test_processing_rejects_missing_real_configuration(engine, monkeypatch, tmp_
     monkeypatch.setenv("EMBEDDING_PROVIDER", "bge_m3")
     monkeypatch.setenv("BGE_M3_URL", "http://127.0.0.1:8080")
     root = Path("config")
-    if case == "blocklist":
-        monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
-    elif case == "llm":
+    if case == "llm":
         monkeypatch.setenv("LLM_PROVIDER", "fake")
     elif case == "key":
         monkeypatch.delenv("OPENAI_API_KEY")
@@ -224,8 +209,6 @@ def test_processing_rejects_missing_real_configuration(engine, monkeypatch, tmp_
         monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     elif case == "price":
         monkeypatch.setenv("OPENAI_INPUT_USD_PER_MILLION", "0")
-    else:
-        root = tmp_path
     reason = processing_blocker(load_config(), root)
     assert reason and "private-key" not in reason
     with pytest.raises(PermissionError):

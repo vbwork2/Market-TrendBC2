@@ -1,7 +1,6 @@
 """BC02 internal web app: operate the pipeline, review news and download reports."""
 
 import logging
-import os
 from collections import Counter
 from functools import partial
 from typing import Any
@@ -10,9 +9,11 @@ import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 
 from bc02.config import Configuration, load_config
+from bc02.dashboard.about import render_about
 from bc02.dashboard.collection import (
     render_collection_controls,
     render_embedding_setup,
+    render_filter_controls,
     render_processing_controls,
     render_workflow_controls,
 )
@@ -24,9 +25,12 @@ from bc02.dashboard.flow import (
     render_publications,
     render_publish_gate,
     render_readiness,
+    render_scope_overview,
     render_sources,
     render_stage_overview,
 )
+from bc02.dashboard.hub import render_hub
+from bc02.dashboard.icons import render_navigation_icons
 from bc02.dashboard.reports import published_report
 from bc02.dashboard.repository import period_status, published_rows
 from bc02.dashboard.stories import render_reader, render_story
@@ -38,9 +42,13 @@ NOTICE = "Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; khôn
 logger = logging.getLogger(__name__)
 
 PAGES = {
-    "Luồng E2E": (
-        "Điều hành luồng dữ liệu",
-        "Theo dõi nguồn, chạy xử lý thật và kiểm tra chất lượng trước khi xuất bản.",
+    "Giới thiệu": (
+        "BC02 Market Trends",
+        "Theo dõi xu hướng thị trường ở cữ và chăm sóc sau sinh từ các nguồn công khai đã duyệt.",
+    ),
+    "Kho bài đã cào": (
+        "Hub quản lý bài đã cào",
+        "Tìm kiếm, lọc và kiểm tra toàn bộ bài đã lưu từ các nguồn được duyệt.",
     ),
     "Tổng quan kỳ": (
         "Toàn cảnh thị trường",
@@ -68,8 +76,8 @@ PAGES = {
         "Tải Excel hai sheet và bản xem trước email từ cùng dữ liệu đang hiển thị.",
     ),
     "Vận hành": (
-        "Nhật ký vận hành",
-        "Đối chiếu lịch sử xử lý, chất lượng nguồn và báo cáo hằng tuần.",
+        "Điều hành luồng dữ liệu",
+        "Chạy pipeline, theo dõi kết quả xuất bản và đối chiếu báo cáo hằng tuần.",
     ),
 }
 
@@ -129,19 +137,37 @@ def filter_rows(
 
 
 def main() -> None:
-    st.set_page_config(page_title="BC02 | Market Intelligence", layout="wide")
+    st.set_page_config(page_title="BC02 | Market Trends", layout="wide")
     apply_theme()
+    render_navigation_icons(PAGES)
     with st.sidebar:
         brand()
     st.info(NOTICE)
-    if os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
-        st.error("Dashboard chưa được mở: blocklist chưa được duyệt.")
-        st.stop()
-    page = st.sidebar.radio("Trang", list(PAGES), key="navigation")
+    initial_page = st.query_params.get("page", "Giới thiệu")
+    if initial_page == "Luồng E2E":
+        initial_page = "Vận hành"
+    page = st.sidebar.radio(
+        "Chức năng",
+        list(PAGES),
+        key="navigation",
+        width="stretch",
+        index=list(PAGES).index(initial_page) if initial_page in PAGES else 0,
+    )
     st.sidebar.divider()
     st.sidebar.caption("KHÔNG GIAN NỘI BỘ")
     st.sidebar.write("Ở cữ & Chăm sóc sau sinh")
     st.sidebar.caption("Dữ liệu thật · Xuất bản qua kiểm tra chất lượng")
+    if page == "Giới thiệu":
+        hero(*PAGES[page])
+        with st.container(key="section-about", border=True):
+            st.header(page)
+            left, right = st.columns(2)
+            with left:
+                next_page("Mở Vận hành", "Vận hành")
+            with right:
+                next_page("Mở Tổng quan kỳ", "Tổng quan kỳ")
+        render_about()
+        return
     try:
         config = load_config()
         engine = engine_for()
@@ -156,40 +182,34 @@ def main() -> None:
         st.stop()
     hero(*PAGES[page])
     st.header(page)
-    if page == "Luồng E2E":
-        data = DatabaseFlowData(engine, config)
-        stages = st.container()
-        render_workflow_controls(engine, config)
-        with stages:
-            render_stage_overview(data)
-        st.subheader("Làm việc theo từng chức năng")
-        for column, label, target in zip(
-            st.columns(3),
-            ["Mở thu thập dữ liệu", "Mở xử lý AI", "Mở kiểm tra xuất bản"],
-            ["Thu thập dữ liệu", "Xử lý AI", "Kiểm tra xuất bản"],
-            strict=True,
-        ):
-            with column:
-                next_page(label, target)
-        st.caption("Dùng trang Báo cáo để tải Excel và email xem trước sau khi có kỳ đạt gate.")
+    if page == "Kho bài đã cào":
+        render_hub(DatabaseFlowData(engine, config), config)
         return
     if page == "Thu thập dữ liệu":
         data = DatabaseFlowData(engine, config)
-        render_collection_controls(engine, config)
+        with st.container(key="section-collection-run", border=True):
+            render_collection_controls(engine, config)
         documents, stats, sources = st.tabs(["Bài đã thu", "Kết quả thu thập", "Danh sách nguồn"])
         with documents:
-            render_inventory(data)
+            with st.container(key="section-collection-filter", border=True):
+                render_filter_controls(engine, config)
+            with st.container(key="section-collection-inventory", border=True):
+                render_inventory(data, config.pipeline.timezone)
         with stats:
-            render_collection_stats(data)
+            with st.container(key="section-collection-results", border=True):
+                render_collection_stats(data, config.pipeline.timezone)
         with sources:
-            render_sources(data)
+            with st.container(key="section-collection-sources", border=True):
+                render_sources(data)
         next_page("Tiếp tục xử lý AI", "Xử lý AI")
         return
     if page == "Xử lý AI":
         data = DatabaseFlowData(engine, config)
-        render_processing_controls(engine, config)
-        render_embedding_setup(config)
-        render_processing_stats(data)
+        with st.container(key="section-processing-run", border=True):
+            render_processing_controls(engine, config)
+            render_embedding_setup(config)
+        with st.container(key="section-processing-results", border=True):
+            render_processing_stats(data, config.pipeline.timezone)
         next_page("Xem kiểm tra xuất bản", "Kiểm tra xuất bản")
         return
     if page == "Kiểm tra xuất bản":
@@ -198,13 +218,38 @@ def main() -> None:
             "Hệ thống tự kiểm tra sau bước AI. Trang này chỉ xem kết quả; "
             "scope chưa đạt tiếp tục giữ kỳ đã xuất bản trước đó."
         )
-        render_publish_gate(data)
-        render_publications(data)
-        render_readiness(data)
+        with st.container(key="section-gate", border=True):
+            render_publish_gate(data)
+        with st.container(key="section-publications", border=True):
+            render_publications(data, config.pipeline.timezone)
+            render_readiness(data)
         next_page("Mở báo cáo đã xuất bản", "Báo cáo")
         return
     if page == "Vận hành":
-        render_operations(engine, periods)
+        pipeline, logs = st.tabs(["Chạy pipeline", "Nhật ký"])
+        with pipeline:
+            data = DatabaseFlowData(engine, config)
+            with st.container(key="e2e-run", border=True):
+                render_workflow_controls(engine, config)
+                render_readiness(data)
+            with st.container(key="section-pipeline-progress", border=True):
+                st.subheader("Tiến độ theo bước")
+                render_stage_overview(data)
+            with st.container(key="section-pipeline-publication", border=True):
+                render_scope_overview(data, config.pipeline.timezone)
+                next_page("Mở báo cáo tuần", "Báo cáo")
+            with st.container(key="section-pipeline-actions", border=True):
+                st.subheader("Làm việc theo từng chức năng")
+                next_page("Mở kho bài đã cào", "Kho bài đã cào")
+                for column, target in zip(
+                    st.columns(3),
+                    ["Thu thập dữ liệu", "Xử lý AI", "Kiểm tra xuất bản"],
+                    strict=True,
+                ):
+                    with column:
+                        next_page(f"Mở {target.lower()}", target)
+        with logs:
+            render_operations(engine, periods)
         return
     for item in periods:
         shown = (
@@ -231,46 +276,47 @@ def main() -> None:
         first.metric("Tin trong báo cáo", bundle.stories)
         second.metric("Scope có dữ liệu", len(bundle.periods))
         third.metric("Sheet trong Excel", 2)
-        st.subheader("Báo cáo đang hiển thị")
-        st.caption(
-            "File gồm kỳ hiện hành của từng scope. "
-            "Bản tải xuống không dùng bộ lọc thư viện và không gửi email."
-        )
-        st.dataframe(
-            [
-                {
-                    "Scope": pack.name,
-                    "Kỳ xuất bản": bundle.periods.get(pack.domain_id, "Chưa có kỳ đạt gate"),
-                }
-                for pack in config.domains
-            ],
-            hide_index=True,
-            use_container_width=True,
-        )
-        left, right = st.columns(2)
-        left.download_button(
-            "Tải Excel · 2 sheet",
-            bundle.workbook,
-            bundle.filename,
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
-            use_container_width=True,
-        )
-        right.download_button(
-            "Tải email xem trước (.eml)",
-            bundle.email,
-            bundle.filename.replace(".xlsx", ".eml"),
-            mime="message/rfc822",
-            use_container_width=True,
-        )
-        st.caption(
-            "Email xem trước không có người nhận. "
-            "Việc tải file không chiếm lượt gửi email của tuần."
-        )
-        st.info(
-            "Gửi email hằng tuần dùng job báo cáo hiện có. SMTP lần đầu và danh sách "
-            "người nhận cần được xác nhận theo quy định dự án."
-        )
+        with st.container(key="section-report-download", border=True):
+            st.subheader("Báo cáo đang hiển thị")
+            st.caption(
+                "File gồm kỳ hiện hành của từng scope. "
+                "Bản tải xuống không dùng bộ lọc thư viện và không gửi email."
+            )
+            st.dataframe(
+                [
+                    {
+                        "Scope": pack.name,
+                        "Kỳ xuất bản": bundle.periods.get(pack.domain_id, "Chưa có kỳ đạt gate"),
+                    }
+                    for pack in config.domains
+                ],
+                hide_index=True,
+                use_container_width=True,
+            )
+            left, right = st.columns(2)
+            left.download_button(
+                "Tải Excel · 2 sheet",
+                bundle.workbook,
+                bundle.filename,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True,
+            )
+            right.download_button(
+                "Tải email xem trước (.eml)",
+                bundle.email,
+                bundle.filename.replace(".xlsx", ".eml"),
+                mime="message/rfc822",
+                use_container_width=True,
+            )
+            st.caption(
+                "Email xem trước không có người nhận. "
+                "Việc tải file không chiếm lượt gửi email của tuần."
+            )
+            st.info(
+                "Gửi email hằng tuần dùng job báo cáo hiện có. SMTP lần đầu và danh sách "
+                "người nhận cần được xác nhận theo quy định dự án."
+            )
         return
     rows = filter_rows(rows, config, page)
     if page == "Tổng quan kỳ":
@@ -291,7 +337,7 @@ def main() -> None:
     if not rows:
         empty_state(
             "Chưa có tin phù hợp để hiển thị",
-            "Kiểm tra bộ lọc hoặc mở Luồng E2E để chạy pipeline và xem điều kiện xuất bản.",
+            "Kiểm tra bộ lọc hoặc mở Vận hành để chạy pipeline và xem điều kiện xuất bản.",
         )
         st.write("Chưa có tin mới đạt publish gate. Scope giữ kỳ trước nếu có.")
         return
@@ -300,37 +346,39 @@ def main() -> None:
     elif page == "Danh sách tin":
         render_reader(engine, rows, config)
     else:
-        columns = st.columns(3)
-        names = {pack.domain_id: pack.name for pack in config.domains}
-        for column, field, label in zip(
-            columns,
-            ["domain_id", "dimension", "country"],
-            ["Theo scope", "Theo chiều thông tin", "Theo quốc gia"],
-            strict=True,
-        ):
-            column.caption(label)
-            labels = (
-                names
-                if field == "domain_id"
-                else config.pipeline.dimension_labels
-                if field == "dimension"
-                else {}
-            )
-            column.bar_chart(
-                Counter(labels.get(str(row[field]), str(row[field])) for row in rows),
-                color="#137766",
-            )
-        st.subheader("Tin nổi bật của kỳ")
-        st.caption("Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope.")
-        sender = st.sidebar.text_input("Người phản hồi", key="overview_reviewer")
-        for pack in config.domains:
-            selected = [
-                row for row in rows if row["domain_id"] == pack.domain_id and row["selected"]
-            ][:5]
-            if selected:
-                st.subheader(pack.name)
-                for row in selected:
-                    render_story(engine, row, config, sender)
+        with st.container(key="section-overview-charts", border=True):
+            st.subheader("Phân bố tin đã xuất bản")
+            columns = st.columns(3)
+            names = {pack.domain_id: pack.name for pack in config.domains}
+            for column, field, label in zip(
+                columns,
+                ["domain_id", "dimension", "country"],
+                ["Theo scope", "Theo chiều thông tin", "Theo quốc gia"],
+                strict=True,
+            ):
+                column.caption(label)
+                labels = (
+                    names
+                    if field == "domain_id"
+                    else config.pipeline.dimension_labels
+                    if field == "dimension"
+                    else {}
+                )
+                column.bar_chart(
+                    Counter(labels.get(str(row[field]), str(row[field])) for row in rows),
+                )
+        with st.container(key="section-overview-stories", border=True):
+            st.subheader("Tin nổi bật của kỳ")
+            st.caption("Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope.")
+            sender = st.sidebar.text_input("Người phản hồi", key="overview_reviewer")
+            for pack in config.domains:
+                selected = [
+                    row for row in rows if row["domain_id"] == pack.domain_id and row["selected"]
+                ][:5]
+                if selected:
+                    st.subheader(pack.name)
+                    for row in selected:
+                        render_story(engine, row, config, sender)
 
 
 if __name__ == "__main__":

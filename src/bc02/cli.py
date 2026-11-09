@@ -1,4 +1,4 @@
-"""Entry points. Live jobs run only when BLOCKLIST_APPROVED=true or with an explicit flag."""
+"""Entry points: fixture checks, live collection (one poll or continuous), processing, report."""
 
 import argparse
 import json
@@ -6,66 +6,74 @@ import logging
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import load_config
+from bc02.db.locks import LockBusy
 from bc02.db.models import CrawlRun
-from bc02.db.session import database_url, engine_for, migrate
-from bc02.delivery.job import deliver_week
+from bc02.db.session import database_url, engine_for, fixture_database_url, migrate
+from bc02.delivery.job import deliver_week, delivery_status
 from bc02.delivery.mail import OutboxTransport, mail_transport, recipients
 from bc02.environment import load_environment
 from bc02.logging import JsonFormatter
-from bc02.pipeline.collect import run_collection
+from bc02.pipeline.collect import frontier_status, run_collection
+from bc02.pipeline.filtering import run_filtering
 from bc02.pipeline.process import run_processing
 from bc02.pipeline.runner import run_fixture
+from bc02.policy.gate import live_http_client
+
+logger = logging.getLogger(__name__)
 
 
 def dry_run(url: str | None = None) -> None:
     config = load_config()
-    target = url or os.getenv("TEST_DATABASE_URL") or "sqlite:///data/bc02_test.db"
-    if not target.startswith("sqlite:") and "test" not in target.rsplit("/", 1)[-1]:
-        raise ValueError("Dry run requires a dedicated database with 'test' in its name")
+    target = fixture_database_url(url)
     migrate(target)
     engine = engine_for(target)
-    run_id = run_fixture(engine, config)
-    with Session(engine) as session:
-        run = session.scalar(select(CrawlRun).where(CrawlRun.id == run_id))
-        assert run is not None
-        print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
-        if run.status != "published":
-            raise RuntimeError("Fixture publish gate failed")
-    # The fixture email lands in the local outbox; nothing is sent.
-    outbox = OutboxTransport(config.pipeline.delivery.outbox_dir)
-    print(json.dumps(deliver_week(engine, config, True, outbox, recipients(True))))
+    try:
+        run_id = run_fixture(engine, config)
+        with Session(engine) as session:
+            run = session.scalar(select(CrawlRun).where(CrawlRun.id == run_id))
+            assert run is not None
+            print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
+            if run.status != "published":
+                raise RuntimeError("Fixture publish gate failed")
+        # The fixture email lands in the local outbox; nothing is sent.
+        outbox = OutboxTransport(config.pipeline.delivery.outbox_dir)
+        print(json.dumps(deliver_week(engine, config, True, outbox, recipients(True))))
+    finally:
+        engine.dispose()
 
 
-def report(demo: bool, allow_unapproved_blocklist: bool = False) -> None:
+def report(demo: bool) -> None:
     """FR-07: weekly Excel and email from published periods; at most one email per week."""
     config = load_config()
-    if not demo:
-        require_approval(allow_unapproved_blocklist)
     url = database_url()
     migrate(url)
     engine = engine_for(url)
     transport = mail_transport(demo, config)
-    print(json.dumps(deliver_week(engine, config, demo, transport, recipients(demo))))
+    try:
+        to = recipients(demo, required=transport.name == "smtp")
+        print(json.dumps(deliver_week(engine, config, demo, transport, to)))
+    finally:
+        engine.dispose()
 
 
-def blocklist_approved() -> bool:
-    return os.getenv("BLOCKLIST_APPROVED", "false").lower() == "true"
+def report_status() -> None:
+    """Inspect the live delivery ledger without migrating, writing or sending anything."""
+    from bc02.pipeline.eda import readonly_engine
 
-
-def require_approval(allow_unapproved_blocklist: bool) -> None:
-    if not blocklist_approved():
-        if not allow_unapproved_blocklist:
-            raise RuntimeError(
-                "BLOCKLIST_APPROVED is not true; pass --allow-unapproved-blocklist to run anyway"
-            )
-        logging.getLogger(__name__).warning("Live job with an unapproved blocklist")
+    engine = readonly_engine(database_url())
+    try:
+        print(json.dumps(delivery_status(engine), ensure_ascii=False))
+    finally:
+        engine.dispose()
 
 
 def print_run(engine: Engine, run_id: str) -> None:
@@ -75,22 +83,36 @@ def print_run(engine: Engine, run_id: str) -> None:
         print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
 
 
-def crawl(allow_unapproved_blocklist: bool = False) -> None:
+def crawl() -> None:
     config = load_config()
-    require_approval(allow_unapproved_blocklist)
     url = database_url()
     migrate(url)
     engine = engine_for(url)
-    timeout = config.pipeline.crawler.request_timeout_seconds
-    with httpx.Client(timeout=timeout) as http:
+    with live_http_client(config.pipeline.crawler) as http:
         run_id = run_collection(engine, config, http)
     print_run(engine, run_id)
 
 
-def process(allow_unapproved_blocklist: bool = False) -> None:
+def poll() -> None:
+    """One scheduled poll; an overlapping poll is skipped rather than queued."""
+    try:
+        crawl()
+    except LockBusy:
+        logger.warning("Collection poll skipped: previous poll still running")
+
+
+def crawl_status() -> None:
+    url = database_url()
+    migrate(url)
+    summary: dict[str, dict[str, int]] = {}
+    for source_id, status, links in frontier_status(engine_for(url)):
+        summary.setdefault(source_id, {})[status] = links
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+
+
+def process() -> None:
     # Unverified (fake) LLM output never publishes, so a live run needs the approved provider.
     config = load_config()
-    require_approval(allow_unapproved_blocklist)
     url = database_url()
     migrate(url)
     engine = engine_for(url)
@@ -99,18 +121,43 @@ def process(allow_unapproved_blocklist: bool = False) -> None:
 
 def fixture_job() -> None:
     config = load_config()
-    migrate(database_url())
-    run_fixture(engine_for(), config)
+    target = fixture_database_url()
+    migrate(target)
+    engine = engine_for(target)
+    try:
+        print_run(engine, run_fixture(engine, config))
+    finally:
+        engine.dispose()
 
 
 def scheduled_job() -> None:
-    # Real collection starts only after DPO and VinSOC approve the blocklist.
-    if blocklist_approved():
-        crawl()
-        process()
-        report(demo=False)
-    else:
-        logging.getLogger(__name__).warning("Scheduled live job skipped: blocklist not approved")
+    # Collection runs on its own interval; the weekly job processes what has accumulated.
+    process()
+    report(demo=False)
+
+
+def scheduler(weekly: bool) -> None:
+    from apscheduler.schedulers.blocking import BlockingScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    from bc02.pipeline.scheduler import cron_trigger
+
+    config = load_config()
+    timezone = config.pipeline.timezone
+    jobs = BlockingScheduler(timezone=timezone)
+    jobs.add_job(
+        poll,
+        IntervalTrigger(minutes=config.pipeline.crawler.poll_interval_minutes, timezone=timezone),
+        next_run_time=datetime.now(ZoneInfo(timezone)),
+        max_instances=1,
+        coalesce=True,
+    )
+    if weekly:
+        for schedule in {d.schedule for d in config.domains if d.status == "active"}:
+            jobs.add_job(
+                scheduled_job, cron_trigger(schedule, timezone), max_instances=1, coalesce=True
+            )
+    jobs.start()
 
 
 def main() -> None:
@@ -121,9 +168,18 @@ def main() -> None:
             "config",
             "dry-run",
             "crawl",
+            "crawl-loop",
+            "crawl-status",
             "process",
+            "filter",
+            "eda",
+            "evaluation-prepare",
+            "evaluation-import",
+            "evaluate",
+            "source-audit",
             "live",
             "report",
+            "report-status",
             "fixture",
             "schedule",
             "dashboard",
@@ -131,8 +187,31 @@ def main() -> None:
             "embedding-check",
         ],
     )
-    parser.add_argument("--allow-unapproved-blocklist", action="store_true")
+    parser.add_argument(
+        "--preview", action="store_true", help="Preview filtering without DB writes"
+    )
+    parser.add_argument("--dataset", type=Path, help="Versioned evaluation items.jsonl")
+    parser.add_argument("--labels", type=Path, help="Human reference-label JSONL to import")
+    parser.add_argument(
+        "--ai", action="store_true", help="Use the approved real OpenAI rubric labeler"
+    )
+    parser.add_argument("--semantic", action="store_true", help="Use the real self-hosted BGE-M3")
+    parser.add_argument(
+        "--split", choices=["diagnostic", "train_dev", "test"], default="diagnostic"
+    )
     args = parser.parse_args()
+    if args.preview and args.command != "filter":
+        parser.error("--preview is only supported by the filter command")
+    if (args.ai or args.semantic or args.split != "diagnostic") and args.command != "evaluate":
+        parser.error("--ai, --semantic and --split are only supported by evaluate")
+    if args.command in {"evaluate", "evaluation-import"} and not args.dataset:
+        parser.error("This command requires --dataset")
+    if args.command == "evaluation-import" and not args.labels:
+        parser.error("evaluation-import requires --labels")
+    if args.dataset and args.command not in {"evaluate", "evaluation-import"}:
+        parser.error("--dataset is only supported by evaluate and evaluation-import")
+    if args.labels and args.command != "evaluation-import":
+        parser.error("--labels is only supported by evaluation-import")
     try:
         load_environment()
     except ValueError as exc:
@@ -141,6 +220,9 @@ def main() -> None:
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Extractor fallbacks log every page they cannot parse; the collector records those links.
+    logging.getLogger("trafilatura").setLevel(logging.CRITICAL)
+    logging.getLogger("readability").setLevel(logging.CRITICAL)
     if args.command == "config":
         config = load_config()
         print(f"Configuration valid: {len(config.domains)} domain packs")
@@ -163,34 +245,98 @@ def main() -> None:
     elif args.command == "dry-run":
         dry_run()
     elif args.command == "crawl":
-        crawl(args.allow_unapproved_blocklist)
+        crawl()
+    elif args.command == "crawl-loop":
+        scheduler(weekly=False)
+    elif args.command == "crawl-status":
+        crawl_status()
     elif args.command == "process":
-        process(args.allow_unapproved_blocklist)
+        process()
+    elif args.command == "filter":
+        print(json.dumps(run_filtering(engine_for(), load_config(), preview=args.preview)))
+    elif args.command == "eda":
+        from bc02.pipeline.eda import readonly_engine, run_eda
+
+        engine = readonly_engine(database_url())
+        try:
+            directory = run_eda(engine, load_config())
+            print(json.dumps({"report_dir": str(directory.resolve())}, ensure_ascii=False))
+        finally:
+            engine.dispose()
+    elif args.command in {"evaluation-prepare", "evaluation-import", "evaluate"}:
+        from bc02.pipeline.eda import readonly_engine
+        from bc02.pipeline.evaluation import import_reference_labels, prepare_evaluation
+        from bc02.pipeline.experiments import run_experiments
+
+        config = load_config()
+        if args.command == "evaluation-import":
+            print(
+                json.dumps(
+                    {
+                        "dataset": str(
+                            import_reference_labels(args.dataset, args.labels, config).resolve()
+                        )
+                    }
+                )
+            )
+        else:
+            engine = readonly_engine(database_url())
+            try:
+                if args.command == "evaluation-prepare":
+                    result = prepare_evaluation(engine, config)
+                else:
+                    labeler = None
+                    embedding = None
+                    if args.ai:
+                        from bc02.adapters.openai import OpenAIClient
+                        from bc02.adapters.scoring import RubricLabeler
+
+                        if os.getenv("LLM_PROVIDER") != "openai":
+                            raise ValueError("AI evaluation requires the approved OpenAI provider")
+                        settings = config.pipeline.evaluation
+                        llm_settings = config.pipeline.llm.model_copy(
+                            update={
+                                "max_calls_per_run": settings.max_calls_per_run,
+                                "max_cost_usd_per_run": settings.max_cost_usd_per_run,
+                                "max_output_tokens": settings.max_output_tokens,
+                                "prompt_version": settings.prompt_version,
+                            }
+                        )
+                        labeler = RubricLabeler(OpenAIClient(llm_settings), config)
+                    if args.semantic:
+                        from bc02.adapters.bge import BGEClient
+
+                        if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+                            raise ValueError("Semantic evaluation requires BGE-M3")
+                        embedding = BGEClient()
+                    result = run_experiments(
+                        engine, config, args.dataset, labeler, embedding, args.split
+                    )
+                print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
+            finally:
+                engine.dispose()
+    elif args.command == "source-audit":
+        from bc02.pipeline.source_audit import audit_sources
+        from bc02.policy.gate import PolicyClient
+
+        config = load_config()
+        with live_http_client(config.pipeline.crawler) as http:
+            result = audit_sources(
+                config, PolicyClient(http, config.pipeline.crawler, os.getenv("CONTACT_EMAIL", ""))
+            )
+        print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
     elif args.command == "live":
-        crawl(args.allow_unapproved_blocklist)
-        process(args.allow_unapproved_blocklist)
+        crawl()
+        process()
     elif args.command == "report":
-        report(False, args.allow_unapproved_blocklist)
+        report(False)
+    elif args.command == "report-status":
+        report_status()
     elif args.command == "fixture":
         fixture_job()
     elif args.command == "schedule":
-        from apscheduler.schedulers.blocking import BlockingScheduler
-
-        from bc02.pipeline.scheduler import cron_trigger
-
-        config = load_config()
-        scheduler = BlockingScheduler(timezone=config.pipeline.timezone)
-        for schedule in {d.schedule for d in config.domains if d.status == "active"}:
-            scheduler.add_job(
-                scheduled_job,
-                cron_trigger(schedule, config.pipeline.timezone),
-                max_instances=1,
-                coalesce=True,
-            )
-        scheduler.start()
+        scheduler(weekly=True)
     elif args.command == "dashboard":
-        if not blocklist_approved():
-            raise RuntimeError("The business dashboard opens only after blocklist approval")
         migrate(database_url())
         app = Path(__file__).parent / "dashboard" / "app.py"
         # Container networking binds internally; Compose publishes only on host loopback.

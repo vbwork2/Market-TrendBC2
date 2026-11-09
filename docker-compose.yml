@@ -1,6 +1,7 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: bc02
       POSTGRES_USER: bc02
@@ -14,9 +15,9 @@ services:
       retries: 20
   pipeline:
     build: .
+    restart: unless-stopped
     environment: &environment
       DATABASE_URL: postgresql+psycopg://bc02:${POSTGRES_PASSWORD:-bc02_local}@postgres:5432/bc02
-      BLOCKLIST_APPROVED: ${BLOCKLIST_APPROVED:-false}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       TZ: Asia/Ho_Chi_Minh
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
@@ -25,7 +26,7 @@ services:
       OPENAI_INPUT_USD_PER_MILLION: ${OPENAI_INPUT_USD_PER_MILLION:-0}
       OPENAI_OUTPUT_USD_PER_MILLION: ${OPENAI_OUTPUT_USD_PER_MILLION:-0}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-bge_m3}
-      BGE_M3_URL: ${BGE_M3_URL:-}
+      BGE_M3_URL: ${BGE_M3_CONTAINER_URL:-${BGE_M3_URL:-}}
       WEB_SEARCH_PROVIDER: fake
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-outbox}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -42,6 +43,7 @@ services:
     command: ["python", "-m", "bc02.cli", "schedule"]
   dashboard:
     build: .
+    restart: unless-stopped
     environment: *environment
     ports: ["127.0.0.1:8501:8501"]
     depends_on:

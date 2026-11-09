@@ -1,0 +1,187 @@
+{
+  "$comment": "Measured from the public sign-in screen of https://demo.edufun.ai on 2026-11-06 (Asia/Bangkok). Three routes redirected to the same screen; six viewport/scheme visits, not six distinct pages. BC02 adaptations are documented in DESIGN.md.",
+  "name": "BC02 Editorial",
+  "source": "https://demo.edufun.ai",
+  "colors": {
+    "background": "#f5efe0",
+    "text": "#35426e",
+    "surface-inverse": "#35426e",
+    "text-inverse": "#f5efe0",
+    "primary": "#35426e",
+    "primary-foreground": "#f5efe0",
+    "heading": "#35426e",
+    "surface": "#f5efe0",
+    "border": "#35426e",
+    "text-muted": "#35426e",
+    "accent": "#c83538",
+    "focus": "#c83538"
+  },
+  "chart": [],
+  "dark": null,
+  "palette": {
+    "indigo-800": "#35426e",
+    "red-600": "#c83538",
+    "red-600-a50": "#c7363880",
+    "neutral-100": "#f5efe0"
+  },
+  "fonts": {
+    "sans": {
+      "family": "Inter Tight",
+      "measured": "Inter Tight",
+      "free": true,
+      "stack": "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif",
+      "load": "Inter Tight",
+      "source": "Self-hosted",
+      "note": "Inter Tight is free (open licence)."
+    },
+    "display": {
+      "family": "Bricolage Grotesque",
+      "measured": "Bricolage Grotesque",
+      "free": true,
+      "stack": "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif",
+      "load": "Bricolage Grotesque",
+      "source": "Self-hosted",
+      "note": "Bricolage Grotesque is free (open licence)."
+    }
+  },
+  "text": {
+    "h1": {
+      "size": 32,
+      "lh": 1.65,
+      "ls": -0.02,
+      "weight": "800",
+      "font": "display"
+    },
+    "body-lg": {
+      "size": 16,
+      "lh": 1.65,
+      "ls": 0,
+      "weight": "400",
+      "font": "sans"
+    },
+    "h2": {
+      "size": 24,
+      "lh": 1.333333,
+      "ls": -0.02,
+      "weight": "800",
+      "font": "display"
+    },
+    "body": {
+      "size": 16,
+      "lh": 1.65,
+      "ls": 0,
+      "weight": "400",
+      "font": "sans"
+    },
+    "overline": {
+      "size": 13,
+      "lh": 1.5,
+      "ls": 0.08,
+      "weight": "600",
+      "font": "sans",
+      "transform": "uppercase"
+    },
+    "label": {
+      "size": 14,
+      "lh": 1.65,
+      "ls": 0,
+      "weight": "700",
+      "font": "sans"
+    },
+    "button": {
+      "size": 15,
+      "lh": 1.65,
+      "ls": 0,
+      "weight": "700",
+      "font": "sans"
+    }
+  },
+  "space": {
+    "base": 4,
+    "scale": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      32,
+      48,
+      64
+    ],
+    "section": [],
+    "sectionPhone": 64
+  },
+  "radius": {
+    "sm": 4,
+    "none": 0
+  },
+  "shadow": {},
+  "border": {
+    "width": 1
+  },
+  "container": {
+    "page": 1392
+  },
+  "breakpoint": {},
+  "duration": {},
+  "ease": {},
+  "components": {
+    "$comment": "Measured recipes. A colour is a role name from colors (so it follows your edits) or a hex where no role matched. Radius in px or \"full\"; padding [vertical, horizontal].",
+    "buttons": [
+      {
+        "variant": "primary",
+        "label": "Đăng nhập",
+        "bg": "primary",
+        "fg": "primary-foreground",
+        "border": {
+          "width": 1,
+          "style": "solid",
+          "color": "surface-inverse"
+        },
+        "radius": 0,
+        "padding": [
+          12,
+          24
+        ],
+        "height": 51,
+        "font": {
+          "size": 15,
+          "weight": 700
+        }
+      }
+    ],
+    "card": null,
+    "input": {
+      "bg": null,
+      "fg": "text",
+      "placeholder": "text",
+      "border": {
+        "width": 1,
+        "style": "solid",
+        "color": "surface-inverse"
+      },
+      "radius": 0,
+      "padding": [
+        10,
+        12
+      ],
+      "height": 47,
+      "font": {
+        "size": 15,
+        "weight": 700
+      }
+    },
+    "badge": null,
+    "nav": {
+      "bg": null,
+      "height": 60,
+      "position": "static",
+      "border": {
+        "width": 2,
+        "style": "solid",
+        "color": "surface-inverse"
+      }
+    }
+  }
+}

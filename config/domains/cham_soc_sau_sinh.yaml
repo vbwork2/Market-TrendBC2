@@ -14,7 +14,7 @@ queries:
   zh: ["产后护理", "产后修复"]
   ko: ["산후 관리"]
   ja: ["産後ケア"]
-source_groups: [global_health, femtech_newsletters, postpartum_services, market_reports, asia_news, search_apis]
+source_groups: [global_health, femtech_newsletters, postpartum_services, market_reports, asia_news, search_apis, parent_communities]
 discovery_terms:
   vi: ["sau sinh", "hậu sản", "ở cữ", "dịch vụ cho mẹ", "phục hồi sàn chậu"]
   en: ["postpartum", "postnatal", "post-partum", "post-natal", "maternal care", "maternal health", "lactation", "breastfeeding", "pelvic floor", "doula"]
@@ -31,6 +31,13 @@ topics:
   chinh_sach_bao_hiem: Chính sách, bảo hiểm, chế độ
   dau_tu_thi_truong: Đầu tư và thị trường
 relevance_rubric: rubrics/cham_soc_sau_sinh_v1.md
+filter_terms:
+  vi: ["sau sinh", "hậu sản", "ở cữ", "phục hồi sàn chậu", "cho con bú", "nuôi con bằng sữa mẹ"]
+  en: ["postpartum", "postnatal", "post-partum", "post-natal", "lactation", "breastfeeding", "breast pump", "breast pumps"]
+  zh: ["产后", "產後", "月子", "哺乳"]
+  ko: ["산후", "모유수유"]
+  ja: ["産後", "授乳", "母乳"]
+ignored_phrases: ["sau sinh nhật"]
 # Giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm E5.
 ranking:
   relevance: 0.4

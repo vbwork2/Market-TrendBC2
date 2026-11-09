@@ -53,25 +53,25 @@ class SmtpTransport:
             smtp.send_message(message)
 
 
-def recipients(demo: bool) -> list[str]:
+def recipients(demo: bool, *, required: bool = True) -> list[str]:
     values = [item.strip() for item in os.getenv("REPORT_RECIPIENTS", "").split(",")]
     values = [item for item in values if item]
     if demo:
         return values or [DEMO_RECIPIENT]
-    if not values:
+    if not values and required:
         raise ValueError("Set REPORT_RECIPIENTS to the approved recipient list (D5)")
     return values
 
 
 def mail_transport(demo: bool, config: Configuration) -> MailTransport:
-    """SMTP only for live data after blocklist approval; everything else goes to the outbox."""
+    """SMTP only for live data with EMAIL_PROVIDER=smtp; everything else goes to the outbox."""
+    if demo:
+        return OutboxTransport(config.pipeline.delivery.outbox_dir)
     provider = os.getenv("EMAIL_PROVIDER", "outbox")
     if provider == "outbox":
         return OutboxTransport(config.pipeline.delivery.outbox_dir)
     if provider != "smtp":
         raise ValueError("Use the outbox for fixtures or the approved smtp provider")
-    if demo or os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
-        raise RuntimeError("Email to users needs live data and BLOCKLIST_APPROVED=true")
     return SmtpTransport()
 
 

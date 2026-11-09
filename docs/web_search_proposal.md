@@ -4,6 +4,11 @@
 
 > Bản đề xuất ngày 03/11/2026. Chưa chọn nhà cung cấp. Cần DPO đọc điều khoản và BO duyệt trước khi tích hợp, theo `AGENTS.md`.
 
+> Rà soát 06/11/2026: đề xuất Naver ở mục 1 chưa đủ căn cứ để lưu kết quả và xử lý AI theo
+> điều khoản Search hiện tại. Không coi Naver là chỉ còn thiếu key; xem
+> [bản rà soát nguồn cộng đồng](social_source_review_2026-11-06.md). Nội dung ngày 03/11 bên dưới
+> giữ lại để đối chiếu lịch sử, không phải xác nhận quyền sử dụng hiện hành.
+
 ## Vì sao cần
 
 Lần crawl thật ngày 03/11/2026 đọc 559 bài từ 11 nguồn RSS nhưng chỉ lưu được 2 bài đúng scope. Feed tổng hợp có 0/363 bài khớp. Tag feed thì đúng chủ đề, nhưng 50/60 bài đã quá 42 ngày. Chủ đề hậu sản đủ hẹp để RSS không đủ số tin hằng tuần cho trang Xu hướng.
