@@ -11,7 +11,7 @@
 
 ## 1. Annotation and splitting
 
-Create a manually reviewed stratified set across all supported source languages VI, EN, ZH, KO, JA, time, publisher tier, four information dimensions, and negative examples. **Proposed starting sizes**: ≥300 relevance/ranking documents (150 per existing scope if D1 permits two), ≥300 same/different-event pairs, 30 extract samples per language, ≥150 summary claims, ≥200 promotion/seeding cases. Scale using error bars, prevalence and available annotation budget; low volume may make some cells impossible.
+Create a manually reviewed stratified set across all supported source languages VI, EN, ZH, KO, JA, time, publisher tier, four information dimensions, and negative examples. **Proposed starting sizes**: ≥300 relevance/ranking documents (approximately 150 per **confirmed MVP** scope), ≥300 same/different-event pairs, 30 extract samples per language, ≥150 summary claims, ≥200 promotion/seeding cases. Scale using error bars, prevalence and available annotation budget; low volume may make some cells impossible.
 
 - Two annotators independently label a shared stratified subset (prefer at least 20–30% overlapping); annotate before model prediction is shown; adjudicate disagreements and report Krippendorff alpha or agreement suitable to scale.
 - Relevance ordinal labels: 0=noise, 1=marginal, 2=relevant, 3=highly useful. Define examples for each scope/rubric, including negative cases (generic pregnancy article without postpartum service or relevant research).
@@ -32,7 +32,7 @@ Create a manually reviewed stratified set across all supported source languages 
 | E7 summaries | current LLM enrich+verification | claim-span independent verification, prompt/cross-lingual variants | supported-claim precision, unsupported facts per 100 claims, entity/number error rate | original input language, conflicting sources |
 | E8 promotion | heuristic/flags | rubric-LLM + human review | precision/recall/F1, ambiguous-case false-positive rate | tier, brand mentions, sponsored text |
 | E6 **optional** | weekly topic count ratio | BERTrend / burst detection | expert-confirmed signals, lead weeks, false alarms per 100 candidates | source ingestion changes, country |
-| E9 **extension** | one-scope configuration | scope-specific calibration | per-scope E4/E5, configuration cost | overlap, language |
+| E9 **required MVP validation** | shared 2-scope configuration | scope-specific calibration (optional candidate) | per-scope E4/E5, cross-scope leakage, configuration cost | overlap, language |
 
 ### Metric definitions and pitfalls
 
@@ -61,7 +61,7 @@ The BRD's quality criteria in §7.2 are unavailable. Therefore there are **no au
 - its per-language recall is not unacceptably reduced vs baseline; severe false merges and unsupported facts are enumerated;
 - statistical uncertainty and absolute improvement over baseline are shown (e.g., paired bootstrap/permutation on grouped week/source units, with confidence intervals);
 - cost, operational complexity and policy impact are justified;
-- Business Owner signs off ranking/scope/output deviation; DPO signs off data/provider impacts.
+- The **two-scope plus dashboard MVP decision is recorded as user-confirmed (2026-11-09)**; no longer treated as an undecided implementation option. BO signs off any separate formal governance requirements and any *further* scope/output change; DPO signs off data/provider impacts.
 
 Prefer a simpler, cheaper baseline when differences are uncertain. Promotion requires an explicit Method Decision Record (MDR), never just a promising paper.
 
@@ -87,4 +87,5 @@ Record raw article text only in permitted storage with the approved retention po
 - Missing dates are flagged and **not counted as compliant publication dates**.
 - Different language text receives correct original language and Vietnamese source-backed output.
 - Excel contains exactly the approved two sheets; emails include top 5 and story count; no-news, monthly file and duplicate weekly send paths are tested.
+- **Confirmed MVP UI:** Streamlit dashboard supports `o_cu` and `cham_soc_sau_sinh`, checks scope isolation, source links, per-scope publish pointer and same published snapshot used by Excel/email; no fixture content shown as real output.
 - Production external calls/SMTP require explicit approval and separate operational evidence.
