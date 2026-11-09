@@ -1,10 +1,10 @@
 # BC02 — FR traceability and acceptance
 
-> Baseline: AI-RPT-BC02 v1.1 (20 Oct 2026), Sections 1–5 in the Markdown supplied for review. Statuses below are **static audit findings**, not evidence of a successful live run. See `docs/README.md` for precedence. Business approval D1–D6 remains an explicit gate.
+> Baseline: AI-RPT-BC02 v1.1 (20 Oct 2026), Sections 1–5 in the Markdown supplied for review. Statuses below are **static audit findings**, not evidence of a successful live run. **User-confirmed MVP decision 2026-11-09: two scopes and Streamlit dashboard are required**, alongside Excel/email. Other D1 aspects (source-stream deviation) and D2–D6 remain subject to applicable approvals. See `docs/README.md`.
 
 ## Business goal
 
-Weekly Vietnamese evidence-grounded market updates for **ở cữ**, with postpartum-care services/products relevant to that market. Pilot requirement: one topic, four information dimensions and four source groups. Product output: **one Excel workbook, two sheets, delivered via email**, or no-news notification; minimum one workbook/month. No medical recommendation, strategy advice, image or video extraction, invented facts, banned-domain access or unsupported social scraping.
+BRD pilot: weekly Vietnamese evidence-grounded market updates for **ở cữ**, with postpartum-care services/products relevant to that market. **Confirmed MVP: two separate domain scopes `o_cu` and `cham_soc_sau_sinh`, plus internal Streamlit dashboard**. Required delivery remains **an Excel workbook with two sheets, delivered by email**, or no-news notification; minimum one workbook/month. No medical recommendation, strategy advice, image or video extraction, invented facts, banned-domain access or unsupported social scraping.
 
 ## Source-derived requirements vs engineering choices
 
@@ -27,6 +27,7 @@ Weekly Vietnamese evidence-grounded market updates for **ở cữ**, with postpa
 - Sheet 1: VN title/summary, dimension, country, source language, canonical + merged links, publication/collection dates, independent publishers, score, conditional product specs / notable feedback, review flags and reasons.
 - Sheet 2: counts by dimension/country and collected/rejected/remaining **by each stream**. Counts from collection vs processing must have explicit denominators and do not silently combine stages.
 - Email: top five stories and count; no-news notification if no new eligible stories; at least one file/month.
+- **MVP-only dashboard acceptance:** support both domain scopes, source-backed published summaries with per-scope filtering and period status; no unverified summary/full-text display on published pages; maintain same publish gate as Excel/email. Dashboard must not replace FR-07 delivery.
 - Publication-date completeness target (§2.2): 100% stories have link AND date. Reporting a placeholder as a known date is incorrect; track missing-date rates and fail/hold or record a negotiated exception.
 - No fabricated data, medical or strategic advice. Promotion/folk remedies may be reported only as **flagged claims**, never presented as clinical recommendations.
 
@@ -34,7 +35,7 @@ Weekly Vietnamese evidence-grounded market updates for **ở cữ**, with postpa
 
 | Decision | Missing/ambiguous requirement | Owner | Status |
 |---|---|---|---|
-| D1 | Pilot one vs two scopes; four streams vs reduced MVP; dashboard extra | BO | Pending formal approval per `open_decisions.md` |
+| D1 | **Scope/UI settled for MVP by user 2026-11-09:** two scopes and Streamlit dashboard + Excel/email. **Still unresolved:** four BRD streams vs current reduced MVP connector coverage and any separately required BO/DPO sign-off | User / BO / DPO as applicable | MVP scope and UI **confirmed**; source-stream policy **pending** |
 | D2 | Exact Excel column names/sheet layouts; email composition | BO | Pending sign-off |
 | D3 | Ranking weights, inclusion of relevance R, penalty and source independence | BO | Pending sign-off |
 | D4 | Quality thresholds referenced in **absent BRD §7.2** | BO/QC | Cannot infer from repository or paper scores |
@@ -54,7 +55,7 @@ The repo's `docs/open_decisions.md` contains user decisions and prototype defaul
 - E7 bilingual summary accuracy and conflict extraction → FR-05.
 - E8 seeding / suspicious-promotion flags → FR-03, FR-06.
 - E6 emerging-trend detection → **research extension**, not required to satisfy FR-01–07.
-- E9 second-scope generalization → **approved MVP extension**, not part of one-scope pilot.
+- E9 two-scope quality and regression → **required MVP cross-scope validation** (calibration method remains research), not part of original one-scope BRD pilot.
 
 ## Acceptance evidence bundle
 
