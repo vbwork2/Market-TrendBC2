@@ -1,0 +1,61 @@
+# BC02 — FR traceability and acceptance
+
+> Baseline: AI-RPT-BC02 v1.1 (20 Oct 2026), Sections 1–5 in the Markdown supplied for review. Statuses below are **static audit findings**, not evidence of a successful live run. See `docs/README.md` for precedence. Business approval D1–D6 remains an explicit gate.
+
+## Business goal
+
+Weekly Vietnamese evidence-grounded market updates for **ở cữ**, with postpartum-care services/products relevant to that market. Pilot requirement: one topic, four information dimensions and four source groups. Product output: **one Excel workbook, two sheets, delivered via email**, or no-news notification; minimum one workbook/month. No medical recommendation, strategy advice, image or video extraction, invented facts, banned-domain access or unsupported social scraping.
+
+## Source-derived requirements vs engineering choices
+
+| ID | BRD § / acceptance criterion | Proposed observation/evidence | Static repo status (2026-11-09) | Required action |
+|---|---|---|---|---|
+| FR-01 | §§3.4,5: scheduled collection; counts per **each of four** streams | run logs with attempted/accepted/rejected by stream, source, language; scheduler logs | **PARTIAL:** `collect.py` live adapters are RSS/web_list; web search and Naver configured disabled; social/community absent; enabled sources only newsletter_website | Evaluate access/licensing, implement approved adapters, test run coverage and review D1 |
+| FR-02 | §§3.2,5: text, original link, published/collected date; product specs and notable feedback when present; **no images/video** | 5-language annotated extraction set; date-field completeness; sample claim-to-span inspection | **PARTIAL:** Trafilatura/Readability exist; no established multilingual gold scores | E2, metadata/date benchmark and source text offsets |
+| FR-03 | §§3.5–3.6,5: reject garbage, stale/off-topic; merge same-story URLs; deweight/flag questionable promotion; do not double-count repost/seeding as independent sources | labeled same-event pairs and near-copy pairs; per-language false merges; source independence audit | **PARTIAL:** canonical URL/hash, BGE-M3 cosine, Jaccard shingles and AI seeding flags; thresholds not proven on BC02 | E3/E4/E8; distinguish exact repost, same-event reporting, and independent corroboration |
+| FR-04 | §§2.3,3.6,5: DPO/VinSOC prohibited sites | negative policy tests for original URL, redirect, robots; approval evidence for blocklist | **IMPLEMENTED BY DESIGN, NOT COMPLIANCE-APPROVED:** policy code exists; official prohibited-domain list remains an open dependency | Retain fail-closed tests; obtain DPO/VinSOC list |
+| FR-05 | §§3.3,3.6,5: accurate **Vietnamese** summary only from source; one of 4 information dimensions; original links; conflicting/missing values flagged | human claim support, dimension accuracy, error counts by input language | **PARTIAL:** OpenAI enrichment and verification in `process.py`; no proven human benchmark | E7, strict evidence schema and blind review |
+| FR-06 | §§3.5,5: score = **Freshness + Independent sources - Penalty**; questionable sources flagged; weights pending D3 | fixed-time replay; NDCG@10/P@5; audit independent-source count and penalty | **DEVIATION:** production design includes relevance R with weights 0.4/0.3/0.3; not the original formula | Preserve V1 BRD baseline; evaluate against V2; seek D3 |
+| FR-07 | §§2.2–2.3,3.2,5: Excel **2 sheets**; top 5 in email, weekly sends/no-news; minimum monthly file | Excel schema test, local email payload, idempotent schedule and delivery audit; live SMTP approval | **PARTIAL:** Excel/email/outbox code exists; live SMTP recipient/schedule approval pending | E2E in isolated env; D2/D5 approvals; do not send without authorization |
+
+**Static status definitions:** IMPLEMENTED BY DESIGN = code inspection only; PARTIAL = incomplete compliance, measurement or provider activation; DEVIATION = known mismatch; BLOCKED = approval or data missing. Do not label "PASS" until reproducible real-source evidence is attached.
+
+## Exact scope boundaries from BRD
+
+- Four dimensions (**exactly one primary dimension per story**): `dich_vu_moi`, `nhu_cau_khach_hang`, `san_pham_cong_nghe`, `thi_truong_chuyen_mon`.
+- Four source streams: (1) Newsletter & website, (2) periodic web crawl, (3) search engine, (4) social & communities. Examples in §3.4 are **not** a closed whitelist and do not override DPO permissions.
+- Sheet 1: VN title/summary, dimension, country, source language, canonical + merged links, publication/collection dates, independent publishers, score, conditional product specs / notable feedback, review flags and reasons.
+- Sheet 2: counts by dimension/country and collected/rejected/remaining **by each stream**. Counts from collection vs processing must have explicit denominators and do not silently combine stages.
+- Email: top five stories and count; no-news notification if no new eligible stories; at least one file/month.
+- Publication-date completeness target (§2.2): 100% stories have link AND date. Reporting a placeholder as a known date is incorrect; track missing-date rates and fail/hold or record a negotiated exception.
+- No fabricated data, medical or strategic advice. Promotion/folk remedies may be reported only as **flagged claims**, never presented as clinical recommendations.
+
+## Decisions and specification gaps
+
+| Decision | Missing/ambiguous requirement | Owner | Status |
+|---|---|---|---|
+| D1 | Pilot one vs two scopes; four streams vs reduced MVP; dashboard extra | BO | Pending formal approval per `open_decisions.md` |
+| D2 | Exact Excel column names/sheet layouts; email composition | BO | Pending sign-off |
+| D3 | Ranking weights, inclusion of relevance R, penalty and source independence | BO | Pending sign-off |
+| D4 | Quality thresholds referenced in **absent BRD §7.2** | BO/QC | Cannot infer from repository or paper scores |
+| D5 | Delivery times, recipient list referenced in **absent BRD §11** | BO/IT | No live SMTP without approval |
+| D6 | Resources/cost ceilings | BO | Pending |
+| DPO/VinSOC | Banned domains, provider ToS, retention and social access | DPO/VinSOC | Approval required |
+
+The repo's `docs/open_decisions.md` contains user decisions and prototype defaults dated 02–03 Nov 2026. Retain them as **engineering history** and record which are formally approved; do not treat “user tested a source” as legal/compliance approval.
+
+## Research → FR map
+
+- E1 source coverage, query selection, multilingual coverage → FR-01.
+- E2 text and metadata extraction → FR-02.
+- E3 event clustering, near-duplicate and independent corroboration → FR-03, FR-06.
+- E4 scope relevance and reject-noise → FR-03, FR-05.
+- E5 ranking and calibration → FR-06.
+- E7 bilingual summary accuracy and conflict extraction → FR-05.
+- E8 seeding / suspicious-promotion flags → FR-03, FR-06.
+- E6 emerging-trend detection → **research extension**, not required to satisfy FR-01–07.
+- E9 second-scope generalization → **approved MVP extension**, not part of one-scope pilot.
+
+## Acceptance evidence bundle
+
+For each FR, store versioned run config, source licenses/approvals, dataset hash, input counts, rejected counts/reasons, output example (redacted), human annotation, metric script, test command + result, known failures and approver. BRD §5 is the acceptance floor; external paper benchmarks inform **comparison**, never substitute for business sign-off.
