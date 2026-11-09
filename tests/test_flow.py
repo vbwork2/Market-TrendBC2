@@ -1,14 +1,18 @@
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
+from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
 from streamlit.testing.v1 import AppTest
 from test_process import TEXT, VerifiedLLM, process, seed
 
 from bc02.adapters.clients import FakeLLMClient
 from bc02.config import load_config
 from bc02.dashboard.data import DatabaseFlowData
-from bc02.db.models import CrawlRun
+from bc02.db.models import CrawlRun, RawDocument
+from bc02.pipeline.filtering import run_filtering
 from bc02.pipeline.runner import run_fixture
 
 FUNNEL = {
@@ -41,6 +45,8 @@ def test_flow_data_reports_each_stage(engine) -> None:
     collection = data.latest_collection()
     assert collection is not None
     assert (collection.total("discovered"), collection.total("saved")) == (10, 2)
+    assert data.raw_inventory().eligible == 0
+    run_filtering(engine, load_config())
     inventory = data.raw_inventory()
     assert (inventory.total, inventory.unprocessed, inventory.eligible) == (3, 3, 3)
     assert inventory.by_scope == {"o_cu": 3, "cham_soc_sau_sinh": 3}
@@ -54,7 +60,6 @@ def test_flow_data_reports_each_stage(engine) -> None:
         "llm_error_rate",
         "source_streams",
         "link_coverage",
-        "blocked_urls",
     }
     assert data.raw_inventory().unprocessed == 0
     assert {item.published_run_id for item in data.publications()} == {run_id}
@@ -70,9 +75,9 @@ def test_held_scope_explains_failed_checks(engine) -> None:
 
 
 def test_fixture_runs_do_not_count_as_live_publication(engine) -> None:
+    run_fixture(engine, load_config())
     seed(engine)
     live = process(engine, llm=VerifiedLLM())
-    run_fixture(engine, load_config())
     data = DatabaseFlowData(engine, load_config())
     assert {item.published_run_id for item in data.publications()} == {live}
     processing = data.latest_processing()
@@ -83,21 +88,29 @@ def test_readiness_reports_secret_presence_only(engine, monkeypatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "secret-key-value")
     monkeypatch.setenv("OPENAI_MODEL", "test-model")
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "false")
     readiness = {item.id: item for item in DatabaseFlowData(engine, load_config()).readiness()}
-    assert readiness["llm"].ready and not readiness["blocklist"].ready
+    assert readiness["llm"].ready and "blocklist" not in readiness
     assert all("secret-key-value" not in item.detail for item in readiness.values())
 
 
 def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch) -> None:
     seed_collection(engine)
     process(engine, llm=FakeLLMClient())
+    with Session(engine) as session:
+        session.get(CrawlRun, "collect-1").started_at = datetime(2026, 11, 9, 0, 22, 8, tzinfo=UTC)
+        for raw, published in zip(
+            session.scalars(select(RawDocument).order_by(RawDocument.id)),
+            ["2026-10-31", "2026-11-08T19:46:00+00:00", "[Chưa có thông tin]"],
+            strict=True,
+        ):
+            raw.details = {**raw.details, "published": published}
+            raw.last_seen_at = datetime(2026, 11, 9, 0, 22, 56, tzinfo=UTC)
+        session.commit()
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
-    assert app.header[0].value == "Luồng E2E"
+    assert app.header[0].value == "Giới thiệu"
     app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
     assert not app.exception
     texts = [
@@ -108,24 +121,48 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     texts += [element.value.to_string() for element in app.dataframe]
     rendered = "\n".join(texts)
     assert "Tin thật" in rendered and TEXT.split("\n")[0] not in rendered
+    table = next(element for element in app.dataframe if "Gặp gần nhất" in element.value)
+    row = table.value.iloc[0]
+    assert row["Ngày đăng"].strftime("%d/%m/%Y %H:%M:%S") == "09/11/2026 02:46:00"
+    labels = convert_arrow_bytes_to_pandas_df(table.proto.arrow_data.styler.display_values)
+    assert labels["Ngày đăng"].tolist() == [
+        "09/11/2026 02:46:00",
+        "31/10/2026",
+        "[Chưa có thông tin]",
+    ]
+    columns = json.loads(table.proto.columns)
+    for column, expected in [
+        ("Thu thập", "09/11/2026 07:22:08"),
+        ("Gặp gần nhất", "09/11/2026 07:22:56"),
+    ]:
+        assert row[column].strftime("%d/%m/%Y %H:%M:%S") == expected
+        assert columns[column]["type_config"]["format"] == "DD/MM/YYYY HH:mm:ss"
     app.sidebar.radio[0].set_value("Kiểm tra xuất bản").run()
     rendered = "\n".join(str(element.value) for element in app.markdown)
     assert "giữ kỳ cũ" in rendered
 
 
 def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) -> None:
-    seed_collection(engine)
     run_fixture(engine, load_config())
+    seed_collection(engine)
+    config = load_config()
+    config.pipeline.dashboard.collected_preview_rows = 2
+    data = DatabaseFlowData(engine, config)
+    with Session(engine) as session:
+        newest_id = data.collected_documents(preview=False)[-1].id
+        newest = session.get(RawDocument, newest_id)
+        assert newest is not None
+        newest.details = {**newest.details, "published": "2026-11-09"}
+        session.commit()
     statements = []
 
     def record(connection, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
     event.listen(engine, "before_cursor_execute", record)
-    config = load_config()
-    config.pipeline.dashboard.collected_preview_rows = 2
-    data = DatabaseFlowData(engine, config)
     docs = data.collected_documents()
+    assert all(doc.id != newest_id for doc in docs)
+    assert data.collected_documents(newest_published=True)[0].id == newest_id
     inventory = data.raw_inventory()
     assert len(docs) == 2 and inventory.total == 3
     assert all(doc.title == "Tin thật" and not doc.processed for doc in docs)

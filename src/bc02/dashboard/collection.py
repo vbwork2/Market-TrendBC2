@@ -18,11 +18,13 @@ from bc02.adapters.clients import live_clients
 from bc02.config import Configuration
 from bc02.dashboard.reports import ReportBundle, published_report
 from bc02.dashboard.repository import published_rows
+from bc02.db.locks import LockBusy
 from bc02.db.models import CrawlRun
 from bc02.pipeline.collect import run_collection
+from bc02.pipeline.filtering import run_filtering
 from bc02.pipeline.process import run_processing
 from bc02.pipeline.progress import CollectionProgress, ProgressCallback
-from bc02.policy.gate import Blocklist
+from bc02.policy.gate import live_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +52,13 @@ def run_dashboard_workflow(
         reason = collection_blocker(config, root) or processing_blocker(config, root)
         if reason:
             raise PermissionError(reason)
-        with httpx.Client(timeout=config.pipeline.crawler.request_timeout_seconds) as http:
-            collected = run_collection(engine, config, http, root=root, on_progress=on_progress)
+        try:
+            check_connection(config)
+        except (httpx.HTTPError, ValueError):
+            raise PermissionError(
+                "BGE-M3 chưa sẵn sàng. Mở Xử lý AI để kiểm tra kết nối trước khi chạy lại."
+            ) from None
+        collected = live_collection(engine, config, on_progress, root)
         if on_stage:
             on_stage("collected", collected)
         processed = run_processing(engine, config, root)
@@ -69,13 +76,21 @@ def collection_lock(database: str) -> LockType:
     return Lock()
 
 
-def collection_blocker(config: Configuration, root: Path = Path("config")) -> str | None:
+def live_collection(
+    engine: Engine,
+    config: Configuration,
+    on_progress: ProgressCallback | None,
+    root: Path,
+) -> str:
+    # The database lock also covers the scheduler and CLI running in other processes.
     try:
-        Blocklist(root / "blocklist.txt")
-    except (OSError, UnicodeError):
-        return "Không đọc được blocklist. Thu thập bị khóa."
-    if os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
-        return "Blocklist chưa được duyệt. Chưa được thu thập thật."
+        with live_http_client(config.pipeline.crawler) as http:
+            return run_collection(engine, config, http, root=root, on_progress=on_progress)
+    except LockBusy:
+        raise PermissionError("Lượt thu thập định kỳ đang chạy. Vui lòng chờ hoàn tất.") from None
+
+
+def collection_blocker(config: Configuration, root: Path = Path("config")) -> str | None:
     if config.sources.review_status != "approved":
         return "Danh sách nguồn chưa được rà soát và duyệt."
     if not any(source.enabled for source in config.sources.sources):
@@ -96,19 +111,12 @@ def run_dashboard_collection(
         reason = collection_blocker(config, root)
         if reason:
             raise PermissionError(reason)
-        with httpx.Client(timeout=config.pipeline.crawler.request_timeout_seconds) as http:
-            return run_collection(engine, config, http, root=root, on_progress=on_progress)
+        return live_collection(engine, config, on_progress, root)
     finally:
         lock.release()
 
 
 def processing_blocker(config: Configuration, root: Path = Path("config")) -> str | None:
-    try:
-        Blocklist(root / "blocklist.txt")
-    except (OSError, UnicodeError):
-        return "Không đọc được blocklist. Xử lý bị khóa."
-    if os.getenv("BLOCKLIST_APPROVED", "false").lower() != "true":
-        return "Blocklist chưa được duyệt. Chưa được xử lý thật."
     if os.getenv("LLM_PROVIDER") != "openai":
         return "Cần LLM_PROVIDER=openai để trích xuất và kiểm chứng thật."
     required = (
@@ -160,8 +168,8 @@ def render_workflow_controls(engine: Engine, config: Configuration) -> None:
     ):
         st.session_state.pop("collection_run_id", None)
         st.session_state.pop("processing_run_id", None)
-        with st.status("1/3 · Đang thu thập nguồn", expanded=True) as status:
-            progress = st.progress(0.0, text="Đang chuẩn bị thu thập")
+        with st.status("1/3 · Kiểm tra BGE-M3 và thu thập nguồn", expanded=True) as status:
+            progress = st.progress(0.0, text="Đang kiểm tra kết nối BGE-M3")
 
             def workflow_progress(event: CollectionProgress) -> None:
                 progress.progress(
@@ -193,11 +201,19 @@ def render_workflow_controls(engine: Engine, config: Configuration) -> None:
             else:
                 status.update(label="Đã hoàn tất luồng E2E", state="complete")
                 if result.report is None:
-                    st.warning("Luồng đã chạy xong; chưa có dữ liệu đạt gate để tải Excel.")
+                    st.warning("Chưa có kỳ đạt publish gate để tải Excel.")
+                elif result.processing_id not in result.report.periods.values():
+                    st.warning(
+                        "Lượt mới chưa qua publish gate. Báo cáo tiếp tục dùng kỳ đã xuất bản."
+                    )
                 else:
-                    st.success("Báo cáo đã sẵn sàng tại trang Báo cáo.")
+                    st.success(
+                        "Báo cáo đã cập nhật cho scope qua publish gate. Xem kết quả bên dưới."
+                    )
     if workflow_reason:
-        st.caption("Cần hoàn tất cấu hình trước khi chạy toàn bộ: " + workflow_reason)
+        st.warning(workflow_reason)
+    elif busy:
+        st.info("Đang có lượt thu thập hoặc xử lý khác. Thử lại sau khi lượt đó kết thúc.")
     st.caption(
         f"Hạn mức mỗi lượt: {config.pipeline.llm.max_calls_per_run} lần gọi AI, "
         f"tối đa {config.pipeline.llm.max_cost_usd_per_run:g} USD. "
@@ -313,6 +329,34 @@ def render_collection_controls(engine: Engine, config: Configuration) -> None:
                     hide_index=True,
                 )
                 st.info("Bài đã lưu. Chạy xử lý AI để tạo tóm tắt và kiểm tra publish gate.")
+
+
+def render_filter_controls(engine: Engine, config: Configuration) -> None:
+    st.subheader("Lọc dữ liệu đã cào")
+    st.caption(
+        "Đối chiếu nội dung đã lưu với scope và tín hiệu thị trường, không cần gọi mạng. "
+        "Bài gốc được giữ để rà soát. Ứng viên vẫn cần AI kiểm chứng trước khi xuất bản."
+    )
+    lock = collection_lock(engine.url.render_as_string(hide_password=False))
+    if st.button("Lọc lại dữ liệu đã cào", key="filter_collected", disabled=lock.locked()):
+        if not lock.acquire(blocking=False):
+            st.info("Đang có lượt thu thập hoặc xử lý khác. Vui lòng chờ hoàn tất.")
+            return
+        try:
+            with st.spinner("Đang lọc dữ liệu đã lưu"):
+                result = run_filtering(engine, config)
+        except Exception:
+            logger.exception("Offline document filtering failed")
+            st.error("Chưa lọc được dữ liệu. Kiểm tra cấu hình và kết nối DB.")
+        else:
+            counts = result["counts"]
+            st.success(
+                f"Đã lọc {result['total']} bài: {counts.get('candidate', 0)} ứng viên, "
+                f"{counts.get('review', 0)} cần rà soát, "
+                f"{counts.get('excluded', 0)} ngoài luồng xử lý."
+            )
+        finally:
+            lock.release()
 
 
 def render_processing_controls(engine: Engine, config: Configuration) -> None:

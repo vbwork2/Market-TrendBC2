@@ -14,7 +14,7 @@ from bc02.dashboard.repository import published_rows
 from bc02.db.models import ReportDelivery
 from bc02.delivery import mail
 from bc02.delivery.excel import HEADERS, NOTICE, STORIES_SHEET, SUMMARY_SHEET, build_workbook
-from bc02.delivery.job import deliver_week
+from bc02.delivery.job import deliver_week, delivery_status
 from bc02.delivery.mail import OutboxTransport, compose, mail_transport, recipients
 from bc02.pipeline.runner import run_fixture
 
@@ -119,21 +119,70 @@ def test_email_lists_at_most_the_configured_top_stories(config) -> None:
 @pytest.mark.parametrize(
     "env,demo,error",
     [
-        ({"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "true"}, True, RuntimeError),
-        ({"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "false"}, False, RuntimeError),
-        ({"EMAIL_PROVIDER": "sendgrid", "BLOCKLIST_APPROVED": "true"}, False, ValueError),
-        (
-            {"EMAIL_PROVIDER": "smtp", "BLOCKLIST_APPROVED": "true", "SMTP_HOST": ""},
-            False,
-            ValueError,
-        ),
+        ({"EMAIL_PROVIDER": "sendgrid"}, False, ValueError),
+        ({"EMAIL_PROVIDER": "smtp", "SMTP_HOST": ""}, False, ValueError),
     ],
 )  # fmt: skip
-def test_real_email_is_blocked_without_approval(monkeypatch, config, env, demo, error) -> None:
+def test_real_email_needs_live_data_and_smtp(monkeypatch, config, env, demo, error) -> None:
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     with pytest.raises(error):
         mail_transport(demo, config)
+
+
+def test_fixture_delivery_always_uses_outbox_even_with_smtp_configured(monkeypatch, config):
+    monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
+    monkeypatch.setenv("SMTP_HOST", "smtp.internal.invalid")
+
+    def unexpected():
+        pytest.fail("Fixture delivery must not initialize SMTP")
+
+    monkeypatch.setattr(mail, "SmtpTransport", unexpected)
+    assert isinstance(mail_transport(True, config), OutboxTransport)
+
+
+def test_delivery_status_reports_unresolved_live_weeks_without_recipients(engine):
+    with Session(engine) as session:
+        for index, (fixture, status) in enumerate(
+            [(False, "pending"), (False, "uncertain"), (False, "sent"), (True, "uncertain")]
+        ):
+            session.add(
+                ReportDelivery(
+                    id=f"delivery-{index}",
+                    week=f"2026-11-{2 + 7 * index:02}",
+                    fixture=fixture,
+                    kind="notice",
+                    stories=0,
+                    file_name=None,
+                    transport="outbox",
+                    status=status,
+                )
+            )
+        session.commit()
+    result = delivery_status(engine)
+    assert set(result["needs_review"]) == {"delivery-0", "delivery-1"}
+    assert {row["id"] for row in result["deliveries"]} == {"delivery-0", "delivery-1", "delivery-2"}
+    assert next(row for row in result["deliveries"] if row["id"] == "delivery-2")["sent"]
+    assert all("recipients" not in row for row in result["deliveries"])
+
+
+def test_report_status_cli_is_read_only_and_does_not_send(engine, monkeypatch, capsys):
+    import json
+
+    from bc02 import cli
+
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+
+    def unexpected(*args):
+        pytest.fail("Status inspection must not migrate or initialize mail transport")
+
+    monkeypatch.setattr(cli, "migrate", unexpected)
+    monkeypatch.setattr(cli, "mail_transport", unexpected)
+    path = Path(engine.url.database)
+    before = path.read_bytes()
+    cli.report_status()
+    assert json.loads(capsys.readouterr().out) == {"deliveries": [], "needs_review": []}
+    assert path.read_bytes() == before
 
 
 def test_live_recipients_must_be_configured(monkeypatch) -> None:
@@ -141,6 +190,7 @@ def test_live_recipients_must_be_configured(monkeypatch) -> None:
     with pytest.raises(ValueError, match="D5"):
         recipients(demo=False)
     assert recipients(demo=True) == [mail.DEMO_RECIPIENT]
+    assert recipients(demo=False, required=False) == []
     monkeypatch.setenv("REPORT_RECIPIENTS", "a@x.invalid, b@x.invalid")
     assert recipients(demo=False) == ["a@x.invalid", "b@x.invalid"]
 
@@ -170,7 +220,6 @@ def test_approved_smtp_uses_the_configured_server(monkeypatch, config) -> None:
     monkeypatch.setattr(mail.smtplib, "SMTP", FakeSMTP)
     for key, value in {
         "EMAIL_PROVIDER": "smtp",
-        "BLOCKLIST_APPROVED": "true",
         "SMTP_HOST": "smtp.internal.invalid",
         "SMTP_USERNAME": "bc02",
     }.items():

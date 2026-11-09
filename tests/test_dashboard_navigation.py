@@ -12,13 +12,18 @@ from bc02.db.models import Article, CrawlRun, RawDocument
 
 
 def open_app(engine, monkeypatch):
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
 
 
 def test_pages_separate_actions_and_navigation_never_starts_jobs(engine, monkeypatch):
     app = open_app(engine, monkeypatch)
+    assert app.header[0].value == "Giới thiệu"
+    assert "Các chức năng của BC02" in [item.value for item in app.subheader]
+    assert {button.key for button in app.button} == {"go-Vận hành", "go-Tổng quan kỳ"}
+    app.button(key="go-Vận hành").click().run()
+    assert not app.exception and app.header[0].value == "Vận hành"
+    assert [tab.label for tab in app.tabs] == ["Chạy pipeline", "Nhật ký"]
     assert app.button(key="start_workflow")
     assert not {"start_collection", "start_processing", "check_embedding"} & {
         button.key for button in app.button
@@ -38,6 +43,21 @@ def test_pages_separate_actions_and_navigation_never_starts_jobs(engine, monkeyp
     assert not app.exception and app.header[0].value == "Báo cáo"
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 0
+
+
+def test_about_does_not_open_db_and_legacy_link_opens_operations(engine, monkeypatch):
+    app = open_app(engine, monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "invalid")
+    app.run()
+    assert not app.exception and not app.error
+    assert app.header[0].value == "Giới thiệu"
+
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    legacy = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    legacy.query_params["page"] = "Luồng E2E"
+    legacy.run()
+    assert not legacy.exception and legacy.header[0].value == "Vận hành"
+    assert legacy.button(key="start_workflow")
 
 
 def test_processing_page_continues_collected_data_without_collecting_again(

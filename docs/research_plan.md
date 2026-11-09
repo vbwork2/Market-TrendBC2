@@ -2,6 +2,30 @@
 
 BC02 có thể chạy thành một nghiên cứu nhỏ: thu dữ liệu một lần, rồi chạy lại nhiều kịch bản trên cùng bộ dữ liệu để so sánh công bằng. Bài gần nhất với BC02 là SCANAR và AIDOC, một hệ thống quét tin y tế hằng tuần đã vận hành thật. Chưa có paper nào đo đúng bài toán ở cữ đa ngôn ngữ, nên các số dưới đây chỉ là mốc tham khảo.
 
+## Triển khai kế hoạch ngày 05/11/2026
+
+Hai hướng ở [implementation/README.md](implementation/README.md): A ưu tiên hoàn thiện MVP kết hợp local/API; B học classifier local rồi mới xem xét SFT/DPO model sinh. [Giao thức đánh giá](implementation/03_evaluation.md) cụ thể hóa mẫu số, split theo thời gian và sự kiện, tập đại diện/ca khó, metric và giới hạn suy luận. [Danh mục nghiên cứu](implementation/04_references.md) bổ sung LGAR, M3-Embedding, FActScore và nguồn model chính thức.
+
+Ưu tiên thực thi trước mắt là A0/A1 và E2/E4 để kiểm tra chất lượng đầu vào, đồng thời chuẩn bị dữ liệu E3. E1 đầy đủ vẫn cần corpus sáu tuần; việc kiểm tra metadata và độ phủ nguồn sơ bộ bắt đầu ngay. B0/B1 tương ứng E4/E9; B3/B4 là nghiên cứu mở rộng E7, không bắt buộc để xong MVP. E6 vẫn sau khi có đủ lịch sử.
+
+Các số liệu lịch sử bên dưới giữ nguyên mốc đo; chưa có số đo cho model mới. 150 tin mỗi scope là lượt chấm theo scope, cần báo số sự kiện độc lập. Không coi các ô tuần × chiều × scope độc lập khi kiểm định.
+
+Cập nhật thực thi 06/11/2026: A0 đã có EDA chỉ đọc và ledger metadata theo lượt thu thập mới;
+đã chạy riêng kho 103 và 1.228 bài, chuẩn bị mẫu rà soát A1. Xem
+[kết quả A0](eda_review_2026-11-06.md). Chưa có nhãn người, chưa tính metric E1–E9 và
+chưa có căn cứ thay trọng số/ngưỡng hoặc coi bộ lọc đã đạt chất lượng.
+
+Cùng ngày, người dùng yêu cầu tiếp tục A1–A3 bằng AI Automation: đã thêm bộ dữ liệu có
+phiên bản, AI chấm rubric, replay F0/F1/F2 và gộp tin thử nghiệm, kiểm tra metadata CDC/NHK.
+[Bằng chứng và giới hạn](implementation/05_a1_a3_execution.md). Model có thể chấm tự động
+trước khi có nhãn người; metric chất lượng và đổi cấu hình runtime vẫn cần bằng chứng
+đánh giá riêng. Không dùng model tự chấm chính nó như nhãn nghiệm thu.
+
+A4/A5 cùng ngày đã có claim/evidence map, verifier theo claim, retry/cache và ledger trước
+transport. Một smoke test A4 thật đạt 7 claims/19 vị trí bằng chứng, không phải phép đo
+factual precision. [Triển khai A4/A5](implementation/06_a4_a5_execution.md) ghi rõ test,
+chi phí, demo và những điều kiện nghiệm thu thật còn thiếu.
+
 ## Paper theo từng bài toán
 
 | Bài toán BC02 | Paper | Phát hiện dùng được | Áp dụng cho BC02 |
@@ -19,6 +43,12 @@ BC02 có thể chạy thành một nghiên cứu nhỏ: thu dữ liệu một l�
 | Trích xuất nội dung | [Bournonville et al., SIGIR 2025](https://dias.users.greyc.fr/publications/sigir2025.pdf) | Hiệu quả extractor đổi mạnh theo ngôn ngữ, tiếng Trung khó nhất | Chấm riêng theo ngôn ngữ, gồm tiếng Việt, Hàn, Nhật |
 
 ## Định nghĩa phiên bản ranking
+
+[Cơ sở hình thành công thức và đề cương E5](ranking_rationale.md), bổ sung ngày
+06/11/2026, giải thích từ yêu cầu nghiệp vụ đến mô hình cộng, giả định của từng hàm,
+ý nghĩa đánh đổi của hệ số và các phép thử có thể bác bỏ. Đây là lập luận nghiên cứu,
+không phải kết quả xác nhận bộ số hiện có; không đổi runtime hoặc rubric. V1/V2 còn
+khác thang tổng trọng số dương nên cần mốc đối chứng cùng thang và phép bỏ từng hạng.
 
 Các phiên bản này chạy trên cùng một danh sách tin đã lọc, để mọi khác biệt đến từ cách xếp hạng.
 
@@ -63,6 +93,37 @@ Tui đề xuất thu một bộ dữ liệu rộng trong 6 tuần, gọi là C0,
 
 Thử nghiệm nhiều kịch bản không có nghĩa là thử mọi tổ hợp. Sau khi có cấu hình tốt nhất cho từng biến, chỉ cần chạy lại 3–5 tổ hợp đầy đủ để kiểm tra tác động qua lại.
 
+## Kiểm tra bộ lọc kho local ngày 03/11/2026
+
+Theo phản ánh của người dùng, đọc kho SQLite `data/bc02.db`: có 101 bài thật,
+99 bài có metadata rỗng từ các lần thu cũ, chưa có bài thành `Article`.
+Phát hiện lỗi xác định được bằng nội dung: từ khóa “sau sinh” khớp trong “sau sinh nhật”;
+các bài sức khỏe tổng hợp hoặc NASA vẫn nằm trong kho cũ.
+
+Giả thuyết E4: tách từ khóa khám phá rộng khỏi từ khóa scope trực tiếp, yêu cầu dấu hiệu
+thị trường cùng đoạn và giữ một nhóm rà soát sẽ giảm nhiễu trước AI. Danh sách từ khóa
+phiên bản `scope-market-v1` nằm trong domain pack và `pipeline.yaml`; không đổi ngưỡng,
+trọng số ranking hoặc ngưỡng xu hướng. Loại bỏ cách dùng “nhu cầu” đơn lẻ vì có thể chỉ
+là nhu cầu canxi của người mẹ; dùng cụm mô tả nhu cầu dịch vụ/khách hàng/thị trường.
+
+Chạy preview trên 101 bài: 2 ứng viên, 2 cần rà soát, 97 ngoài luồng xử lý. Hai ứng viên
+là tin trung tâm ở cữ công tại Taebaek và Willow mua Swehl/Momtech; có 1 ứng viên scope
+ở cữ, 2 ứng viên scope chăm sóc sau sinh (scope có chồng lấn). Đây là số đếm đầu ra của
+luật, **không phải nhãn chuẩn hay số đo precision/recall**. Chưa được phép suy ra
+97 bài đều vô ích hoặc 2 bài là xu hướng tăng.
+
+Đã áp dụng cùng luật vào metadata của 101 bài trong kho local. Đối chiếu trước/sau:
+ID và hash toàn văn của mọi bài giữ nguyên, các bản ghi kỳ chạy giữ nguyên;
+chạy lại không có metadata thay đổi. Kiểm tra `make lint`, `make config`, `make test`
+(188 test offline) và `make dry-run` đạt; fixture E2E dùng DB test riêng, email vào outbox.
+Phạm vi áp dụng lần này là SQLite local; PostgreSQL khai báo trong `.env` bị timeout
+kết nối nên chưa kiểm chứng hoặc ghi kết quả lọc trên PostgreSQL.
+
+Cần người gán nhãn độc lập trên cả ba nhóm để đo E4/E9, ưu tiên ca khớp thoáng qua,
+nội dung y khoa, quảng cáo, tín hiệu nằm khác đoạn và từ ngữ mới chưa có trong từ điển.
+Test offline kiểm tra hồi quy VI/EN/ZH/KO/JA, từ khóa trùng nghĩa, không gọi mô hình
+cho bài bị giữ, không lẫn nguồn khác scope sau gộp và không xóa bài/đổi kỳ publish.
+
 ## Dữ liệu và cách phân tích
 
 Bộ nhãn người là chuẩn cuối để chốt kết quả; nhãn LLM chỉ dùng để mở rộng và phải được hiệu chỉnh trước. Bộ nhãn ranking nên có 300 tin, chia đều 150 tin cho mỗi scope, để so sánh được giữa hai scope. Các cỡ mẫu dưới đây là đề xuất ban đầu.
@@ -94,9 +155,22 @@ Bộ nhãn người là chuẩn cuối để chốt kết quả; nhãn LLM chỉ
 
 Chọn phương án mới khi đạt đủ 3 điều kiện: tốt hơn cấu hình gốc trên 2 tuần kiểm tra, khoảng tin cậy không chứa 0, và không làm tăng tin 0 điểm ở top 5. Nếu chất lượng tương đương, ưu tiên phương án rẻ và dễ giải thích hơn.
 
+Riêng E5, hai tuần kiểm tra ban đầu chỉ dùng để báo kết quả mô tả. Dùng các
+tuần holdout đã định trước để xác nhận phương án đã khóa từ dev, với ít nhất
+sáu tuần có gain ở cả hai scope. Báo ΔNDCG@10 cùng CI 95% theo tuần và kiểm tra
+P@5, số tin nhãn 0 ở top 5 theo từng scope. Mốc NDCG@10 0,80 và P@5 80% là mục
+tiêu chất lượng của dự án. Hiệu quả đổi trọng số được đo bằng chênh lệch ghép
+cặp với baseline 4–3–3. Lưới E5 mặc định có 5.151 bộ R/F/S với bước 0,01.
+Chốt bước lưới trên dev trước khi mở holdout. Cách chuẩn bị pool nhãn nằm trong
+[giao thức chạy E5](ranking_rationale.md#61-chạy-e5-để-chọn-trọng-số-rfs).
+
+## Kế hoạch EDA kho thu thập
+
+EDA chỉ đọc kho để kiểm tra chất lượng dữ liệu, phễu theo nguồn, bộ lọc scope và độ phủ hai scope trước E2/E4. EDA chỉ tạo đề xuất, không tự đổi nguồn, luật lọc, ngưỡng hay trọng số. Chi tiết ở [eda_plan.md](eda_plan.md).
+
 ## Thứ tự chạy
 
-Thử nghiệm nên chạy theo đúng thứ tự của pipeline, vì lỗi ở bước trước làm sai kết quả bước sau. E2–E5 khớp lộ trình 4 tuần của MVP; E1, E9 và E6 cần thêm dữ liệu nên chạy sau.
+Thử nghiệm nên chạy theo đúng thứ tự của pipeline, vì lỗi ở bước trước làm sai kết quả bước sau. E2–E5 khớp lộ trình 4 tuần của MVP; E1, E9 và E6 cần thêm dữ liệu nên chạy sau. EDA bước A–C (`eda_plan.md`) chạy trước E2 và E4 mỗi tuần.
 
 1. **E2 – Trích xuất:** chạy cùng tuần 1–2, vì văn bản sai sẽ ảnh hưởng mọi bước.
 2. **E3 – Gộp tin:** chạy tuần 2, chốt cách tính số nguồn độc lập.
@@ -109,7 +183,7 @@ Thử nghiệm nên chạy theo đúng thứ tự của pipeline, vì lỗi ở 
 
 **Kết quả cần có để viết báo cáo:** heatmap phương pháp × ngôn ngữ, biểu đồ chất lượng – chi phí, và bảng đóng góp của từng nguồn.
 
-**Giới hạn:** các mẫu 6 tuần còn nhỏ, E6 chưa có chỉ số chuẩn, và các cỡ mẫu là đề xuất của tui chứ chưa tính công suất thống kê. Chatbot chưa nằm trong đợt này vì MVP hiện chỉ có dashboard.
+**Giới hạn:** các mẫu 6 tuần còn nhỏ, E6 chưa có chỉ số chuẩn, và các cỡ mẫu là đề xuất của tui chứ chưa tính công suất thống kê. Chatbot ngoài phạm vi MVP; đầu ra hiện gồm dashboard nội bộ và Excel hai sheet qua email, cùng đọc dữ liệu đã qua publish gate.
 
 ## Nguồn tham khảo
 

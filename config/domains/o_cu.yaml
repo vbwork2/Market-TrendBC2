@@ -14,7 +14,7 @@ queries:
   zh: ["月子中心", "坐月子"]
   ko: ["산후조리원"]
   ja: ["産後ケア施設"]
-source_groups: [global_health, femtech_newsletters, o_cu_vendors, market_reports, asia_news, search_apis]
+source_groups: [global_health, femtech_newsletters, o_cu_vendors, market_reports, asia_news, search_apis, parent_communities]
 discovery_terms:
   vi: ["ở cữ", "dịch vụ sau sinh", "trung tâm hậu sản"]
   en: ["confinement centre", "confinement center", "postnatal retreat", "postpartum retreat", "postpartum hotel", "postpartum center", "postpartum centre"]
@@ -31,6 +31,12 @@ topics:
   nhan_su_chuyen_mon: Nhân sự và chuyên môn chăm sóc
   an_toan_chat_luong: An toàn, chất lượng, sự cố
 relevance_rubric: rubrics/o_cu_v1.md
+filter_terms:
+  vi: ["ở cữ", "trung tâm hậu sản"]
+  en: ["confinement centre", "confinement center", "confinement care", "postnatal retreat", "postpartum retreat", "postpartum hotel", "postpartum center", "postpartum centre"]
+  zh: ["月子", "產後護理之家", "产后护理中心"]
+  ko: ["산후조리", "산후 조리"]
+  ja: ["産後ケア施設", "産後ホテル", "産後ケアホテル"]
 # Giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm E5.
 ranking:
   relevance: 0.4

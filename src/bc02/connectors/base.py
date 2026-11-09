@@ -5,7 +5,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from bc02.config import CommunitySettings
 from bc02.policy.gate import PolicyClient
+
+
+class SourceError(RuntimeError):
+    """The source answered, but not with the document its connector expects."""
 
 
 @dataclass(frozen=True)
@@ -14,6 +19,11 @@ class QueryPlan:
     entry_url: str
     keywords: tuple[str, ...] = ()
     allowed_hosts: tuple[str, ...] = ()
+    unwrap_param: str | None = None
+    include_paths: tuple[str, ...] = ()
+    max_sitemaps: int = 1
+    child_paths: tuple[str, ...] = ()
+    community: CommunitySettings | None = None
 
 
 @dataclass(frozen=True)
@@ -23,6 +33,8 @@ class Candidate:
     title: str
     published: datetime | None = None
     summary: str = ""
+    # Where `published` came from: feed_published, feed_updated, sitemap_news, sitemap_lastmod.
+    date_source: str = ""
 
 
 @dataclass(frozen=True)

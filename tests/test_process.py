@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,8 @@ from bc02.pipeline.trends import week_start
 
 TEXT = (
     "Một chuỗi dịch vụ ở cữ và chăm sóc sau sinh công bố gói lưu trú mới cho mẹ sau sinh.\n"
-    "Bài viết mô tả mô hình chăm sóc tại nhà và nhu cầu phục hồi sau sinh của gia đình trẻ."
+    "Bài viết mô tả mô hình chăm sóc tại nhà và nhu cầu phục hồi sau sinh của gia đình trẻ.\n"
+    "Gói dịch vụ mới bao gồm lưu trú, hỗ trợ tại nhà và theo dõi trải nghiệm khách hàng."
 )
 STREAMS = {
     "live_news": "newsletter_website",
@@ -87,6 +88,33 @@ def process(engine, llm=None, config=None) -> str:
     return run_processing(
         engine, config or load_config(), Path("config"), llm or VerifiedLLM(), FakeEmbeddingClient()
     )
+
+
+def test_llm_budget_gives_another_source_stream_a_turn(engine) -> None:
+    seed(
+        engine,
+        {
+            "news_first": "newsletter_website",
+            "news_second": "newsletter_website",
+            "community": "social_community",
+        },
+    )
+    with Session(engine) as session:
+        for raw in session.scalars(select(RawDocument)):
+            if raw.source_id == "community":
+                raw.details = {
+                    **raw.details,
+                    "published": (utcnow() - timedelta(days=2)).isoformat(),
+                }
+        session.commit()
+    config = load_config()
+    config.pipeline.llm.max_stories_per_scope = 2
+    run_id = process(engine, config=config)
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run.status == "held"
+        for checks in run.metrics["gate"].values():
+            assert next(check["value"] for check in checks if check["id"] == "source_streams") == 2
 
 
 def test_verified_stories_publish_with_topics(engine) -> None:
@@ -232,11 +260,15 @@ def test_story_snapshot_has_sheet_one_fields(engine) -> None:
 def test_quiet_week_keeps_previous_period_with_notice(engine) -> None:
     seed(engine)
     first = process(engine)
-    process(engine)
-    status = period_status(engine, demo=False)
-    assert {item["domain_id"] for item in status} == {"o_cu", "cham_soc_sau_sinh"}
+    second = process(engine)
+    started_at = datetime(2026, 10, 5, 12, tzinfo=UTC)
     with Session(engine) as session:
-        week = week_start(session.get(CrawlRun, first).started_at.date())
+        session.get(CrawlRun, first).started_at = started_at
+        session.get(CrawlRun, second).started_at = started_at + timedelta(minutes=1)
+        session.commit()
+    status = period_status(engine, demo=False, today=started_at.date())
+    assert {item["domain_id"] for item in status} == {"o_cu", "cham_soc_sau_sinh"}
+    week = week_start(started_at.date())
     for item in status:
         assert item["no_news"] and not item["published"]
         assert item["shown_week"] == week
@@ -245,8 +277,10 @@ def test_quiet_week_keeps_previous_period_with_notice(engine) -> None:
 
 def test_failed_llm_week_is_not_a_quiet_week(engine) -> None:
     seed(engine)
-    process(engine, llm=FakeLLMClient())
-    for item in period_status(engine, demo=False):
+    run_id = process(engine, llm=FakeLLMClient())
+    with Session(engine) as session:
+        run_date = session.get(CrawlRun, run_id).started_at.date()
+    for item in period_status(engine, demo=False, today=run_date):
         assert not item["no_news"] and not item["published"]
         assert item["shown_week"] is None
         assert (item["covered_weeks"], item["total_weeks"]) == (0, 1)

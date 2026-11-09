@@ -1,16 +1,39 @@
 # BC02 – Thiết kế tool thu thập dữ liệu và kiến trúc MVP dashboard
 
-> Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
+> Bản xuất ngày 02/11/2026, đồng bộ tài liệu ngày 05/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
 
 > Cập nhật demo 03/11/2026: dashboard và job tuần dùng dữ liệu thật, không tự nạp fixture.
 > Trang Thu thập dữ liệu hiển thị metadata bài đã thu để kiểm tra; tóm tắt, Excel và email vẫn qua
-> publish gate. Phê duyệt blocklist và nguồn trong phiên được ghi ở `open_decisions.md`.
+> publish gate. Phê duyệt nguồn trong phiên và quyết định bỏ blocklist ngày 05/11/2026 được ghi ở
+> `open_decisions.md`. Từ 05/11/2026 thu thập chạy liên tục 2 giờ/lần; xử lý và gửi vẫn hằng tuần.
+
+> Rà soát cộng đồng 06/11/2026: xem [kết quả 5 nền tảng](social_source_review_2026-11-06.md).
+> Đề xuất Naver snippet bên dưới chưa đủ điều kiện bật: điều khoản Search hiện tại hạn chế
+> lưu và sử dụng AI. Chưa có nguồn mạng xã hội trực tiếp nào được thêm qua lần rà soát này.
+
+> Cập nhật sau rà soát cùng ngày: người dùng yêu cầu tiếp tục cào công khai và thêm nguồn Việt Nam.
+> Đã thêm bốn nguồn thuộc luồng `social_community`: Mamari QA, hai mục Hello Bacsi, MarryBaby sau sinh.
+> Adapter cộng đồng giữ đúng trường bài chính, không dùng extractor toàn trang và không giữ danh tính
+> người bình luận. Đây là phê duyệt chạy thử của người dùng; chưa có bằng chứng giấy phép nền tảng.
+
+> Phạm vi tổng hợp, trạng thái đã kiểm chứng và thứ tự hoàn thiện công cụ thu thập nằm ở
+> [MVP_spec.md](MVP_spec.md), Mục 3 và 12. Các bảng kiến trúc bên dưới mô tả thiết kế mục tiêu:
+> hiện có 22 nguồn RSS bật; Naver/web search chưa tích hợp chạy thật hoàn chỉnh,
+> chưa có nguồn `web_list` bật và chưa có snapshot thật xuất bản.
+
+## Lộ trình triển khai bổ sung ngày 05/11/2026
+
+Xem [hai hướng triển khai](implementation/README.md): A hoàn thiện kiến trúc hiện tại với BGE-M3 local và OpenAI API; B nghiên cứu bộ lọc local từ nhãn người, sau đó mới cân nhắc SFT/DPO. Tài liệu bước triển khai và độ đo mô tả công việc tương lai; không xác nhận các nhánh mới đã có trong runtime. B không chặn nghiệm thu MVP A.
 
 ## Tóm tắt
 
-Cập nhật web app 03/11/2026: Streamlit có chín trang (Luồng E2E, Tổng quan kỳ,
+Cập nhật web app 05/11/2026: Streamlit có mười trang (Luồng E2E, Kho bài đã cào, Tổng quan kỳ,
 Thu thập dữ liệu, Xử lý AI, Kiểm tra xuất bản, Danh sách tin, Xu hướng, Báo cáo,
 Vận hành). Thu thập, xử lý và xem gate có trang riêng, chỉ hiển thị thao tác tương ứng.
+`dashboard/hub.py` đọc toàn bộ metadata thật qua `collected_documents(preview=False)`;
+không truy vấn cột toàn văn. Tìm kiếm/bộ lọc chạy trước sắp xếp và phân trang; khoảng ngày
+thu thập dùng múi giờ cấu hình, khu vực là khu vực nguồn. Dữ liệu đầu vào chưa phải snapshot
+đã xuất bản. Các trang tin, báo cáo và email vẫn dùng truy vấn qua publish gate hiện có.
 Chuyển trang chỉ điều hướng, không tự chạy job; gate không có nút bỏ qua hay publish thủ công.
 Thao tác E2E trong dashboard giữ một khóa
 suốt thu thập và xử lý; lỗi xử lý giữ bài đã thu. Thư viện hỗ trợ tìm kiếm không dấu,
@@ -18,9 +41,15 @@ sắp xếp, phân trang và phản hồi lưu DB. `dashboard/reports.py` chỉ 
 đã xuất bản để tạo Excel và email xem trước; không gửi mail hay ghi ledger gửi tuần.
 `compose.embedding.yml` là dịch vụ BGE-M3 CPU local tùy chọn, giao tiếp qua `/embed`
 với adapter hiện có. Nút kiểm tra endpoint dùng đầu vào kiểm tra cố định, không gửi bài gốc.
-Giới hạn hiện tại: thao tác web đồng bộ, khóa chưa chia sẻ với CLI/scheduler/nhiều tiến trình.
+Giới hạn hiện tại: thao tác web đồng bộ. Thu thập, xử lý AI và delivery có khóa DB riêng
+dùng chung cho CLI, scheduler và dashboard; SQLite dùng lease, PostgreSQL dùng advisory lock.
+Chưa kiểm chứng nhánh PostgreSQL thật. Thực thi A4/A5 và giới hạn nghiệm thu nằm ở
+`implementation/06_a4_a5_execution.md`.
 
-MVP BC02 là pipeline tự động chạy hằng tuần: thu thập tin công khai cho 2 scope, xử lý bằng AI và hiển thị trên dashboard nội bộ. MVP gồm ở cữ và chăm sóc sau sinh; mỗi scope là một cấu hình riêng, nên sau khi xong luồng MVP có thể thêm scope mà không sửa pipeline. Dự kiến hoàn thành trong 4 tuần, từ 03/11 đến 29/11/2026.
+MVP BC02 là pipeline tự động: thu thập tin công khai liên tục cho 2 scope, xử lý bằng AI hằng tuần,
+hiển thị trên dashboard nội bộ và tạo Excel hai sheet qua email từ cùng dữ liệu đã publish.
+MVP gồm ở cữ và chăm sóc sau sinh; thiết kế domain pack hỗ trợ mở rộng sau MVP khi được duyệt.
+Lộ trình gốc dự kiến 4 tuần, từ 03/11 đến 29/11/2026; đây không phải xác nhận tiến độ hay nghiệm thu.
 
 | Quyết định | Lựa chọn cho MVP | Lý do |
 | --- | --- | --- |
@@ -81,7 +110,7 @@ Mỗi nguồn là một connector riêng, nhưng tất cả đi qua cùng một 
 
 ```mermaid
 flowchart TD
-    A[URL từ connector] --> B{Qua policy gate?<br/>Blocklist, robots.txt, điều khoản nguồn}
+    A[URL từ connector] --> B{Qua policy gate?<br/>Host public, robots.txt, điều khoản nguồn}
     B -- Không --> C[Dừng và ghi log]
     B -- Có --> D[Tải trang<br/>HTTP trước, Playwright khi nguồn khai báo]
     D --> E[Trích xuất văn bản và ngày đăng]
@@ -98,29 +127,33 @@ URL không đạt policy gate dừng ngay và được ghi log; chỉ bài mới
 ```python
 class SourceConnector(Protocol):
     def discover(self, plan: QueryPlan) -> Iterable[Candidate]:
-        """Tìm URL hoặc mục feed mới theo từ khóa và nguồn."""
+        """Discover URLs or feed entries using source keywords."""
 
     def fetch(self, candidate: Candidate) -> FetchedDocument:
-        """Lấy nội dung sau khi URL đã qua policy gate."""
+        """Fetch content after checking the URL against the policy gate."""
 ```
 
 | Connector MVP | `discover` | `fetch` |
 | --- | --- | --- |
-| `RssConnector` | Đọc feed trong danh mục nguồn | Dùng nội dung feed, thiếu thì tải trang |
-| `WebListConnector` | Đọc sitemap hoặc trang danh sách đã khai báo | Tải HTML |
-| `NaverConnector` | Gọi Search API cho blog, tin tức, cafe | Giữ tiêu đề, link, đoạn tóm tắt |
-| `WebSearchConnector` | Gọi web search API qua adapter | Tải trang nếu nguồn cho phép |
+| `RssConnector` | Đọc feed trong danh mục nguồn | Tải bài qua policy; mô tả feed phục vụ lọc trước khi tải |
+| `WebListConnector` | Đọc link từ trang danh sách đã khai báo | Tải HTML; dùng Playwright khi nguồn khai báo `render_js: true` |
+| `NaverConnector` | Thiết kế gọi Search API; code hiện là parser fixture, chưa có tích hợp API thật hoàn chỉnh | Giữ tiêu đề, link, đoạn tóm tắt; không lấy toàn văn Cafe |
+| `WebSearchConnector` | Thiết kế gọi web search API qua adapter; parser fixture hiện có, provider thật chờ duyệt | Tải trang nếu nguồn cho phép |
 
 ### Xử lý từng trang
 
 1. **Kiểm tra chính sách:** loại URL nếu nằm trong danh sách cấm, bị robots.txt chặn hoặc nguồn đã tắt.
-2. **Tải trang:** dùng HTTP trước. Playwright chỉ dùng cho nguồn được khai báo cần render JavaScript.
+2. **Tải trang:** dùng HTTP trước. Playwright chỉ dùng cho nguồn `web_list` khai báo `render_js: true` (xem [playwright.md](playwright.md)).
 3. **Trích xuất:** tiếng Anh dùng Trafilatura, tiếng Trung thử Readability trước; lấy lại ngày đăng từ metadata.
 4. **Chuẩn hóa:** làm sạch URL, nhận diện ngôn ngữ, loại trang quá ngắn. Thiếu ngày đăng thì ghi "[Chưa có thông tin]" và gắn cờ "Cần kiểm tra".
 5. **Loại trùng đơn giản:** so URL chuẩn và hash nội dung. Trùng thì chỉ cập nhật lần thấy gần nhất.
 6. **Lưu kho thô:** ghi văn bản, metadata, trạng thái và mã lần chạy.
 
 Chọn extractor theo ngôn ngữ vì [đánh giá tại SIGIR 2025](https://dias.users.greyc.fr/publications/sigir2025.pdf) cho thấy kết quả chênh mạnh: Trafilatura đạt F1 0,883 với tiếng Anh nhưng chỉ 0,555 với tiếng Trung, còn Readability đạt 0,672 với tiếng Trung. Nghiên cứu chưa kiểm tra tiếng Việt, Hàn và Nhật, nên cần tự chấm 30 trang cho mỗi ngôn ngữ.
+
+### Nguồn cần render JavaScript
+
+Nguồn `web_list` khai báo `render_js: true` được mở bằng Chromium headless qua `RenderedWebListConnector`. Mọi yêu cầu của trình duyệt vẫn đi qua policy gate; ảnh, CSS, media và host ngoài nguồn bị chặn. Chi tiết, cách thêm nguồn và kết quả chạy thật ở [playwright.md](playwright.md).
 
 ### Quy tắc tuân thủ
 
@@ -163,10 +196,37 @@ Các ngưỡng này là giá trị khởi đầu, cần chỉnh sau 2 kỳ chạ
 Lần crawl thử ngày 02/11 đọc 100 bài từ feed sức khỏe tổng hợp nhưng gần như không có bài nào khớp scope. Ngày 03/11, feed tổng hợp của báo châu Á (Straits Times, SCMP, Korea Herald, CNA) cũng có 0 bài khớp từ khóa trong một lần đọc, còn tag feed theo chủ đề cho tỷ lệ cao nhất: Femtech World `tag/postpartum` đạt 7/10 và TechCrunch `tag/postpartum` đạt 2/2. Chủ đề hậu sản quá hẹp với feed tổng hợp, nên chiến thuật đổi như sau:
 
 1. **Feed theo từ khóa trước.** Nguồn có thể khai báo `query_url` chứa `{query}` (tag feed hoặc search feed của chính nguồn) và `query_terms`. Collector đọc các feed này trước feed chính để dùng ngân sách tải bài cho tin trúng chủ đề. `query_terms` trống thì lấy `queries` của domain pack theo ngôn ngữ nguồn. Mỗi URL vẫn qua policy gate như mọi request khác.
+   Năm feed Bing News RSS đã duyệt giữ các truy vấn rộng và có thêm truy vấn về mở trung tâm,
+   giá dịch vụ và hỗ trợ chi phí. Các trang phân trang của danh sách thường dùng cùng bộ lọc
+   khám phá như trang đầu.
 2. **Lọc 2 lớp.** Bài từ feed theo từ khóa được tải dù tiêu đề không chứa từ khóa, vì nguồn đã lọc theo tag. Sau đó toàn văn vẫn phải khớp scope mới được lưu. Bài từ feed chính phải khớp từ khóa ngay ở tiêu đề hoặc đoạn mô tả.
+   Với nguồn bật `scope_hints`, một URL bị loại vì metadata khám phá thiếu tín hiệu vẫn có thể
+   được tải nếu nguồn hoặc lượt sau cung cấp tín hiệu phù hợp. Frontier giữ một bản ghi cho mỗi
+   URL và cập nhật nguồn khi một đường khám phá khác đưa URL vào xử lý. Link đã qua bước khám phá
+   nhưng còn chờ ngân sách hoặc retry của cùng nguồn vẫn được thử lại khi rời feed, trong giới hạn
+   tuổi và số lần thử hiện hành. Lượt crawl ghi `frontier-v2` trong nhật ký quyết định từng link.
+
+   Cập nhật theo yêu cầu lọc kho ngày 03/11: sau lớp khám phá, `pipeline/filtering.py`
+   dò `filter_terms` trực tiếp của từng domain pack và `market_signals` cùng đoạn.
+   Kết quả có ba nhóm: ứng viên thị trường, cần rà soát, ngoài luồng xử lý; toàn văn
+   gốc vẫn giữ trong DB. `ignored_phrases` xử lý trùng nghĩa như “sau sinh nhật”.
+   CLI `filter` và nút Lọc lại dữ liệu đã cào áp dụng cho mọi bài thật, kể cả metadata cũ
+   rỗng; preview không ghi DB. Lưu lý do theo scope, phiên bản luật và hash cấu hình/ngày
+   trong `raw_documents.details.relevance_filter`, không cần migration. Dashboard chỉ đọc
+   metadata, lọc nhóm/scope/tiêu đề/URL trước giới hạn số hàng, mặc định xem ứng viên.
+   `process` tính lại từ nội dung trước embedding, không tin scope gợi ý cũ; khi gộp tin
+   chỉ dùng bài đủ điều kiện của scope đang chấm làm đầu vào và đếm nguồn cho scope đó.
+   Bộ lọc chưa có nhãn người, không chứng minh xu hướng; E4/E9 phải đo bỏ sót và nhiễu.
+   Công thức ranking, điểm relevance 0–3 và publish gate không đổi.
 3. **Đo hiệu quả nguồn.** Mỗi nguồn ghi `feeds_read`, `feeds_failed` và `topical_rate` (tỷ lệ bài giữ lại trên bài tìm thấy) lên trang Vận hành. Nguồn có tỷ lệ thấp kéo dài là ứng viên loại ở thực nghiệm E1.
 4. **Gắn khu vực nhà xuất bản.** `region` của nguồn được lưu cùng bài thô. Quốc gia trên dashboard là thị trường bài viết nói đến, do LLM trích từ bài và được kiểm chứng.
 5. **Feed tổng hợp chỉ để đo.** Feed tổng hợp của báo châu Á vẫn bật để đo tỷ lệ trúng chủ đề qua nhiều kỳ. Nếu sau 4 kỳ vẫn gần 0 thì tắt.
+
+Lượt crawl thật ngày 09/11/2026 (`2a4b3c12-0238-443e-8832-6822f59c9a4d`) lưu 243 bài
+mới. Bộ lọc giữ 16 ứng viên chăm sóc sau sinh, trong đó 12 bài đồng thời là ứng viên ở cữ.
+Có 14 ứng viên từ tìm kiếm và 2 từ RSS. Đối chiếu nhật ký trước đó thấy 57 bài có URL từng
+bị loại ở bước khám phá, trong đó 1 bài thành ứng viên. Đây là số đếm của một lượt thu thập
+và lọc, chưa đo hiệu quả riêng của từng truy vấn hay kết quả AI.
 
 Kết quả thử feed và robots.txt ngày 03/11/2026 qua `PolicyClient`. Thử bằng một lần đọc feed, không tải bài:
 
@@ -184,7 +244,7 @@ Luồng thật hiện chỉ có `newsletter_website`. Publish gate cần ít nh�
 
 ## Phần 2 – Kiến trúc E2E của MVP
 
-Hệ thống gồm 4 lớp chạy trên một cụm Docker Compose: thu thập, xử lý, lưu trữ và hiển thị. MVP là một batch job hằng tuần, chưa cần hàng đợi hay microservice. Dashboard chỉ đọc dữ liệu đã xử lý, nên lỗi pipeline không làm mất dữ liệu kỳ trước.
+Hệ thống gồm 4 lớp chạy trên một cụm Docker Compose: thu thập, xử lý, lưu trữ và hiển thị. Thu thập là job 2 giờ/lần với frontier `crawl_urls` trong DB; xử lý, publish gate và báo cáo là job hằng tuần. Chưa cần hàng đợi hay microservice. Dashboard chỉ đọc dữ liệu đã xử lý, nên lỗi pipeline không làm mất dữ liệu kỳ trước.
 
 ```mermaid
 flowchart LR
@@ -269,7 +329,7 @@ Bước xử lý biến bài thô thành danh sách tin đã xếp hạng, có n
 | Lọc sơ bộ | So từ khóa, độ dài, ngày đăng và ngôn ngữ | Bỏ bài lạc đề rõ ràng trước khi gọi LLM |
 | Gộp tin | So embedding trong cửa sổ 30 ngày; ngưỡng cosine khởi đầu 0,88 | Một `story` với nhiều link |
 | Trích xuất LLM | Trả JSON theo schema, kiểm tra tự động. Gửi bài dài nhất cùng tối đa `max_documents_per_story - 1` bài khác của cùng tin, chia đều ngân sách ký tự | Tiêu đề và tóm tắt tiếng Việt (giữ thuật ngữ gốc kèm giải thích ngắn), chiều thông tin, quốc gia, chủ đề trong danh sách `topics` của domain pack, độ liên quan 0–3, thông số sản phẩm, phản hồi nổi bật (diễn giải, không có tên người), dữ liệu mâu thuẫn giữa các bài, URL nghi seeding, lý do gắn cờ |
-| Kiểm chứng LLM | Lần gọi thứ hai đối chiếu bản nháp với bài gốc; trích dẫn bằng chứng phải có nguyên văn trong bài | Chỉ tin `verified` được publish; tin bị từ chối được lưu `valid=false` để chấm lại |
+| Kiểm chứng LLM | Lần gọi thứ hai đối chiếu bản nháp với bài gốc. Claim đạt khi bằng chứng được trích nêu cùng ý; tiêu đề, tóm tắt và phản hồi nổi bật là diễn giải tiếng Việt, không cần trùng nguyên văn. Trích dẫn bằng chứng phải có nguyên văn trong bài (bỏ qua dấu ngoặc kép bao ngoài). Verifier phải chấm đủ mọi claim. Quảng cáo, bài hỏi đáp, ý kiến hay độ liên quan thấp đi qua cờ và điểm, không phải lý do từ chối. Lý do của verifier được lưu trong `audit.verification_reason` | Chỉ tin `verified` được publish; tin bị từ chối được lưu `valid=false` để chấm lại |
 | Giới hạn chi phí | Mỗi scope gọi LLM tối đa `max_stories_per_scope` tin, ưu tiên tin nhiều nguồn rồi tin mới | Tin vượt hạn mức được ghi `deferred`, không tính là lỗi |
 | Gắn cờ | LLM và luật cùng phát hiện; mỗi cờ "Cần kiểm tra" có lý do | Nghi quảng cáo trá hình, kiêng cữ dân gian, seeding, thiếu ngày đăng hoặc quốc gia, dữ liệu mâu thuẫn |
 | Dữ liệu mâu thuẫn | Mỗi giá trị phải có trích dẫn nguyên văn từ đúng bài và link của bài đó; cần ít nhất 2 bài | Dashboard hiện các giá trị kèm link, gắn cờ |
@@ -300,7 +360,30 @@ D = 0.4R + 0.3F + 0.3S - P
 
 Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh V0, V1, V2 và phiên bản có MMR trên cùng bộ nhãn trước khi chốt. Chỉ số chính là NDCG@10, cùng Precision@5 và số tin 0 điểm ở top 5.
 
+[Cơ sở hình thành và giao thức kiểm chứng](ranking_rationale.md) phân biệt yêu cầu
+nghiệp vụ, cơ sở phương pháp và tham số chưa được hiệu chỉnh. D là điểm ưu tiên đọc,
+không phải xác suất tin đúng. Chưa có bằng chứng nội bộ suy ra bộ số 0,4/0,3/0,3;
+R có hệ số lớn nhất cũng không bảo đảm tin liên quan hơn luôn đứng trước. E5 cần
+kiểm tra cả đóng góp từng thành phần, đánh đổi và độ nhạy trước khi đề xuất đổi cấu hình.
+
 ### Dashboard
+
+Giao diện ngày 06/11/2026 lấy cảm hứng từ phần công khai của `demo.edufun.ai`:
+nền kem `#f5efe0`, chữ xanh mực `#35426e`, nhấn đỏ `#c83538`, Inter Tight và
+Bricolage Grotesque. Chi tiết phép đo và các điều chỉnh cho BC02 ở [DESIGN.md](../DESIGN.md).
+Ba đường dẫn nguồn đều chuyển về cùng trang đăng nhập; không coi đó là ba màn hình
+dashboard đã đo. Không sử dụng tài khoản, sao chép logo, nội dung hay texture của nguồn.
+Token, CSS và font OFL được đóng gói cùng wheel; dashboard nạp CSS tin cậy từ package,
+không cần tải font qua mạng. Các khối HTML chứa bài/AI tiếp tục escape như trước.
+Sidebar dùng các hàng điều hướng rộng đều, chia khoảng cách theo nhóm chức năng.
+Mục đang mở có nền xanh mực và viền đỏ; chỉ báo radio được ẩn về mặt hiển thị,
+giữ input cho điều hướng bàn phím và viền focus. CSS menu chỉ áp dụng lên `navigation`.
+
+Bảng thu thập và kho bài hiển thị mốc thời gian theo giờ Hà Nội (UTC+7), với định
+dạng `DD/MM/YYYY HH:mm:ss` và đồng hồ 24 giờ. Bài có dữ liệu chỉ đến ngày hiển thị
+`DD/MM/YYYY`. Bảng thu thập lấy bài đăng mới nhất trước khi giới hạn số dòng;
+kho bài có lựa chọn **Đăng mới nhất** áp dụng trước khi phân trang. Bài thiếu
+ngày đăng nằm cuối khi xếp theo ngày đăng mới nhất.
 
 | Trang | Nội dung | Thay cho |
 | --- | --- | --- |
@@ -324,7 +407,7 @@ Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh
 
 Dashboard chỉ chuyển sang kỳ mới khi đạt đủ các điều kiện sau; nếu không, hệ thống giữ kỳ cũ và báo cho người vận hành:
 
-- Không có domain trong danh sách cấm
+- URL là host public; blocklist đã bỏ theo quyết định ngày 05/11 trong `open_decisions.md`
 - 100% tin có link nguồn
 - Tỷ lệ LLM lỗi dưới 10%
 - Có ít nhất 3 luồng nguồn trả dữ liệu; xét riêng từng scope, scope không đạt thì giữ kỳ cũ
@@ -343,7 +426,15 @@ Bước gửi chạy sau bước xử lý, đọc cùng dữ liệu đã qua pub
 | Tuần không có tin mới | Email thông báo, không đính kèm; tin mới gộp sang kỳ sau |
 | Tối thiểu 1 file/tháng | Tuần cuối tháng chưa có file thì gửi file các kỳ đang hiển thị |
 | Chạy lại | Mỗi tuần tối đa 1 email; bảng `report_deliveries` lưu loại, kỳ đã gửi, số tin, số người nhận (không lưu địa chỉ) |
-| Kênh gửi | Mặc định ghi `.eml` vào `data/outbox`. SMTP nội bộ chỉ bật với dữ liệu thật và `BLOCKLIST_APPROVED=true`; người nhận lấy từ `REPORT_RECIPIENTS` |
+| Kênh gửi | Mặc định ghi `.eml` vào `data/outbox`. SMTP nội bộ chỉ bật với dữ liệu thật và `EMAIL_PROVIDER=smtp`; người nhận lấy từ `REPORT_RECIPIENTS` |
+
+Rà soát ngày 06/11: `dry-run`/`fixture` chỉ chạy trên DB test riêng, khác DB vận hành;
+DB chứa lượt thật bị từ chối. Gộp tin không trộn Article fixture với Article thật.
+Dữ liệu fixture luôn dùng outbox, kể cả môi trường đặt `EMAIL_PROVIDER=smtp`.
+Ledger `pending`/`uncertain` không tự gửi lại; `report-status` chỉ đọc trạng thái,
+trang Vận hành có cảnh báo đối soát. Quy trình ở `implementation/07_mvp_review.md`.
+Crawler giữ tổng số bài đã commit và loại lỗi khi xuất metadata thất bại; chỉ ghi trạng thái
+thu thập thành công sau khi xuất metadata xong. Lượt bị hủy ghi `interrupted`.
 
 ## Hai scope của MVP và cách mở rộng
 
@@ -404,7 +495,7 @@ MVP chia 4 tuần, với mốc kiểm tra cuối tuần 2 và tuần 4. Kế ho�
 | --- | --- | --- | --- |
 | 1 | 03/11–08/11 | Docker, PostgreSQL, 4 connector, policy gate, log | |
 | 2 | 09/11–15/11 | Trích xuất, gộp tin, LLM JSON, embedding, Ranking V1 | Mốc 1, 15/11: pipeline E2E chạy trên dữ liệu thật |
-| 3 | 16/11–22/11 | Chạy thật 16/11, 4 trang dashboard, phản hồi, gán nhãn, so sánh V0–V2 | |
+| 3 | 16/11–22/11 | Kiểm chứng chín trang dashboard và luồng thật, phản hồi, gán nhãn, so sánh V0–V2 | |
 | 4 | 23/11–29/11 | Chạy thật 23/11, sửa lỗi, tinh chỉnh, kiểm tra cả 2 scope | Mốc 2, 29/11: nghiệm thu |
 
 Lần thu thập đầu lấy lùi 6 tuần để có đủ dữ liệu gán nhãn. Hai kỳ chạy thật 16/11 và 23/11 là căn cứ cho tiêu chí ổn định. MVP chạy ở cữ và chăm sóc sau sinh từ đầu; các scope khác làm sau khi xong luồng MVP.

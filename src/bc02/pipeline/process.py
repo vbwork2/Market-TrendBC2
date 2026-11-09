@@ -1,6 +1,7 @@
 """Live batch: merge collected raw text into stories, enrich and verify, rank and publish."""
 
 import logging
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from bc02.adapters.clients import (
     live_clients,
 )
 from bc02.config import Configuration
+from bc02.db.locks import ensure_lock, job_lock
 from bc02.db.models import (
     Article,
     CrawlRun,
@@ -26,9 +28,15 @@ from bc02.db.models import (
     StoryDomain,
     utcnow,
 )
+from bc02.pipeline.filtering import screen_raw
 from bc02.pipeline.processing import independent_sources, rank, report_fields
+from bc02.pipeline.processing_state import (
+    cached_enrichment,
+    cached_output,
+    finished_input,
+    input_signature,
+)
 from bc02.pipeline.runner import assign_story, publish_scope, select_diverse
-from bc02.policy.gate import Blocklist
 
 logger = logging.getLogger(__name__)
 
@@ -52,17 +60,48 @@ def run_processing(
     llm: LLMClient | None = None,
     embedding: EmbeddingClient | None = None,
 ) -> str:
-    # Constructing the blocklist first makes a missing file fatal before any DB writes.
-    blocklist = Blocklist(root / "blocklist.txt")
+    run_id = str(uuid4())
+    if llm is None or embedding is None:
+        real_llm, real_embedding = live_clients()
+        llm, embedding = llm or real_llm, embedding or real_embedding
+    audit_start = len(getattr(llm, "audit", []))
+    with job_lock(
+        engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
+    ) as holder:
+        try:
+            return process_locked(engine, config, run_id, root, llm, embedding, holder)
+        except BaseException:
+            with Session(engine) as session:
+                run = session.get(CrawlRun, run_id)
+                if run is not None:
+                    run.status = "processing_failed"
+                    audit = list(getattr(llm, "audit", []))[audit_start:]
+                    run.metrics = {
+                        **run.metrics,
+                        "audit": audit,
+                        "llm_cost": sum(float(item.get("cost", 0)) for item in audit),
+                    }
+                    session.commit()
+            raise
+
+
+def process_locked(
+    engine: Engine,
+    config: Configuration,
+    run_id: str,
+    root: Path,
+    llm: LLMClient | None,
+    embedding: EmbeddingClient | None,
+    holder: str,
+) -> str:
     if llm is None or embedding is None:
         real_llm, real_embedding = live_clients()
         llm = llm or real_llm
         embedding = embedding or real_embedding
     settings = config.pipeline
+    job_audit_start = len(getattr(llm, "audit", []))
     missing = settings.extraction["missing_value"]
     review_flag = settings.extraction["review_flag"]
-    oldest = utcnow() - timedelta(days=settings.prefilter["max_age_days"])
-    run_id = str(uuid4())
     with Session(engine) as session:
         snapshot = config.model_dump(mode="json")
         snapshot["runtime"] = {
@@ -71,7 +110,7 @@ def run_processing(
         }
         run = CrawlRun(id=run_id, fixture=False, status="processing", config=snapshot)
         session.add(run)
-        session.flush()
+        session.commit()
         metrics: dict[str, Any] = {
             "pending": 0,
             "too_old": 0,
@@ -80,7 +119,11 @@ def run_processing(
             "llm_errors": 0,
             "unverified": 0,
             "deferred": 0,
+            "filtered_out": 0,
+            "filter_review": 0,
             "llm_cost": 0.0,
+            "cached_enrichments": 0,
+            "reused_articles": 0,
             # Raw documents entering processing per collection stream (BRD Sheet 2).
             "streams": {},
         }
@@ -89,43 +132,62 @@ def run_processing(
             session.scalars(
                 select(RawDocument)
                 .join(CrawlRun, CrawlRun.id == RawDocument.run_id)
-                .outerjoin(Article, Article.id == RawDocument.id)
-                .where(CrawlRun.fixture.is_(False), Article.id.is_(None))
+                .where(CrawlRun.fixture.is_(False))
             )
         )
         members: dict[str, list[RawDocument]] = {}
+        eligible_scopes: dict[str, list[str]] = {}
+        source_streams: dict[str, str] = {}
         vectors: dict[str, list[float]] = {}
         for raw in pending:
-            metrics["pending"] += 1
+            article = session.get(Article, raw.id)
+            metrics["pending"] += int(article is None)
             source = session.get(SourceRow, raw.source_id)
             funnel = metrics["streams"].setdefault(
                 source.stream if source else missing, {"pending": 0, "too_old": 0, "articles": 0}
             )
-            funnel["pending"] += 1
-            published = parse_date(raw.details.get("published"))
-            if published is not None and published < oldest:
+            funnel["pending"] += int(article is None)
+            assessment = screen_raw(raw, config)
+            raw.details = {**raw.details, "relevance_filter": assessment.model_dump()}
+            if "too_old" in assessment.reasons:
                 metrics["too_old"] += 1
                 funnel["too_old"] += 1
+            if not assessment.eligible_scopes:
+                metrics["filtered_out"] += 1
+                metrics["filter_review"] += int(assessment.status == "review")
                 continue
-            vector = embedding.embed(raw.text[: int(settings.embedding["max_chars"])])
+            eligible_scopes[raw.id] = assessment.eligible_scopes
+            if source is not None:
+                source_streams[raw.id] = source.stream
+            published = parse_date(raw.details.get("published"))
+            vector = (
+                article.embedding
+                if article
+                else embedding.embed(raw.text[: int(settings.embedding["max_chars"])])
+            )
             if len(vector) != settings.embedding["dimensions"]:
                 raise ValueError("Embedding dimension mismatch")
-            story_id = assign_story(session, raw.id, vector, config)
-            session.add(
-                Article(
-                    id=raw.id,
-                    story_id=story_id,
-                    title=str(raw.details.get("title", missing)),
-                    language=str(raw.details.get("language", missing)),
-                    published_at=published,
-                    embedding=vector,
-                )
+            story_id = (
+                article.story_id if article else assign_story(session, raw.id, vector, config)
             )
+            if article is None:
+                session.add(
+                    Article(
+                        id=raw.id,
+                        story_id=story_id,
+                        title=str(raw.details.get("title", missing)),
+                        language=str(raw.details.get("language", missing)),
+                        published_at=published,
+                        embedding=vector,
+                    )
+                )
             session.flush()
             members.setdefault(story_id, []).append(raw)
             vectors.setdefault(story_id, vector)
-            metrics["articles"] += 1
-            funnel["articles"] += 1
+            metrics["articles"] += int(article is None)
+            metrics["reused_articles"] += int(article is not None)
+            funnel["articles"] += int(article is None)
+        session.commit()
         publication: dict[str, bool] = {}
         gate: dict[str, list[dict[str, Any]]] = {}
         for pack in config.domains:
@@ -136,11 +198,32 @@ def run_processing(
                 domain = Domain(id=pack.domain_id, name=pack.name, pack=pack.model_dump())
                 session.add(domain)
                 session.flush()
-            # Keyword hints from collection decide which stories are worth an LLM call.
+            # Recompute eligibility from raw text; stale collection hints are not trusted.
             candidates = [
                 story_id
                 for story_id, docs in members.items()
-                if any(pack.domain_id in doc.details.get("candidate_scopes", []) for doc in docs)
+                if any(pack.domain_id in eligible_scopes[doc.id] for doc in docs)
+            ]
+            signatures = {
+                story: input_signature(
+                    [doc for doc in members[story] if pack.domain_id in eligible_scopes[doc.id]],
+                    pack,
+                    config,
+                    llm,
+                )
+                for story in candidates
+            }
+            cached = {
+                story: cached_enrichment(session, story, pack.domain_id, signatures[story])
+                for story in candidates
+            }
+
+            candidates = [
+                story
+                for story in candidates
+                if not finished_input(
+                    session, cached[story], domain.published_run_id, signatures[story]
+                )
             ]
             # Prefer stories covered by more publishers, then the most recent ones.
             candidates.sort(
@@ -152,37 +235,67 @@ def run_processing(
                 ),
                 reverse=True,
             )
-            metrics["deferred"] += max(0, len(candidates) - settings.llm.max_stories_per_scope)
-            candidates = candidates[: settings.llm.max_stories_per_scope]
+            reusable = [story for story in candidates if cached[story] is not None]
+            fresh = [story for story in candidates if cached[story] is None]
+            metrics["deferred"] += max(0, len(fresh) - settings.llm.max_stories_per_scope)
+            covered_streams: set[str] = set()
+            first_by_stream = []
+            remaining = []
+            for story_id in fresh:
+                candidate_streams = {
+                    source_streams[doc.id]
+                    for doc in members[story_id]
+                    if doc.id in source_streams and pack.domain_id in eligible_scopes[doc.id]
+                }
+                if candidate_streams - covered_streams:
+                    first_by_stream.append(story_id)
+                    covered_streams.update(candidate_streams)
+                else:
+                    remaining.append(story_id)
+            candidates = (
+                reusable + (first_by_stream + remaining)[: settings.llm.max_stories_per_scope]
+            )
             rubric = config.rubrics[pack.domain_id].text
             budget = settings.llm.max_input_chars - len(rubric) - PROMPT_OVERHEAD_CHARS
             streams: set[str] = set()
             errors = 0
             for story_id in candidates:
-                docs = members[story_id]
+                docs = [
+                    doc for doc in members[story_id] if pack.domain_id in eligible_scopes[doc.id]
+                ]
                 lead = max(docs, key=lambda doc: len(doc.text))
                 related = [doc for doc in docs if doc is not lead][
                     : settings.llm.max_documents_per_story - 1
                 ]
                 # Split the input budget so the LLM can compare reports for contradictions.
                 share = (budget - RELATED_OVERHEAD_CHARS * len(related)) // (1 + len(related))
-                metrics["llm_attempts"] += 1
+                cost_before = float(getattr(llm, "cost", 0))
+                audit_start = len(getattr(llm, "audit", []))
                 try:
-                    result = enrich(
-                        llm,
-                        lead.text[:share],
-                        pack,
-                        lead.canonical_url,
-                        rubric,
-                        [(doc.canonical_url, doc.text[:share]) for doc in related],
-                    )
+                    ensure_lock(session, "processing", holder)
+                    cached_row = cached[story_id]
+                    if cached_row is not None:
+                        result = cached_output(cached_row)
+                        metrics["cached_enrichments"] += 1
+                    else:
+                        metrics["llm_attempts"] += 1
+                        result = enrich(
+                            llm,
+                            lead.text[:share],
+                            pack,
+                            lead.canonical_url,
+                            rubric,
+                            [(doc.canonical_url, doc.text[:share]) for doc in related],
+                        )
                     if not result.verified:
                         metrics["unverified"] += 1
                         raise ValueError("LLM output was not verified against the source")
                 except ValueError as exc:
                     errors += 1
                     metrics["llm_errors"] += 1
-                    logger.warning("Story %s held for %s: %s", story_id, pack.domain_id, exc)
+                    logger.warning(
+                        "Story %s held for %s (%s)", story_id, pack.domain_id, type(exc).__name__
+                    )
                     session.add(
                         EnrichmentRun(
                             id=str(uuid4()),
@@ -191,11 +304,19 @@ def run_processing(
                             run_id=run_id,
                             model=str(getattr(llm, "model", type(llm).__name__)),
                             prompt_version=settings.llm.prompt_version,
-                            cost=0.0,
+                            cost=max(0.0, float(getattr(llm, "cost", cost_before)) - cost_before),
                             valid=False,
-                            result={"error": str(exc)},
+                            result={
+                                "error_type": type(exc).__name__,
+                                "input_signature": signatures[story_id],
+                                "audit": list(getattr(llm, "audit", []))[audit_start:],
+                            },
                         )
                     )
+                    metrics["llm_cost"] += max(
+                        0.0, float(getattr(llm, "cost", cost_before)) - cost_before
+                    )
+                    session.commit()
                     continue
                 metrics["llm_cost"] += result.cost
                 session.add(
@@ -208,9 +329,14 @@ def run_processing(
                         prompt_version=result.prompt_version,
                         cost=result.cost,
                         valid=True,
-                        result=result.model_dump(),
+                        result={
+                            "output": result.model_dump(),
+                            "input_signature": signatures[story_id],
+                            "audit": list(getattr(llm, "audit", []))[audit_start:],
+                        },
                     )
                 )
+                session.commit()
                 if result.relevance == 0:
                     continue
                 sources = [session.get(SourceRow, doc.source_id) for doc in docs]
@@ -269,6 +395,7 @@ def run_processing(
             session.flush()
             select_diverse(session, domain.id, run_id, vectors, config)
             gate[domain.id] = []
+            ensure_lock(session, "processing", holder)
             publication[domain.id] = publish_scope(
                 session,
                 domain,
@@ -277,12 +404,27 @@ def run_processing(
                 errors,
                 len(candidates),
                 config,
-                blocklist,
                 gate[domain.id],
             )
             if not publication[domain.id]:
                 logger.warning("Scope %s held; dashboard keeps the previous period", domain.id)
+            session.commit()
         run.status = "published" if publication and all(publication.values()) else "held"
-        run.metrics = {**metrics, "publication": publication, "gate": gate}
+        verification_errors = Counter(
+            check["error_kind"]
+            for item in list(getattr(llm, "audit", []))[job_audit_start:]
+            for check in item.get("claim_checks", [])
+            if not check["supported"] or check["error_kind"] != "none"
+        )
+        run.metrics = {
+            **metrics,
+            "publication": publication,
+            "gate": gate,
+            "verification_errors": dict(verification_errors),
+            "global_verification_rejections": sum(
+                item.get("verification_supported") is False
+                for item in list(getattr(llm, "audit", []))[job_audit_start:]
+            ),
+        }
         session.commit()
     return run_id

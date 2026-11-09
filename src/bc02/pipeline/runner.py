@@ -41,7 +41,7 @@ from bc02.pipeline.processing import (
 )
 from bc02.pipeline.progress import CollectionProgress, ProgressCallback
 from bc02.pipeline.report import stream_totals
-from bc02.policy.gate import Blocklist, PolicyClient, PolicyDenied
+from bc02.policy.gate import PolicyClient, PolicyDenied, check_url
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,17 @@ logger = logging.getLogger(__name__)
 def assign_story(session: Session, raw_id: str, vector: list[float], config: Configuration) -> str:
     """Join the first recent story above the merge threshold, or start a new one."""
     story_id = raw_id
-    for prior in session.scalars(select(Article)):
+    raw = session.get(RawDocument, raw_id)
+    assert raw is not None
+    run = session.get(CrawlRun, raw.run_id)
+    assert run is not None
+    prior_articles = session.scalars(
+        select(Article)
+        .join(RawDocument, RawDocument.id == Article.id)
+        .join(CrawlRun, CrawlRun.id == RawDocument.run_id)
+        .where(CrawlRun.fixture == run.fixture)
+    )
+    for prior in prior_articles:
         prior_story = session.get(Story, prior.story_id)
         assert prior_story is not None
         created = prior_story.created_at
@@ -112,7 +122,6 @@ def publish_scope(
     errors: int,
     attempts: int,
     config: Configuration,
-    blocklist: Blocklist,
     checks: list[dict[str, Any]] | None = None,
 ) -> bool:
     """Publish only when every check passes; `checks` receives each result for operators."""
@@ -124,13 +133,6 @@ def publish_scope(
         )
     )
     gate = config.pipeline.publish_gate
-    blocked = 0
-    for row in rows:
-        for url in row.links:
-            try:
-                blocklist.check(url)
-            except PolicyDenied:
-                blocked += 1
     error_rate = errors / attempts if attempts else 1.0
     coverage = sum(bool(row.links) for row in rows) / len(rows) if rows else 0.0
     results = [
@@ -156,13 +158,6 @@ def publish_scope(
             f">= {gate.min_story_link_coverage}",
             bool(rows) and coverage >= gate.min_story_link_coverage,
         ),
-        (
-            "blocked_urls",
-            "URL thuộc danh sách cấm",
-            blocked,
-            f"<= {gate.blocked_domains_allowed}",
-            blocked <= gate.blocked_domains_allowed,
-        ),
     ]
     if checks is not None:
         checks.extend(
@@ -183,16 +178,15 @@ def run_fixture(
     embedding: EmbeddingClient | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> str:
-    # Constructing the blocklist first makes a missing file fatal before any DB writes.
-    blocklist = Blocklist(root / "blocklist.txt")
     # Explicit fixture jobs must remain offline even on hosts configured with real providers.
     llm = llm or FakeLLMClient()
     embedding = embedding or FakeEmbeddingClient()
     run_id = str(uuid4())
     with Session(engine) as session, httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        if session.scalar(select(CrawlRun.id).where(CrawlRun.fixture.is_(False)).limit(1)):
+            raise ValueError("Fixture jobs cannot run in a database containing live runs")
         client = PolicyClient(
             http,
-            blocklist,
             config.pipeline.crawler,
             os.getenv("CONTACT_EMAIL", ""),
             sleep=lambda _: None,
@@ -259,7 +253,7 @@ def run_fixture(
                         metrics["rejected"] += 1
                         continue
                     url = canonicalize(document.url)
-                    blocklist.check(url)
+                    check_url(url)
                     content_hash = hashlib.sha256(text.encode()).hexdigest()
                     raw_id = hashlib.sha256((url + content_hash).encode()).hexdigest()
                     raw = session.get(RawDocument, raw_id)
@@ -414,7 +408,6 @@ def run_fixture(
                 errors,
                 len(grouped),
                 config,
-                blocklist,
                 gate[domain.id],
             )
         run.status = "published" if all(publication.values()) and publication else "held"

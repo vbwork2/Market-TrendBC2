@@ -1,0 +1,244 @@
+---
+version: alpha
+name: "demo.edufun.ai-inspired"
+description: "A design system measured from demo.edufun.ai on 2026-11-06. Inspired by it, not affiliated with it."
+colors:
+  background: "#f5efe0"
+  text: "#35426e"
+  surface-inverse: "#35426e"
+  text-inverse: "#f5efe0"
+  primary: "#35426e"
+  primary-foreground: "#f5efe0"
+  heading: "#35426e"
+  surface: "#f5efe0"
+  border: "#35426e"
+  text-muted: "#35426e"
+  accent: "#c83538"
+  focus: "#c83538"
+typography:
+  h1:
+    fontFamily: "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 32px
+    fontWeight: 800
+    lineHeight: 1.65
+    letterSpacing: -0.02em
+  body-lg:
+    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.65
+  h2:
+    fontFamily: "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 24px
+    fontWeight: 800
+    lineHeight: 1.333333
+    letterSpacing: -0.02em
+  body:
+    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.65
+  overline:
+    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 13px
+    fontWeight: 600
+    lineHeight: 1.5
+    letterSpacing: 0.08em
+  label:
+    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 700
+    lineHeight: 1.65
+  button:
+    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontSize: 15px
+    fontWeight: 700
+    lineHeight: 1.65
+rounded:
+  sm: 4px
+  none: 0px
+spacing:
+  "1": 4px
+  "2": 8px
+  "3": 12px
+  "4": 16px
+  "5": 20px
+  "6": 24px
+  "8": 32px
+  "12": 48px
+  "16": 64px
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.primary-foreground}"
+    typography: "{typography.button}"
+    rounded: "{rounded.none}"
+    padding: "12px 24px"
+    height: 51px
+  input:
+    backgroundColor: transparent
+    textColor: "{colors.text}"
+    typography: "{typography.button}"
+    rounded: "{rounded.none}"
+    padding: "10px 12px"
+    height: 47px
+  band-inverse:
+    backgroundColor: "{colors.surface-inverse}"
+    textColor: "{colors.text-inverse}"
+  page:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text}"
+    typography: "{typography.body}"
+  navigation:
+    backgroundColor: transparent
+    height: 60px
+---
+
+# BC02 editorial design system
+
+Inspired by [demo.edufun.ai](https://demo.edufun.ai), not affiliated with it.
+Reviewed on 06/11/2026 in Asia/Bangkok at 1440px and 390px. The home,
+leaderboard and cohort routes all redirect to the same public sign-in screen.
+Six visits describe viewport and color-scheme variations of that screen, not six
+independent pages. No account, authenticated dashboard or private data was accessed.
+
+## Overview
+
+Use an ivory page with navy type and ruled section boundaries. The heading is
+Bricolage Grotesque at weight 800; interface text is Inter Tight. The signature is
+a printed-journal rhythm: compact uppercase labels, strong headings, straight
+rules and square controls. The sidebar pairs an original BC02 logo with the
+“Market Trends” title. The mark uses ascending ivory bars on the red accent.
+
+## Colors
+
+- `{colors.background}` / `{colors.surface}` = `#f5efe0`: page, sidebar and fields.
+- `{colors.text}` / `{colors.heading}` / `{colors.border}` = `#35426e`: navy ink,
+  body copy, headings, rules and primary buttons. Ink on ivory has 8.49:1 contrast.
+- `{colors.primary-foreground}` / `{colors.text-inverse}` = `#f5efe0`: text on navy.
+- `{colors.accent}` / `{colors.focus}` = `#c83538`: sidebar logo, short section labels,
+  active-tab underline and focus. Red on ivory has 4.55:1 contrast.
+- `{colors.text-muted}` stays navy; preserve readable contrast for metadata.
+- `dashboard.css` derives a 5% ink wash and a 24% ink border tint for dense panels.
+  These are BC02 adaptations, not separately measured source colors.
+
+The source exposes a gold accent `#d2ae6d` in its stylesheet, but it was not visible
+in the inspected screen; it is not promoted into the working palette. No chart
+palette was measured. Existing BC02 native charts use the primary token.
+
+## Typography
+
+- `{typography.h1}`: 32px, Bricolage Grotesque 800, line-height 1.65,
+  tracking -0.02em, as measured on the sign-in heading.
+- `{typography.body}` / `{typography.body-lg}`: 16px, Inter Tight 400,
+  line-height 1.65, sentence case. The initial heuristic incorrectly treated
+  uppercase navigation as body text; the visible paragraph is the reference.
+- `{typography.overline}`: 13px/600, line-height 1.5, tracking 0.08em, uppercase.
+- `{typography.label}`: 14px/700 for form labels, as measured.
+- `{typography.button}`: 15px/700, line-height 1.65, as measured on the main button.
+- `{typography.h2}`: 24px/800 is a BC02 adaptation using the source stylesheet's
+  24px size step; it was not a rendered secondary heading on the sign-in screen.
+  The initial mobile h2=32px guess was the main heading misclassified, not evidence
+  of a responsive type change.
+
+Both fonts are free under the SIL Open Font License. Local WOFF2 subsets cover
+Latin, extended Latin and Vietnamese. Font files, source URLs and licenses live
+in `design-system/fonts/`. Runtime CSS embeds them; browsers make no font requests.
+Use the same font sizes on phone and desktop. Use tabular numerals for metrics.
+
+## Layout
+
+Use a 4px grid: 4, 8, 12, 16, 20, 24 and 64px were measured. BC02 adds 32 and 48px
+as grid multiples for workspace gutters and sections. The measured desktop
+container is 1392px. Align headings, rules, tables and form edges to one content
+axis. Keep the operational sidebar; the source's centered sign-in layout is not
+a suitable replacement for dashboard navigation. Use 16px phone gutters.
+
+## Elevation & Depth
+
+The reference has no measured box shadows. Keep dashboard cards and fields flat;
+separate content with navy rules and a subtle ink wash. Do not introduce floating
+white cards, glossy gradients or decorative shadows.
+
+## Shapes
+
+The measured button and text input are square. Use `{rounded.none}` for buttons,
+fields, cards, notices and navigation. `{rounded.sm}` = 4px was measured only on
+the compact cohort selector. Use 1px rules and 2px major section rules.
+
+## Components
+
+Primary buttons use navy fill and ivory text, with a 1px navy border, square
+corners and a 51px minimum height. The source's 159px horizontal button padding
+comes from a fixed-width login form. BC02 uses 24px horizontal padding so labels
+fit reusable actions; this is an explicit adaptation.
+
+Inputs are transparent, navy-bordered and at least 47px tall. Preserve their
+labels and visible red focus outline. Navigation rows retain native radio inputs
+for keyboard use; the selected row has navy fill, ivory text and a red left rule.
+Metric blocks and stage cards use rules instead of rounded tiles. The hero uses
+a red overline, a 32px heading and explanatory text between two navy rules.
+
+## Do's and Don'ts
+
+### Do
+
+- Read the provenance before describing which parts were measured.
+- Use CSS tokens for all new colors, fonts, sizes and radii.
+- Keep article summaries in sentence case, with source links and the AI notice.
+- Preserve the existing two scopes, publish gate, navigation and real-data behavior.
+- Use meaningful labels and keyboard focus for every interactive control.
+
+### Don't
+
+- Do not reuse the source's brand assets, copy, logo or texture image.
+- Do not imitate the source's stamp artwork.
+- Do not turn body paragraphs into uppercase captions.
+- Do not add a dark theme without a separately approved design.
+- Do not present unpublished summaries or fixture records as real reports.
+
+## Motion
+
+No transitions were measured. Controls respond immediately. The Giới thiệu page
+uses a short, staggered entrance for feature cards, with motion disabled when the
+system requests reduced motion.
+
+## Iconography & Graphics
+
+No inline SVG icons, imagery, videos or canvases were measured. Giới thiệu and the
+sidebar use local line icons beside visible labels. The sidebar icons inherit the
+label color for selected and unselected states. The icons are decorative.
+Reference screenshots are retained locally only for comparison.
+
+## Responsive Behavior
+
+The public sign-in screen retains its type scale at 390px. BC02 keeps Streamlit's
+sidebar behavior and stacks its existing content on narrow screens. The 760px
+workspace gutter breakpoint is a BC02 adaptation, not a measured source breakpoint.
+Primary actions retain a usable minimum height; long Vietnamese headings wrap.
+
+## Known Gaps
+
+The authenticated site, cohort contents, actual leaderboard and cards behind
+sign-in were unavailable. All three tested routes showed the same sign-in page.
+A dark-mode preference produced the same ivory screen; no dark theme was extracted.
+The source's paper grain is visible but deliberately not copied. No product data
+or business logic can be inferred from this design measurement.
+
+## Files
+
+- `design-system/roles.json`: reviewed roles; regenerate tokens from this file.
+- `design-system/tokens.css`: shared CSS variables, loaded globally by Streamlit.
+- `design-system/theme.css`: Tailwind v4 equivalent for future consumers.
+- `design-system/design.tokens.json`: W3C tokens.
+- `design-system/dashboard.css`: BC02 component recipes and documented adaptations.
+- `design-system/brand-mark.svg`: the sidebar logo, using the accent and inverse text colors.
+- `design-system/fonts.css`, `fonts/`: local licensed fonts.
+- `design-system/preview.html`: token and component catalog.
+- `design-system/comparison.html`: public source and real BC02 screenshots side by side.
+- `design-system/source/`: local measurements and visual QA, excluded from Git/Docker.
+
+The wheel bundles runtime styles, fonts and the logo using Hatch force-include.
+The Docker build copies these assets before building the wheel. CSS does not depend on the
+process working directory. Streamlit's native theme colors are mirrored in
+`.streamlit/config.toml` and checked against the tokens by offline tests.

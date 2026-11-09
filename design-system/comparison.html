@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC02 / Design comparison</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="fonts.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-background); color: var(--color-text); font: var(--text-body)/var(--text-body--line-height) var(--font-sans); }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4); border-bottom: var(--border-width) solid var(--color-border); padding: var(--space-5) var(--space-6); }
+.wordmark { background: var(--color-accent); color: var(--color-text-inverse); padding: var(--space-1) var(--space-3); font-family: var(--font-display); font-weight: var(--text-h1--font-weight); }
+a { color: inherit; text-underline-offset: var(--space-1); }
+main { padding: var(--space-6); }
+h1 { font: var(--text-h1--font-weight) var(--text-h1)/var(--text-h1--line-height) var(--font-display); letter-spacing: var(--text-h1--letter-spacing); margin: 0; }
+p { margin: var(--space-2) 0 var(--space-5); }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-6); }
+figure { margin: 0; min-width: 0; }
+figcaption { border-top: var(--border-width) solid var(--color-border); padding: var(--space-3) 0; font-weight: var(--text-label--font-weight); }
+figure img { width: 100%; height: auto; display: block; border: var(--border-width) solid var(--color-border); }
+small { display: block; margin-top: var(--space-2); }
+.phone { margin-top: var(--space-12); }
+.phone img { max-width: 390px; }
+@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } main { padding: var(--space-4); } }
+</style>
+</head>
+<body>
+<header><div><span class="wordmark">BC02</span> DESIGN REVIEW / 06.11.2026</div><nav><a href="http://127.0.0.1:8502/?page=Kho%20b%C3%A0i%20%C4%91%C3%A3%20c%C3%A0o" target="_blank" rel="noopener">Mở demo thật</a> &nbsp; / &nbsp; <a href="https://demo.edufun.ai" target="_blank" rel="noopener">Mở trang tham chiếu</a> &nbsp; / &nbsp; <a href="preview.html">Xem token</a></nav></header>
+<main>
+<h1>Từ trang tham chiếu đến BC02</h1>
+<p>Nền kem, chữ xanh mực, Bricolage Grotesque và Inter Tight; chuyển thành không gian làm việc nội bộ. Inspired by demo.edufun.ai, not affiliated.</p>
+<div class="pair">
+<figure><figcaption>01 / EDUFUN · Giao diện công khai</figcaption><img src="source/screens/desktop-home-1.jpg" alt="Ảnh màn hình đăng nhập công khai Edufun ở 1440 pixel"><small>Các đường dẫn được đo đều chuyển về đăng nhập. Chưa xem dashboard phía sau tài khoản.</small></figure>
+<figure><figcaption>02 / BC02 · Demo với dữ liệu thật</figcaption><img src="source/check/bc02-desktop.png" alt="Ảnh dashboard BC02 đã áp dụng font, màu, viền và nút theo thiết kế đo được"><small>Ảnh chụp tại thời điểm kiểm tra. Số liệu trong demo đang chạy có thể thay đổi.</small></figure>
+</div>
+<div class="pair phone">
+<figure><figcaption>03 / EDUFUN · Điện thoại, 390px</figcaption><img src="source/screens/phone-auth-signin-1.jpg" alt="Giao diện nguồn trên điện thoại"></figure>
+<figure><figcaption>04 / BC02 · Điện thoại, 390px</figcaption><img src="source/check/bc02-phone.png" alt="Dashboard BC02 trên điện thoại"></figure>
+</div>
+</main>
+</body></html>

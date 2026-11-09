@@ -24,7 +24,6 @@ from bc02.pipeline.collect import run_collection
 
 def configure_ai(monkeypatch):
     values = {
-        "BLOCKLIST_APPROVED": "true",
         "LLM_PROVIDER": "openai",
         "OPENAI_API_KEY": "offline-secret",
         "OPENAI_MODEL": "offline-model",
@@ -60,7 +59,7 @@ def offline_workflow(tmp_path, monkeypatch, streams=3):
         )
     ]
     config.sources.review_status = "approved"
-    body = "Dịch vụ ở cữ và chăm sóc sau sinh tại nhà được nhiều gia đình quan tâm. " * 8
+    body = "Trung tâm ở cữ ra mắt gói dịch vụ chăm sóc sau sinh tại nhà cho gia đình. " * 8
 
     def handle(request):
         if request.url.path == "/robots.txt":
@@ -83,13 +82,14 @@ def offline_workflow(tmp_path, monkeypatch, streams=3):
         def __init__(self, **kwargs):
             super().__init__(transport=httpx.MockTransport(handle))
 
-    monkeypatch.setattr(controls.httpx, "Client", OfflineHTTP)
+    monkeypatch.setattr(httpx, "Client", OfflineHTTP)
 
     def collect(*args, **kwargs):
         kwargs["root"] = root
         return run_collection(*args, **kwargs, output_dir=tmp_path / "crawl", sleep=lambda _: None)
 
     monkeypatch.setattr(controls, "run_collection", collect)
+    monkeypatch.setattr(controls, "check_connection", lambda config: {"ok": True})
     monkeypatch.setattr(processing, "live_clients", lambda: (VerifiedLLM(), FakeEmbeddingClient()))
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     return root, config
@@ -99,10 +99,12 @@ def test_web_button_runs_collection_ai_gate_download_and_feedback(engine, tmp_pa
     offline_workflow(tmp_path, monkeypatch)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app.button(key="go-Vận hành").click().run()
     assert not app.button(key="start_workflow").disabled
     app.button(key="start_workflow").click().run()
     assert not app.exception
     assert app.status[0].state == "complete"
+    assert sum(item.value == "Qua publish gate ở lượt gần nhất" for item in app.caption) == 2
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(RawDocument)) == 3
         assert session.scalar(select(func.count()).select_from(Article)) == 3
@@ -137,6 +139,14 @@ def test_workflow_with_one_stream_is_held_and_has_no_report(engine, tmp_path, mo
         assert not any(run.metrics["publication"].values())
     with pytest.raises(ValueError, match="publish gate"):
         published_report(engine, config)
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app.button(key="go-Vận hành").click().run()
+    assert not app.exception
+    assert sum("Bị giữ" in item.value for item in app.caption) == 2
+    assert sum("Chưa có kỳ thật để hiển thị" in item.value for item in app.markdown) == 2
+    app.button(key="go-Báo cáo").click().run()
+    assert not app.exception and not app.get("download_button")
 
 
 def test_workflow_prechecks_ai_before_collection_and_releases_lock(engine, monkeypatch):
@@ -155,6 +165,24 @@ def test_workflow_prechecks_ai_before_collection_and_releases_lock(engine, monke
     assert not lock.locked()
     with lock, pytest.raises(PermissionError, match="lượt thu thập hoặc xử lý khác"):
         run_dashboard_workflow(engine, load_config())
+
+
+def test_workflow_blocks_collection_when_embedding_is_unreachable(engine, monkeypatch):
+    import bc02.dashboard.collection as controls
+
+    configure_ai(monkeypatch)
+
+    def unreachable(config):
+        raise httpx.ConnectError("Offline embedding service")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Must check the embedding connection before collecting")
+
+    monkeypatch.setattr(controls, "check_connection", unreachable)
+    monkeypatch.setattr(controls, "run_collection", forbidden)
+    with pytest.raises(PermissionError, match="BGE-M3 chưa sẵn sàng"):
+        run_dashboard_workflow(engine, load_config())
+    assert not collection_lock(engine.url.render_as_string(hide_password=False)).locked()
 
 
 def test_workflow_processing_failure_keeps_collection_and_allows_retry(
@@ -213,7 +241,6 @@ def test_reader_search_and_pagination_reset_after_filter(engine, monkeypatch):
     config = load_config()
     config.pipeline.dashboard.stories_per_page = 1
     monkeypatch.setattr(configuration, "load_config", lambda: config)
-    monkeypatch.setenv("BLOCKLIST_APPROVED", "true")
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     app.sidebar.radio[0].set_value("Danh sách tin").run()

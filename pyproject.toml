@@ -6,13 +6,22 @@ build-backend = "hatchling.build"
 name = "bc02"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.41,<2", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4"]
+dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.41,<2", "pandas>=1.5.3,<4", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4", "lxml>=5,<7"]
 
 [project.optional-dependencies]
+# Chromium is installed separately: python -m playwright install chromium
+browser = ["playwright>=1.48,<2"]
 dev = ["ruff>=0.9,<1", "mypy>=1.14,<2", "pytest>=8,<10", "pre-commit>=4,<5", "types-PyYAML", "types-requests", "types-openpyxl"]
 
 [project.scripts]
 bc02 = "bc02.cli:main"
+
+[tool.hatch.build.targets.wheel.force-include]
+"design-system/brand-mark.svg" = "bc02/dashboard/design_system/brand-mark.svg"
+"design-system/tokens.css" = "bc02/dashboard/design_system/tokens.css"
+"design-system/dashboard.css" = "bc02/dashboard/design_system/dashboard.css"
+"design-system/fonts.css" = "bc02/dashboard/design_system/fonts.css"
+"design-system/fonts" = "bc02/dashboard/design_system/fonts"
 
 [tool.ruff]
 target-version = "py312"
@@ -26,7 +35,7 @@ python_version = "3.12"
 strict = true
 files = ["src/bc02"]
 [[tool.mypy.overrides]]
-module = ["feedparser.*", "readability.*", "apscheduler.*", "pgvector.*"]
+module = ["feedparser.*", "lxml.*", "readability.*", "apscheduler.*", "pgvector.*", "playwright.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

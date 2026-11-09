@@ -65,11 +65,20 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
             ]
         )
         st.subheader("Email báo cáo hằng tuần")
-        deliveries = session.scalars(
-            select(ReportDelivery)
-            .where(ReportDelivery.fixture == demo)
-            .order_by(ReportDelivery.week.desc())
+        deliveries = list(
+            session.scalars(
+                select(ReportDelivery)
+                .where(ReportDelivery.fixture == demo)
+                .order_by(ReportDelivery.week.desc())
+            )
         )
+        unresolved = [item.week for item in deliveries if item.status != "sent"]
+        if unresolved:
+            st.warning(
+                "Cần đối soát giao báo cáo tuần "
+                + ", ".join(unresolved)
+                + ". Hệ thống không tự gửi lại để tránh trùng email."
+            )
         st.dataframe(
             [
                 {
@@ -79,6 +88,11 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
                     "File": item.file_name or "",
                     "Số người nhận": item.recipients,
                     "Kênh gửi": item.transport,
+                    "Trạng thái giao": {
+                        "sent": "Đã giao cho kênh gửi",
+                        "pending": "Đang gửi hoặc bị gián đoạn",
+                        "uncertain": "Chưa rõ kết quả, cần đối soát",
+                    }.get(item.status, item.status),
                 }
                 for item in deliveries
             ]

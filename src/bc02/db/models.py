@@ -1,4 +1,4 @@
-"""Nine application tables with per-scope, per-period publication snapshots."""
+"""Application tables: publication snapshots per scope and period, plus the crawl frontier."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -130,6 +130,7 @@ class ReportDelivery(Base):
     # Only the count: recipient addresses stay in the environment.
     recipients: Mapped[int] = mapped_column(default=0)
     transport: Mapped[str]
+    status: Mapped[str] = mapped_column(default="sent")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -142,3 +143,36 @@ class Feedback(Base):
     value: Mapped[str]
     sender: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CrawlUrl(Base):
+    """Crawl frontier: one row per canonical link, with why it was kept or dropped.
+
+    Holds metadata only (no article text), so link-level funnels and EDA survive reruns.
+    """
+
+    __tablename__ = "crawl_urls"
+    canonical_url: Mapped[str] = mapped_column(String, primary_key=True)
+    source_id: Mapped[str] = mapped_column(String, index=True)
+    stream: Mapped[str]
+    status: Mapped[str] = mapped_column(String, index=True)
+    reason: Mapped[str] = mapped_column(default="")
+    title: Mapped[str] = mapped_column(default="")
+    published: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    date_source: Mapped[str] = mapped_column(default="")
+    attempts: Mapped[int] = mapped_column(default=0)
+    raw_id: Mapped[str | None]
+    run_id: Mapped[str]
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JobLock(Base):
+    """Cross-process lock so the scheduler, CLI and dashboard never crawl at the same time."""
+
+    __tablename__ = "job_locks"
+    name: Mapped[str] = mapped_column(String, primary_key=True)
+    holder: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

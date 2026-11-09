@@ -7,8 +7,8 @@ headless = true
 
 [theme]
 base = "light"
-primaryColor = "#137766"
-backgroundColor = "#f6f7f3"
-secondaryBackgroundColor = "#e9eee7"
-textColor = "#19352f"
+primaryColor = "#35426e"
+backgroundColor = "#f5efe0"
+secondaryBackgroundColor = "#f5efe0"
+textColor = "#35426e"
 font = "sans serif"

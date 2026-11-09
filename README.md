@@ -1,16 +1,58 @@
 # BC02 developer workspace
 
+Spec MVP tổng hợp: [docs/MVP_spec.md](docs/MVP_spec.md) — phạm vi, yêu cầu, kiến trúc,
+nghiệm thu, trạng thái triển khai và các quyết định còn thiếu. Bản 1.2 rà soát ngày 05/11/2026;
+Mục 12 ghi bằng chứng kiểm tra và thứ tự hoàn thiện công cụ thu thập.
+
 Nền Python 3.12 cho pipeline tuần và dashboard Streamlit. Dashboard và job tuần
 chạy dữ liệu thật; thiếu điều kiện thì báo lỗi hoặc khóa chức năng, không thay bằng mock.
 Fixture chỉ dùng trong test, `make dry-run` và lệnh `fixture` gọi tường minh. Tài liệu bàn giao gốc ở
 [docs/handoff.md](docs/handoff.md); quyết định sản phẩm nằm trong `docs/open_decisions.md`.
+Tài liệu theo chủ đề: [Playwright](docs/playwright.md), [kế hoạch EDA](docs/eda_plan.md),
+[rà soát nguồn 04/11/2026](docs/source_review_2026-11-04.md).
+
+Kế hoạch tiếp theo: [hai hướng triển khai BC02](docs/implementation/README.md), gồm bước thực hiện, bộ đo, nghiên cứu và lựa chọn local/API, SFT/DPO. Hướng A ưu tiên hoàn thiện MVP; hướng B nghiên cứu sau khi có nhãn người.
+
+Rà soát MVP và phần còn thiếu ngày 06/11: [checklist hoàn thiện](docs/implementation/07_mvp_review.md).
+`make test` dùng thư mục tạm `data/pytest` để chạy trên Windows; có thể ghi đè bằng
+`PYTEST_ARGS`. `dry-run` và `fixture` dùng `TEST_DATABASE_URL` (mặc định
+`sqlite:///data/bc02_test.db`), bắt buộc khác `DATABASE_URL` và có `test` trong tên DB/file.
+Fixture bị từ chối nếu DB đã chứa lượt thật; không dùng để làm đầy dashboard thật.
+`run.cmd report-status` hoặc `make report-status` chỉ đọc ledger giao báo cáo, không migrate
+hay gửi thư. Trang Vận hành hiển thị trạng thái và cảnh báo tuần cần đối soát.
+
+Ngày 06/11/2026 đã triển khai A0: `run.cmd eda` (hoặc `make eda`) đọc DB được chọn bởi
+`DATABASE_URL`, tạo báo cáo Markdown/JSON và CSV trong `data/eda/<ngày>/<lượt>/`.
+Lệnh không migration, gọi mạng/AI, sửa dữ liệu hay gửi email. Kho SQLite cũ chưa có frontier
+vẫn đọc được; không tự tạo DB khi đường dẫn sai. Tham số nằm ở `eda` trong `config/pipeline.yaml`.
+Mẫu `review_samples.csv` giữ nhãn người để trống; trạng thái lọc không phải nhãn chuẩn.
+Metadata quyết định từng lượt crawl mới nằm ở `data/crawl/<run_id>.links.jsonl`, tách khỏi
+JSONL metadata bài đã lưu; không có toàn văn. Xem [kết quả A0](docs/eda_review_2026-11-06.md).
+
+A1–A3 có lệnh thực nghiệm riêng: `run.cmd evaluation-prepare` tạo bộ tham chiếu local;
+`run.cmd evaluate --dataset "PATH_TO_ITEMS_JSONL"` replay F0 offline, thêm `--ai` để OpenAI
+chấm theo rubric và `--semantic` khi BGE-M3 local đã sẵn sàng. Mặc định không đọc split test,
+không ghi DB hoặc publish. `run.cmd source-audit` kiểm tra metadata RSS CDC/NHK qua policy.
+Kết quả AI ghi rõ `origin: ai`; chưa có nhãn người thì chưa có precision/recall nghiệm thu.
+Lệnh, ngân sách, đầu ra và giới hạn ở [triển khai A1–A3](docs/implementation/05_a1_a3_execution.md).
+
+A4/A5 đã có truy vết claim về URL/đoạn nguồn, kiểm chứng theo claim, tái xử lý bài lỗi/hoãn
+và cache kết quả verified của kỳ bị giữ. CLI/web/scheduler dùng chung khóa DB cho xử lý và
+delivery. Migration **0007** thêm trạng thái ledger trước khi gửi: `pending`, `sent`,
+`uncertain`; trạng thái chưa rõ không tự gửi lại trong tuần. CLI tự migrate trước job;
+DB cũ dùng trực tiếp qua API cần `make migrate` trước khi xử lý/báo cáo.
+[Chi tiết A4/A5 và demo](docs/implementation/06_a4_a5_execution.md).
 
 ## Web app và luồng E2E
 
-- **Luồng E2E**: bấm **Chạy toàn bộ luồng E2E** để thu thập từ nguồn đã duyệt,
+- **Giới thiệu**: trang mở đầu mô tả phạm vi, đối tượng sử dụng, đầu ra và các
+  chức năng. Có lối tắt sang Vận hành và Tổng quan kỳ.
+- **Vận hành → Chạy pipeline**: bấm **Chạy toàn bộ luồng E2E** để thu thập từ nguồn đã duyệt,
   xử lý bằng OpenAI/BGE-M3 thật, kiểm tra publish gate và chuẩn bị báo cáo. Cả lượt
-  giữ chung khóa với nút chạy từng bước trong dashboard. Cấu hình của cả hai bước
-  được kiểm tra trước khi thu thập; lỗi AI vẫn giữ dữ liệu đã thu để chạy lại bước AI.
+  giữ chung khóa với nút chạy từng bước trong dashboard. Hệ thống kiểm tra cấu hình và
+  thử kết nối BGE-M3 trước khi thu thập. Nếu xử lý AI lỗi, bài đã thu vẫn có thể dùng
+  để chạy lại bước AI. Trang hiển thị gate của lượt gần nhất và kỳ Dashboard/Excel
+  đang dùng cho từng scope, kèm lối mở Báo cáo tuần.
 - **Thu thập dữ liệu**: chỉ chạy thu thập, xem kho bài đầu vào, kết quả từng nguồn và
   danh sách nguồn được cấu hình. Không gọi AI. Nút tiếp tục mở trang Xử lý AI.
 - **Xử lý AI**: chỉ xử lý các bài đã thu; xem kết quả, lỗi, chi phí và kiểm tra kết nối
@@ -22,7 +64,7 @@ Fixture chỉ dùng trong test, `make dry-run` và lệnh `fixture` gọi tườ
   kỳ, chiều, quốc gia, ngôn ngữ, tầng nguồn; sắp xếp và phân trang. Các thẻ tin có
   link đối chiếu, cờ kiểm tra và phản hồi lưu DB. Số tin mỗi trang nằm trong
   `dashboard.stories_per_page` tại `config/pipeline.yaml`.
-- **Xu hướng** và **Vận hành**: số liệu, lịch sử thật trong DB.
+- **Xu hướng** và **Vận hành → Nhật ký**: số liệu, lịch sử thật trong DB.
 - **Báo cáo**: tải Excel hai sheet và email `.eml` đính kèm cùng file, chỉ lấy kỳ
   hiện hành đã qua publish gate của từng scope. Tải xuống không dùng bộ lọc thư viện,
   không gửi SMTP và không chiếm lượt gửi email hằng tuần. Email xem trước không có
@@ -30,8 +72,9 @@ Fixture chỉ dùng trong test, `make dry-run` và lệnh `fixture` gọi tườ
 
 Các nút bị khóa có lý do cụ thể. Không có dữ liệu đạt gate thì hiện trạng thái trống;
 không tự nạp dữ liệu mẫu. Thu thập/xử lý trong giao diện hiện chạy đồng bộ: giữ trang
-mở khi đang chạy. Khóa chưa dùng chung với CLI, scheduler hoặc nhiều tiến trình.
-Các chức năng có trang riêng trong sidebar; trang E2E chỉ điều phối chạy toàn bộ và
+mở khi đang chạy. Từ A5 ngày 06/11, thu thập/xử lý/delivery dùng khóa DB chung cho
+CLI, scheduler và các tiến trình dashboard; từng loại job có khóa riêng.
+Các chức năng có trang riêng trong sidebar. Vận hành điều phối chạy toàn bộ và
 hiển thị tiến trình. Chuyển trang không tự chạy job. Kết quả đã thu/xử lý vẫn nằm trong
 DB và có thể xem khi mở trang tương ứng.
 
@@ -44,9 +87,11 @@ nhà cung cấp embedding khác. Xem [model chính thức](https://huggingface.c
 Cấu hình `compose.embedding.yml` dùng image CPU chính thức của
 [Hugging Face TEI](https://huggingface.co/docs/text-embeddings-inference/supported_models),
 chạy một request mỗi lần, giới hạn 4 CPU / 6 GB RAM và chỉ mở cổng loopback.
-Đây là cấu hình khởi động để không dùng VRAM của RTX 3050; chưa đo tốc độ hay bộ nhớ
-trên máy người dùng. Lần đầu cần tải Docker image và model vài GB; cache model nằm
-trong Docker volume và được giữ qua lần khởi động sau.
+Ngân sách warm-up mặc định là 4.096 token (`BGE_M3_MAX_BATCH_TOKENS`). Mức 8.192
+token từng làm tiến trình hết RAM khi khởi động trên máy pilot. Giới hạn thấp hơn
+có thể khiến TEI cắt ngắn đầu vào dài. Cấu hình CPU không dùng VRAM của RTX 3050.
+Lần đầu cần tải Docker image và model vài GB. Docker volume giữ cache model qua
+các lần khởi động.
 
 Mở Docker Desktop với Linux containers, rồi chạy trong CMD:
 
@@ -70,8 +115,9 @@ sau khi đổi `.env`, rồi chạy `run.cmd embedding-check` hoặc nút **Ki�
 BGE-M3** trên trang Xử lý AI. Lệnh gửi một chuỗi kiểm tra cố định đến endpoint và
 kiểm tra vector 1024 chiều hữu hạn; không crawl hay gọi OpenAI.
 
-Nguồn hiện vẫn chỉ đủ 1/3 luồng theo gate. BGE-M3 hoạt động không làm thay đổi
-điều kiện xuất bản; kỳ thiếu luồng vẫn bị giữ và chưa có Excel nếu chưa từng có kỳ đạt.
+Cấu hình hiện có bốn luồng nguồn đang bật. Publish gate vẫn cần ít nhất ba luồng có tin
+qua xử lý phù hợp **cho từng scope**; bật đủ connector chưa chứng minh đạt gate.
+BGE-M3 hoạt động không thay đổi điều kiện xuất bản; kỳ thiếu luồng vẫn bị giữ.
 
 ## Chạy bằng CMD trên Windows
 
@@ -116,14 +162,47 @@ Lệnh này không cần DB, BGE-M3 hay crawl. HTTP 401 báo kiểm tra key, 403
 
 ```bat
 set "DATABASE_URL=sqlite:///data/bc02.db"
-set "BLOCKLIST_APPROVED=true"
 run.cmd dashboard
 ```
 
-Blocklist và các nguồn đang bật đã được người dùng xác nhận trong phiên ngày 03/11/2026.
+Trang **Kho bài đã cào** là hub kiểm tra đầu vào: tìm tiêu đề/nguồn/URL, lọc đồng thời
+nguồn, ngôn ngữ, luồng, khu vực nguồn, scope sơ bộ, kết quả lọc, trạng thái AI và khoảng
+ngày thu thập. Mặc định hiện mọi trạng thái, có thẻ bài hoặc bảng, sắp xếp và phân trang.
+Lọc trên toàn bộ metadata trong DB trước khi phân trang, không giới hạn ở preview 100 dòng.
+Nút làm mới chỉ đọc lại DB; nút xóa bộ lọc trả về toàn kho. Không tự chạy crawler hay AI.
+Link trực tiếp: `http://127.0.0.1:8501/?page=Kho%20b%C3%A0i%20%C4%91%C3%A3%20c%C3%A0o`.
+
+Giao diện demo dùng phong cách editorial đo từ phần công khai của
+[demo.edufun.ai](https://demo.edufun.ai): nền kem, chữ xanh mực, điểm nhấn đỏ,
+Inter Tight và Bricolage Grotesque. Quy tắc và giới hạn phép đo nằm trong
+[DESIGN.md](DESIGN.md); token và CSS nằm trong `design-system/`.
+Font có giấy phép OFL và được đóng gói cục bộ. Khi sửa theme, khởi động lại
+Streamlit để tránh module/CSS còn trong cache của phiên cũ.
+Mở `design-system/preview.html` để xem token và thành phần;
+`design-system/comparison.html` đặt ảnh nguồn cạnh demo thật sau khi chụp QA.
+Ảnh và dữ liệu đo trong `design-system/source/` chỉ lưu local, không đưa vào Git/Docker.
+
+Để xem riêng 1.200 bài thật từ lượt kiểm tra crawler ngày 05/11 (không gộp vào DB cũ):
+
+```bat
+set "DATABASE_URL=sqlite:///data/crawl_smoke_test_20261105.db"
+run.cmd dashboard
+```
+
+DB này chỉ tồn tại trên máy đã chạy lượt kiểm tra. Không tự tạo dữ liệu mẫu nếu kho trống.
+Hub chỉ hiển thị metadata, không hiện toàn văn hay tóm tắt chưa xuất bản.
+
+Ngày 06/11/2026 bổ sung cộng đồng công khai theo yêu cầu người dùng: Mamari QA, Hello Bacsi
+(sức khỏe phụ nữ, nuôi dạy con), MarryBaby chăm sóc mẹ sau sinh. Trong hub, lọc **Luồng thu thập →
+Mạng xã hội / Cộng đồng** hoặc chọn nguồn tương ứng. Crawler chỉ giữ nội dung bài chính,
+không lưu câu trả lời/bình luận hoặc thông tin tài khoản. Bài quá 42 ngày hay dưới 200 ký tự
+vẫn bị loại theo cấu hình. [Rà soát và giới hạn từng nền tảng](docs/social_source_review_2026-11-06.md).
+
+Các nguồn đang bật đã được người dùng xác nhận; blocklist đã bỏ ngày 05/11/2026.
 Dashboard in URL thực tế trong cửa sổ CMD, mặc định bắt đầu từ cổng 8501 và có thể chọn
 cổng kế tiếp khi cổng đang bận. Giữ cửa sổ mở; nhấn Ctrl+C để dừng.
-`run.cmd` không có đối số cũng mở dashboard. Chạy `run.cmd crawl` để thu thập thật.
+`run.cmd` không có đối số cũng mở dashboard. Chạy `run.cmd crawl` để thu thập thật một lượt,
+`run.cmd crawl-loop` để thu thập liên tục 2 giờ/lần, `run.cmd crawl-status` để xem frontier.
 
 Để xử lý đủ pipeline bằng OpenAI thật, cấu hình thêm dịch vụ BGE-M3 của bạn:
 
@@ -134,8 +213,8 @@ BGE_M3_URL=http://127.0.0.1:8080
 
 Endpoint này phải là server BGE-M3 đang chạy, hỗ trợ `POST /embed` và trả vector 1024 chiều.
 Sau đó chạy `run.cmd process` để xử lý bài đã thu, hoặc `run.cmd live` để crawl rồi xử lý.
-`openai-check` thành công chưa xác nhận BGE-M3 hoặc publish gate; nguồn hiện chỉ có 1/3 luồng
-nên kết quả thật vẫn có thể bị giữ. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
+`openai-check` thành công chưa xác nhận BGE-M3 hoặc publish gate. Cấu hình nguồn đã có đủ 3 luồng
+nhưng scope chỉ publish khi cả 3 luồng có bài phù hợp qua xử lý. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
 
 ## Khởi động trên Windows 11
 
@@ -166,7 +245,7 @@ docker compose exec pipeline python -m alembic upgrade head
 
 PostgreSQL 16 có pgvector tại localhost:5432; dashboard tại
 http://127.0.0.1:8501. Dashboard container tự migrate trước khi mở, không nạp fixture.
-Không chia sẻ cổng ra mạng. Dashboard chỉ mở khi `BLOCKLIST_APPROVED=true`.
+Không chia sẻ cổng ra mạng.
 Biến cũ `DEMO_MODE` không còn chọn dữ liệu mẫu trên dashboard hay `make report`.
 
 Trong trang **Thu thập dữ liệu**, bấm **Chạy thu thập thật** để đọc các nguồn đã bật. Thanh tiến
@@ -177,8 +256,7 @@ nguồn, ngày đăng/thu thập, ngôn ngữ, scope gợi ý và trạng thái 
 Giới hạn số dòng ở `dashboard.collected_preview_rows` trong `config/pipeline.yaml`.
 Đây là dữ liệu đầu vào để kiểm tra, chưa phải tóm tắt đã qua publish gate; không hiện toàn văn.
 
-Nút **Chạy thu thập thật** chỉ mở khi đọc được blocklist,
-`BLOCKLIST_APPROVED=true`, danh sách nguồn có `review_status: approved` và có
+Nút **Chạy thu thập thật** chỉ mở khi danh sách nguồn có `review_status: approved` và có
 nguồn đang bật. Nút chỉ thu thập vào kho thô, không tự gọi LLM hoặc
 publish. User-Agent luôn có tên BC02. `CONTACT_EMAIL` là email liên hệ tùy chọn
 cho chủ website; để trống vẫn thu thập được. Biến này không phải danh sách nhận báo cáo.
@@ -186,8 +264,8 @@ Nút **Xử lý AI thật và kiểm tra publish gate** gọi pipeline hiện c�
 `LLM_PROVIDER=openai`, API key, model, đơn giá dương và `EMBEDDING_PROVIDER=bge_m3`
 kèm `BGE_M3_URL`. Không có fallback sang fake LLM hoặc fake embedding.
 Hai tab trong cùng tiến trình dashboard không được chạy thu thập hoặc xử lý đồng
-thời trên cùng DB. Giữ tab mở trong lúc chạy; chưa có hàng đợi nền hay khóa dùng
-chung với scheduler/CLI hoặc giữa nhiều tiến trình dashboard.
+thời trên cùng DB. Thu thập còn giữ khóa `collection` trong bảng `job_locks`, dùng chung với
+scheduler, CLI và các tiến trình dashboard khác: khi lượt định kỳ đang chạy, nút báo bận.
 
 Để migrate từ máy host, đặt `DATABASE_URL` như `.env.example`, rồi `make migrate`.
 CLI và `run.cmd` tự nạp `.env` tại thư mục dự án; biến đã đặt trong CMD/môi trường
@@ -199,9 +277,10 @@ DB local, thay trước khi vận hành. Không commit `.env`.
 `make dry-run` mặc định migrate DB SQLite riêng `data/bc02_test.db`, chạy đủ hai
 scope và ghi snapshot. Để kiểm chứng pgvector, đặt `TEST_DATABASE_URL` trỏ đến
 PostgreSQL database có tên chứa `test`, rồi chạy lại. CI dùng PostgreSQL thật.
-Không xóa hay reset DB khi chạy lại. `make migrate` tạo 10 bảng nghiệp vụ và bảng
-quản lý phiên bản `alembic_version`. Sau khi kéo code mới, chạy lại `make migrate` trước
-khi mở dashboard; migration 0004 thêm các cột Sheet 1 vào `story_domains`, 0005 thêm bảng `report_deliveries`.
+Không xóa hay reset DB khi chạy lại. `make migrate` tạo 10 bảng nghiệp vụ, frontier
+`crawl_urls`, khóa `job_locks` và bảng quản lý phiên bản `alembic_version`. Sau khi kéo code mới,
+chạy lại `make migrate` trước khi mở dashboard; migration 0004 thêm các cột Sheet 1 vào
+`story_domains`, 0005 thêm bảng `report_deliveries`, 0006 thêm `crawl_urls` và `job_locks`.
 
 Tạo database test một lần bằng `docker compose exec postgres createdb -U bc02 bc02_test`,
 rồi đặt `TEST_DATABASE_URL=postgresql+psycopg://bc02:bc02_local@127.0.0.1:5432/bc02_test`
@@ -218,46 +297,87 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make test` | Unit, integration offline |
 | `make config` | Kiểm tra YAML, rubric, tham chiếu và trọng số |
 | `make dry-run` | E2E fixture vào DB test, email và file Excel vào `data/outbox`, `data/reports` |
-| `make crawl` | Thu thập thật từ nguồn RSS/web_list có `enabled: true` |
+| `make crawl` | Một lượt thu thập thật từ nguồn RSS/sitemap/web_list có `enabled: true` |
+| `make crawl-loop` | Thu thập liên tục: một lượt ngay, sau đó mỗi `crawler.poll_interval_minutes` |
+| `make crawl-status` | Số link trong frontier theo nguồn và trạng thái |
+| `make browser-setup` | Cài Playwright và Chromium cho nguồn `render_js: true` (tùy chọn) |
+| `make filter` | Lọc lại kho bài thật theo scope và tín hiệu thị trường, giữ nguyên văn bản gốc |
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý |
 | `make live` | `crawl` rồi `process` trong một lệnh |
 | `make report` | Tạo Excel và email tuần này từ dữ liệu thật đã publish; mặc định ghi email vào outbox |
 
 `make crawl` chỉ thu thập và lưu bài thô vào `raw_documents` (chưa enrich, chưa publish,
-nên dashboard không hiển thị). Mọi request đi qua policy gate: blocklist kể cả sau
-redirect, chặn host nội bộ (IP riêng, localhost, hostname một nhãn), robots.txt,
-2 giây mỗi domain, 403 dừng nguồn, 429 theo `Retry-After`. Một bài lỗi chỉ bỏ bài đó.
-Lệnh từ chối chạy khi `BLOCKLIST_APPROVED` khác `true`; muốn chạy thử khi chưa duyệt
-thì truyền `make crawl CRAWL_ARGS=--allow-unapproved-blocklist`. Mỗi lần chạy ghi
-thêm `data/crawl/<run_id>.jsonl` gồm tiêu đề, URL, ngày đăng và scope khớp từ khóa.
+nên dashboard không hiển thị). Mọi request đi qua policy gate: chặn host không public kể cả sau
+redirect (IP riêng, IP viết tắt như `127.1`, localhost, hostname một nhãn, hostname phân giải
+ra địa chỉ nội bộ), robots.txt (trang lỗi HTML/JSON coi như không đọc được), 2 giây mỗi domain
+kể cả khi chạy song song, 403 dừng nguồn, 429 theo `Retry-After`. Mỗi lần chạy ghi thêm
+`data/crawl/<run_id>.jsonl` gồm tiêu đề, URL, ngày đăng và scope khớp từ khóa.
 `CONTACT_EMAIL` có thể để trống; nếu điền thì được thêm vào User-Agent.
+
+Cách bộ thu thập chạy (tham số trong `crawler` của `config/pipeline.yaml`):
+
+- Tối đa `max_workers` nguồn chạy song song; mỗi domain vẫn 1 yêu cầu/2 giây.
+- Frontier `crawl_urls` giữ mỗi link một dòng với trạng thái `stored`, `too_old`, `too_short`,
+  `off_topic`, `denied`, `gone`, `failed` hoặc `budget`. Link đã xong không tải lại; `budget`
+  (vượt `max_items_per_source`) và `failed` (dưới `max_fetch_attempts`) được lấy lại ở lượt sau,
+  kể cả khi feed đã trôi mất link đó.
+- `discovery_filter: none` tải mọi bài trong cửa sổ tuổi; lọc scope ở `filter`/`process`.
+  Nguồn có `discovery_filter: scope_hints` chỉ tải mục có tiêu đề khớp scope.
+- Ngày đăng: feed hoặc news sitemap trước, sau đó meta `article:published_time`/JSON-LD của trang;
+  `details.date_source` ghi nguồn gốc ngày, ngày ở tương lai được gắn `date_flag: future`.
+- Một bài hoặc một nguồn lỗi không dừng lượt chạy: lượt có nguồn lỗi là `partial`, lỗi DB là
+  `failed`, lượt bị ngắt giữa chừng được đóng là `interrupted` ở lượt sau.
+- Connector: `rss` (gồm feed tìm kiếm Bing News, `unwrap_param: url` lấy link bài gốc),
+  `sitemap` (sitemap index, news sitemap, `include_paths`, `sitemap_children`) và `web_list`
+  (`page_url` + `max_pages` cho phân trang).
 
 Nguồn có `query_url` được đọc theo từng từ khóa trước feed chính (ví dụ tag feed
 `/tag/{query}/feed/`). Bài từ feed theo từ khóa vẫn phải khớp scope trên toàn văn.
 Trang Vận hành hiện `topical_rate` của từng nguồn để loại nguồn ít trúng chủ đề.
 
+Lọc dữ liệu đã cào trên trang **Thu thập dữ liệu → Bài đã thu → Lọc lại dữ liệu đã cào**,
+hoặc chạy `run.cmd filter` (`run.cmd filter --preview` chỉ xem thống kê, không ghi DB).
+Lệnh dùng `DATABASE_URL` như dashboard; nếu dashboard chạy SQLite local thì đặt cùng URL
+trước khi gọi, ví dụ `set DATABASE_URL=sqlite:///data/bc02.db` trong CMD.
+`make filter FILTER_ARGS=--preview` là lệnh tương ứng khi dùng Make.
+
+Bộ lọc chia bài thành **Ứng viên thị trường**, **Cần rà soát**, **Ngoài luồng xử lý**.
+Từ khóa scope trực tiếp (`filter_terms` trong domain pack) phải xuất hiện cùng đoạn với
+dấu hiệu dịch vụ/sản phẩm mới, đầu tư, giá/nhu cầu hoặc chính sách (`market_signals`).
+Từ khóa khám phá rộng như `maternal health` không tự đủ để vào scope. Cụm `sau sinh nhật`
+được bỏ qua khi dò `sau sinh`. Có scope nhưng thiếu tín hiệu thị trường thì giữ để rà soát.
+Đây là danh sách ứng viên theo từ khóa, chưa phải kết luận liên quan hoặc xu hướng;
+cần nhãn người để đo độ chính xác và khả năng bỏ sót ở E4/E9.
+
+Kết quả lưu trong metadata `relevance_filter`, có lý do từng scope và dấu vân tay cấu hình.
+Không xóa bài, không đổi kỳ đã publish, không gọi API hoặc gửi email. Đổi luật hoặc sang ngày
+mới thì UI yêu cầu lọc lại để tránh dùng kết quả cũ. Mặc định chỉ xem ứng viên; có bộ lọc nhóm,
+scope, tìm tiêu đề/URL và xem tất cả. Lọc trước giới hạn số hàng nên không che mất ứng viên cũ.
+Collector chấm sơ bộ bài mới; `process` luôn lọc lại nội dung trước embedding và AI, cả với
+bài cũ thiếu metadata. Bài cần rà soát/ngoài scope không chiếm ngân sách mô hình. Một cụm tin
+chỉ gửi các bài đủ điều kiện cho scope đang chấm. Công thức ranking và publish gate giữ nguyên.
+
 `make process` chỉ publish tin đã được LLM kiểm chứng lần hai với bài gốc
 (`LLM_PROVIDER=openai`, đặt các biến `OPENAI_*` theo `.env.example`). Client giả
 không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị giữ lại. Mỗi kỳ gọi LLM
 tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
-Scope cần ít nhất 3 luồng nguồn mới được publish; chỉ có RSS thì kỳ thật bị giữ.
+Scope cần ít nhất 3 luồng nguồn có bài phù hợp mới được publish.
 
-Pipeline container chạy cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack;
-bỏ qua lượt chạy khi `BLOCKLIST_APPROVED` khác `true`, ngược lại chạy `crawl` rồi `process`
-và báo cáo thật. Job fixture kiểm thử phải gọi tường minh, không chạy trên DB nghiệp vụ.
-Dashboard chỉ mở khi `BLOCKLIST_APPROVED=true`.
+Pipeline container (`schedule`) thu thập ngay khi khởi động rồi mỗi 2 giờ; lượt đang chạy thì lượt
+kế bị bỏ qua. Cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack chạy `process` rồi báo cáo
+thật trên kho đã tích lũy. Job fixture kiểm thử phải gọi tường minh, không chạy trên DB nghiệp vụ.
+Sheet 2 đếm link duy nhất xuất hiện lần đầu trong 7 ngày gần nhất theo luồng.
 
 ## Kiến trúc và giới hạn
 
-`connectors/` chứa protocol discover/fetch và bốn parser fixture. `policy/` kiểm
-blocklist trước mọi request và redirect, robots fail-closed, rate limit, 403/429.
+`connectors/` chứa protocol discover/fetch, connector RSS, sitemap, web_list và parser fixture.
+`policy/` kiểm host public trước mọi request và redirect, robots fail-closed, rate limit, 403/429.
 `adapters/` chứa protocol AI và fake clients. `pipeline/` thực hiện extract,
 normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 `story_domains` giữ điểm, chiều và snapshot riêng theo scope/kỳ. Publish pointer
-ở `domains` chỉ đổi khi đủ link, không có URL bị cấm, lỗi LLM dưới ngưỡng và đủ
-3 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
+ở `domains` chỉ đổi khi đủ link, lỗi LLM dưới ngưỡng và đủ 3 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
 
-Các trang **Luồng E2E**, **Thu thập dữ liệu**, **Xử lý AI** và **Kiểm tra xuất bản**
+Các trang **Vận hành**, **Thu thập dữ liệu**, **Xử lý AI** và **Kiểm tra xuất bản**
 đọc qua interface `FlowData` trong `dashboard/data.py`: nguồn,
 phễu thu thập, kho thô, xử lý AI, publish gate và kỳ đang hiển thị, kèm điều kiện chạy
 thật. `DatabaseFlowData` là bản cài đặt đọc DB và `config/`; backend khác chỉ cần cài
@@ -279,7 +399,7 @@ Không dùng điểm fixture làm bằng chứng chất lượng. Không có ret
 
 ## Đầu vào Tuần 1
 
-- Blocklist được duyệt; email liên hệ cho User-Agent là tùy chọn.
+- Email liên hệ cho User-Agent là tùy chọn; blocklist đã bỏ theo quyết định ngày 05/11/2026.
 - BO xác nhận hai scope/dashboard; Kinh doanh duyệt từ khóa, rubric, nguồn.
 - DPO duyệt điều khoản và lưu trữ 90 ngày; cung cấp BRD đầy đủ nếu có.
 - Nhà cung cấp LLM và web search được duyệt; secret cấp qua môi trường, không Git.

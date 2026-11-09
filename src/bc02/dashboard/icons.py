@@ -1,0 +1,39 @@
+"""Local line icons shared by the feature guide and sidebar."""
+
+from base64 import b64encode
+from collections.abc import Iterable
+
+import streamlit as st
+
+ICON_PATHS = {
+    "Giới thiệu": "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 11v5m0-8h.01",
+    "Kho bài đã cào": "M3 6h18v4H3zM5 10v9h14v-9m-9 4h4",
+    "Tổng quan kỳ": "M4 4h7v7H4zM15 4h5v7h-5zM4 15h7v5H4zM15 15h5v5h-5z",
+    "Thu thập dữ liệu": "M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5",
+    "Xử lý AI": "M12 2 9 9 2 12l7 3 3 7 3-7 7-3-7-3-3-7Z",
+    "Kiểm tra xuất bản": "M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3ZM8 12l3 3 5-5",
+    "Danh sách tin": "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    "Xu hướng": "M4 4v16h16M8 16v-4m4 4V8m4 8V5",
+    "Báo cáo": "M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6",
+    "Vận hành": "M3 12h4l3-7 4 14 3-7h4",
+}
+
+
+def icon_url(page: str, color: str) -> str:
+    # Use a data image so Streamlit's HTML sanitizer can keep the local vector.
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+        f'stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f'<path d="{ICON_PATHS[page]}"/></svg>'
+    )
+    return "data:image/svg+xml;base64," + b64encode(svg.encode()).decode()
+
+
+def render_navigation_icons(pages: Iterable[str]) -> None:
+    # Radio input values are option indexes. Generate rules from the widget's option order.
+    rules = "\n".join(
+        f'.st-key-navigation [data-testid="stRadioOption"]:has(input[value="{index}"]) '
+        f'{{ --nav-icon: url("{icon_url(page, "black")}"); }}'
+        for index, page in enumerate(pages)
+    )
+    st.html(f"<style>{rules}</style>")
