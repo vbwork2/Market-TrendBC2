@@ -1,5 +1,7 @@
 # BC02 – Thiết kế tool thu thập dữ liệu và kiến trúc MVP dashboard
 
+> **HISTORICAL ARCHITECTURE SNAPSHOT — NOT AN APPROVED TARGET DESIGN (as reviewed 09/11/2026).** Tài liệu này phản ánh trạng thái kiến trúc 02–03/11/2026; không coi điểm số, giả định về source coverage/quality hay thứ tự triển khai là đã được research kiểm chứng. Tài liệu chuẩn điều hướng: [docs/README.md](README.md), [requirements traceability](requirements_traceability.md), [research evidence](research_evidence.md), [evaluation protocol](evaluation_protocol.md), [implementation instructions](implementation_instructions.md). Không đổi production behavior chỉ theo bản thiết kế này.
+
 > Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
 
 > Cập nhật demo 03/11/2026: dashboard và job tuần dùng dữ liệu thật, không tự nạp fixture.
