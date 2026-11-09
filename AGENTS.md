@@ -16,12 +16,12 @@ Mọi công việc phải phân biệt **yêu cầu nghiệp vụ**, **quy đị
 6. `docs/implementation_instructions.md` + `docs/research_plan.md` — kế hoạch và instruction cập nhật code khi có kết quả thực nghiệm/phê duyệt.
 7. `docs/design.md` — ảnh chụp thiết kế tháng 11/2026, xem lịch sử hệ thống, không lấy làm đặc tả nghiệp vụ duy nhất.
 
-Xem [docs/README.md](docs/README.md) để phân loại vòng đời các tài liệu. MVP cố ý khác BRD một số điểm (dashboard, hai scope, nguồn social, ranking). **Không tự sửa sản phẩm theo BRD cũng không tự dùng khác biệt MVP để thay thế BRD**; ghi gap và xin quyết định đúng vai trò trước khi đổi.
+Xem [docs/README.md](docs/README.md) để phân loại vòng đời các tài liệu. **Người dùng đã chốt ngày 09/11/2026: MVP bắt buộc có đúng hai scope `o_cu` và `cham_soc_sau_sinh`, cùng dashboard Streamlit **và** Excel/email.** Đây là thay đổi MVP đã xác nhận so với BRD pilot; các khác biệt khác (social coverage, ranking) phải truy vết, xin duyệt đúng thẩm quyền. Không tự sửa BRD để che giấu khác biệt.
 
 ## Phạm vi MVP
 
 - Có đúng 2 scope: `o_cu` và `cham_soc_sau_sinh`.
-- Đầu ra là dashboard Streamlit nội bộ và file Excel 2 sheet gửi qua email hằng tuần (FR-07), lấy từ cùng dữ liệu đã qua publish gate.
+- Đầu ra MVP **bắt buộc cả hai**: dashboard Streamlit nội bộ **và** file Excel 2 sheet gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã qua publish gate. Không coi dashboard là tùy chọn hay thay thế email.
 - Nguồn gồm RSS, website cho phép thu thập, Naver Search API và một web search API đã duyệt.
 - Mỗi kỳ chạy là batch job hằng tuần trên Docker Compose.
 
