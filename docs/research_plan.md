@@ -4,7 +4,7 @@
 
 ## 1. Phạm vi và đầu ra
 
-**BRD AI-RPT-BC02 v1.1**: cập nhật tin tức thị trường ở cữ/chăm sóc sau sinh hằng tuần, từ bốn nhóm nguồn, qua extract → clean/dedup → summarize VN/assign exactly one dimension → rank → Excel hai sheet/email. Pilot gốc là ở cữ; scope thứ hai và dashboard là MVP deviation cần BO phê duyệt riêng.
+**BRD AI-RPT-BC02 v1.1**: cập nhật tin tức thị trường ở cữ/chăm sóc sau sinh hằng tuần, từ bốn nhóm nguồn, qua extract → clean/dedup → summarize VN/assign exactly one dimension → rank → Excel hai sheet/email. Pilot BRD gốc là ở cữ; **MVP đã được người dùng chốt ngày 09/11/2026 gồm hai scope `o_cu`, `cham_soc_sau_sinh` và dashboard Streamlit bên cạnh Excel/email**. Đây là quyết định phạm vi MVP, không phải giả thuyết chờ đánh giá; các thay đổi khác vẫn theo quy trình phê duyệt.
 
 Tham chiếu bắt buộc:
 - [BRD ↔ FR matrix](requirements_traceability.md): yêu cầu, gaps, acceptance.
@@ -27,20 +27,20 @@ Không triển khai trực tiếp bất cứ phương pháp mới nào chỉ vì
 | H7: summary VN source-grounded | P04 | FR-05 | current LLM + self-verification | independent claim/source evidence checks | unsupported claims/100, number/entity errors | bilingual human labels |
 | H8: seeding/claims flagged đúng | rubric evidence | FR-03/06 | current LLM seeding URLs | lexical+LLM rubric and human confirmation | precision/recall, ambiguous F1 | adjudicated seeding labels |
 | H6: phát hiện weak signals | P03/P10 | **optional, not BRD acceptance** | `trends.py` count ratio | BERTrend, bursts | expert-validated signals, lead time, false alarms | stable source mix, ≥8 comparable weeks |
-| H9: generalization 2 scopes | P05 | **MVP extension** | common config | per-scope calibration | per-scope NDCG/relevance | D1 and labels |
+| H9: generalization 2 scopes | P05 | **Required MVP quality validation** | common 2-scope config | per-scope calibration as optional candidate | per-scope NDCG/relevance, cross-scope leakage | labels for both scopes |
 
 **E6 và E9 không được dùng để trì hoãn FR-01–07**, cũng không được coi là bắt buộc trong BRD.
 
 ## 3. Thứ tự work packages
 
-1. **WP0 — Requirements & governance.** Khoá dataset/nguồn đã được duyệt; hoàn thiện D1–D6. Tách pilot và MVP deviation. Định nghĩa 4 luồng trong báo cáo và trạng thái thực của từng connector.
+1. **WP0 — Requirements & governance.** Khoá dataset/nguồn đã được duyệt; ghi nhận hai scope và dashboard là quyết định MVP đã chốt; giải quyết phần D1 về luồng nguồn và các D2–D6 chưa chốt. Định nghĩa 4 luồng trong báo cáo và trạng thái thực của từng connector.
 2. **WP1 / E1 — Collection coverage.** Cần làm sớm vì tất cả nguồn bật hiện cùng một stream; publish gate yêu cầu 3 streams. Benchmark yield nguồn được duyệt trước khi xét nhiều model.
 3. **WP2 / E2 — Extraction.** Đo source text và metadata gốc, đặc biệt publication dates, VI/ZH/KO/JA.
 4. **WP3 / E3 — Near duplicate vs same event vs independent corroboration.** Không lấy cosine score làm bằng chứng nhiều nguồn độc lập.
 5. **WP4 / E4,E7,E8 — Relevance & claim quality.** Filter cần recall; LLM cần citations chính xác và kiểm chứng độc lập, chỉ flag (không xóa) các tin quảng cáo trá hình/kiêng cữ có giá trị ngữ cảnh.
 6. **WP5 / E5 — Ranking.** So V0–V4, dùng đúng `as_of` thống nhất. Khi D3 chưa phê duyệt, không đổi weight.
-7. **WP6 — Delivery.** Đúng 2 sheets và email định kỳ/no-news, không thay bằng dashboard. D2/D5 trước SMTP thật.
-8. **WP7 / E6 — Optional trends.** Chỉ khi đủ lịch sử ổn định, đúng định nghĩa tín hiệu.
+7. **WP6 — Delivery & dashboard.** Kiểm thử cả hai đầu ra MVP bắt buộc: Excel 2 sheet/email định kỳ/no-news **và** dashboard Streamlit cho hai scope, đều qua publish gate. D2/D5 trước SMTP thật.
+8. **WP7 / E6 — Optional trends.** Chỉ khi đủ lịch sử ổn định, đúng định nghĩa tín hiệu. **E9 cross-scope regression là bắt buộc trong MVP**, thực hiện cùng E4/E5 và khi kiểm thử dashboard.
    
 Đây là thứ tự phụ thuộc kỹ thuật; E1 và E2 có thể xây bộ dữ liệu song song, nhưng không kết luận E3–E5 từ văn bản lỗi.
 
@@ -84,7 +84,7 @@ Không điền số đo giả. Khi có kết quả, tạo method decision record
 
 ## 7. Output nghiên cứu dự kiến
 
-- FR compliance report (acceptance evidence, còn thiếu D1–D6).
+- FR compliance report và MVP acceptance: **hai domain scopes + dashboard + Excel/email** (remaining source-stream D1, D2–D6 still tracked).
 - Báo cáo hiệu suất ingestion theo 4 stream, nguồn và ngôn ngữ.
 - Multilingual extraction benchmark & error heatmap.
 - Event grouping false merge/split report + independent-source audit.
