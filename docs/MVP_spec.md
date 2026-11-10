@@ -1,6 +1,6 @@
 # BC02 Market Trends — MVP Specification
 
-Phiên bản: 1.2. Ngày tổng hợp: 04/11/2026. Rà soát lại: 05/11/2026.
+Phiên bản: 1.4. Ngày tổng hợp: 04/11/2026. Rà soát lại: 05/11/2026. Đồng bộ phạm vi đã chốt và cấu hình nguồn: 09/11/2026. Chốt các điểm lệch tài liệu/code: 10/11/2026.
 
 Tài liệu này tổng hợp phạm vi, yêu cầu, thiết kế và trạng thái MVP để đọc tại một nơi.
 Đây là bản tổng hợp của các quyết định hiện có, không tự bổ sung phê duyệt, thay đổi phạm vi
@@ -9,13 +9,15 @@ số liệu crawl và thực nghiệm cũ được giữ theo đúng kỳ quan s
 
 ## 1. Nguồn và cách đọc
 
-Khi có mâu thuẫn, giữ thứ tự ưu tiên do dự án quy định:
+Khi có mâu thuẫn, giữ thứ tự ưu tiên do [AGENTS.md](../AGENTS.md) quy định:
 
-1. [AGENTS.md](../AGENTS.md): quy tắc bắt buộc và phạm vi được phép.
-2. [open_decisions.md](open_decisions.md): quyết định cập nhật, khác biệt với BRD, việc chờ chốt.
-3. [design.md](design.md): thiết kế chi tiết.
-4. [research_plan.md](research_plan.md): kế hoạch thực nghiệm và đánh giá.
-5. [BRD_BC02_requirements.pdf](BRD_BC02_requirements.pdf): yêu cầu nghiệp vụ gốc.
+1. [AGENTS.md](../AGENTS.md): an toàn, quyền hạn thay đổi và quy trình development.
+2. [BRD_BC02_requirements.md](BRD_BC02_requirements.md): yêu cầu nghiệp vụ gốc, bản chính từ 10/11/2026; [bản PDF](BRD_BC02_requirements.pdf) giữ làm bản lưu.
+3. [open_decisions.md](open_decisions.md): quyết định cập nhật, khác biệt với BRD, việc chờ chốt.
+4. [requirements_traceability.md](requirements_traceability.md): mapping FR-01–07 và khoảng trống.
+5. [research_evidence.md](research_evidence.md), [evaluation_protocol.md](evaluation_protocol.md): bằng chứng và cách kiểm chứng.
+6. [implementation_instructions.md](implementation_instructions.md), [research_plan.md](research_plan.md): kế hoạch thực hiện.
+7. [design.md](design.md): ảnh chụp thiết kế, xem lịch sử hệ thống.
 
 File này không thay đổi thứ tự ưu tiên trên. Giá trị cấu hình được đối chiếu tại ngày rà soát;
 khi cấu hình thay đổi hợp lệ, cần cập nhật lại bản tổng hợp. Hướng dẫn cài và chạy chi tiết ở
@@ -75,26 +77,26 @@ Ngoài MVP: chatbot hỏi đáp (BRD không có)
 
 | Bước | BRD | MVP | Nguồn |
 | --- | --- | --- | --- |
-| 1. Thu thập | Tự động theo lịch, 4 luồng (Mục 3.4), ghi số tin theo từng luồng (FR-01) | Liên tục 2 giờ/lần với frontier link, 3 luồng: `newsletter_website`, `web_crawl`, `search_engine`; ghi số liệu theo nguồn và luồng | BRD (điều chỉnh): thiếu luồng mạng xã hội, xem Mục 3.3 |
+| 1. Thu thập | Tự động theo lịch, 4 luồng (Mục 3.4), ghi số tin theo từng luồng (FR-01) | Liên tục 2 giờ/lần với frontier link, 4 luồng: `newsletter_website`, `web_crawl`, `search_engine`, `social_community`; ghi số liệu theo nguồn và luồng | BRD (điều chỉnh): `social_community` chỉ có 4 trang cộng đồng công khai cho phép thử ngày 06/11, không có nền tảng mạng xã hội lớn, xem Mục 3.3 |
 | 2. Trích xuất | Văn bản, ngày đăng, link gốc, thông số sản phẩm, phản hồi nổi bật; chỉ lấy text (FR-02) | Trafilatura/Readability theo ngôn ngữ; LLM trích thông số sản phẩm và phản hồi nổi bật theo schema; không lấy ảnh/video | BRD |
 | 3. Lọc | Gộp tin trùng, loại tin rác, seeding, tin cũ, tin lạc chủ đề; áp blocklist DPO/VinSOC (FR-03, FR-04) | Không áp blocklist (bỏ ngày 05/11/2026, lệch FR-04); chặn host không public kể cả sau redirect; lọc tuổi tin, độ dài, URL chuẩn + hash; lọc scope và tín hiệu thị trường; gộp tin bằng embedding; giữ tin nghi seeding, gắn cờ/trừ điểm và không tính bài nghi seeding là nguồn độc lập | BRD (điều chỉnh): giữ nội dung nghi quảng cáo theo AGENTS.md; bộ lọc thị trường là cách thực hiện thêm, cần đo E4 |
 | 4. Tóm tắt + chiều thông tin | Tóm tắt tiếng Việt chỉ dựa bài gốc, có link nguồn, gắn 1 trong 4 chiều (FR-05) | LLM trích xuất theo JSON schema rồi gọi lần hai để kiểm chứng với bài gốc; lưu model, phiên bản prompt, chi phí | BRD; bước kiểm chứng lần hai là cách thực hiện thêm trong MVP |
 | 5. Xếp hạng | Điểm độ mới + điểm số nguồn độc lập − điểm trừ nguồn kém tin cậy (FR-06, Mục 3.5) | `0,4R + 0,3F + 0,3S − P` (V2), đa dạng hóa theo chiều; công thức gốc giữ làm V1 để so sánh | BRD (điều chỉnh): thêm điểm độ liên quan R, chờ D3 |
 | Publish gate | Không có; BRD nhắc ngưỡng chất lượng D4 ở Mục 7.2 nhưng file thiếu mục này | Mỗi scope chỉ xuất bản khi đạt điều kiện (Mục 7); không đạt thì giữ kỳ cũ | Thêm trong MVP, tạm thay D4 |
 | 6. Gửi | Email kèm Excel hằng tuần; người dùng xem, phản hồi, chọn tin dùng (FR-07, Mục 4) | Excel 2 sheet + email; phản hồi Hữu ích/Không hữu ích/Chọn dùng trên dashboard | BRD; kênh phản hồi trên dashboard là điều chỉnh |
-| Dashboard | Ngoài phạm vi, để giai đoạn sau (Mục 2.3) | Streamlit nội bộ chín trang, đọc cùng snapshot đã publish với Excel | Thêm trong MVP; người dùng chọn ngày 03/11/2026, chờ BO duyệt |
-| Trang Xu hướng | Không có bước phân tích xu hướng; "phân tích chuyên sâu" ngoài phạm vi (Mục 2.3) | Đếm tin đã publish theo tuần và `topics`; ghi "Chưa đủ dữ liệu" khi lịch sử ngắn; không kết luận hay khuyến nghị | Thêm trong MVP, chờ BO chốt |
+| Dashboard | Ngoài phạm vi, để giai đoạn sau (Mục 2.3) | Streamlit nội bộ, đọc cùng snapshot đã publish với Excel; bắt buộc cùng với Excel/email, không thay thế email | Thêm trong MVP; người dùng chốt là đầu ra bắt buộc ngày 09/11/2026 |
+| Trang Xu hướng | Không có bước phân tích xu hướng; "phân tích chuyên sâu" ngoài phạm vi (Mục 2.3) | Đếm tin đã publish theo tuần và `topics`; ghi "Chưa đủ dữ liệu" khi lịch sử ngắn; không kết luận hay khuyến nghị | Thêm trong MVP; thuộc dashboard bắt buộc. Nhãn Tăng/Giảm là thử nghiệm E6, không phải điều kiện nghiệm thu (chốt 10/11/2026) |
 | EDA | Không có | Phân tích chỉ đọc kho để đề xuất chỉnh nguồn/luật lọc (`eda_plan.md`); không phải bước của kỳ chạy | Thêm trong MVP |
 
 ### 3.2. Hạng mục phải có
 
 | Hạng mục | Phạm vi MVP | Nguồn |
 | --- | --- | --- |
-| Chủ đề / scope | Hai scope: `o_cu` (Ở cữ) và `cham_soc_sau_sinh` (Chăm sóc sau sinh). Một tin có thể thuộc cả hai, điểm và snapshot riêng từng scope | BRD (điều chỉnh): pilot BRD chỉ có ở cữ; thêm chăm sóc sau sinh theo AGENTS.md |
+| Chủ đề / scope | Hai scope: `o_cu` (Ở cữ) và `cham_soc_sau_sinh` (Chăm sóc sau sinh). Một tin có thể thuộc cả hai, điểm và snapshot riêng từng scope | BRD (điều chỉnh): pilot BRD chỉ có ở cữ; người dùng chốt hai scope ngày 09/11/2026 |
 | Nội dung theo dõi | Tin, xu hướng mới về ở cữ, dịch vụ và sản phẩm chăm sóc sau sinh, trong nước và quốc tế | BRD Mục 2.3 |
 | Ngôn ngữ | Đầu vào Việt, Anh, Trung, Hàn, Nhật; đầu ra tiếng Việt. Độ phủ nguồn thực tế báo cáo riêng | BRD Mục 2.3 |
 | Chiều thông tin | Mỗi tin gắn 1 chiều chính: Dịch vụ mới; Nhu cầu khách hàng; Sản phẩm & công nghệ; Thị trường & chuyên môn | BRD Mục 3.3 (D1) |
-| Nhóm nguồn | Website/blog qua RSS; web crawl qua sitemap và `web_list` (Playwright khi `render_js: true`); search engine qua Bing News RSS theo từ khóa, Naver Search API và một web search API được duyệt | BRD (điều chỉnh): 3/4 luồng đã có nguồn bật từ 05/11/2026; không nhận email newsletter; danh sách nguồn cần người dùng xác nhận thay vì "không giới hạn danh sách cố định" |
+| Nhóm nguồn | Website/blog qua RSS; web crawl qua sitemap và `web_list` (Playwright khi `render_js: true`); search engine qua Bing News RSS theo từ khóa, Naver Search API và một web search API được duyệt; cộng đồng công khai qua connector `community` (chỉ bài chính/câu hỏi) | BRD (điều chỉnh): 4/4 luồng có nguồn bật từ 06/11/2026; Naver/web search API còn tắt; không nhận email newsletter; danh sách nguồn cần người dùng xác nhận thay vì "không giới hạn danh sách cố định" |
 | Nguồn kém tin cậy | Kiêng cữ dân gian, quảng cáo trá hình được giữ, trừ điểm, gắn cờ "Cần kiểm tra"; không trình bày như khuyến cáo y khoa | BRD Mục 1, 3.5 |
 | Quy tắc AI | Không thêm thông tin ngoài bài gốc; không khuyến nghị chiến lược; thiếu dữ liệu ghi `[Chưa có thông tin]` + cờ; dữ liệu mâu thuẫn nêu các giá trị kèm link + cờ; tin trùng gộp, giữ đủ link; viết ngắn gọn, khách quan, giữ thuật ngữ gốc kèm giải thích ngắn | BRD Mục 3.6 |
 | Chỉ số | Số nguồn độc lập sau khi loại bài đăng lại và seeding; điểm độ mới; điểm xếp hạng; số tin theo chiều thông tin; số tin theo quốc gia; tỷ lệ tin bị loại theo từng luồng | BRD Mục 3.5 |
@@ -117,13 +119,13 @@ AGENTS.md khi thay đổi quy tắc hoặc phạm vi. Cột cuối không phải
 
 | Mục BRD | Trạng thái | Cần làm để đưa vào |
 | --- | --- | --- |
-| Luồng mạng xã hội & cộng đồng: Xiaohongshu, Mamari QA, Naver Cafe, Douyin, Reddit (Mục 3.4) | Không thu thập trực tiếp. Ngoại lệ trong thiết kế là đoạn tóm tắt từ Naver Search API khi API được tích hợp và cho phép; không lấy toàn văn Naver Cafe | BO/DPO quyết định; AGENTS.md yêu cầu dừng và hỏi trước khi lấy dữ liệu mạng xã hội |
+| Luồng mạng xã hội & cộng đồng: Xiaohongshu, Naver Cafe, Douyin, Reddit (Mục 3.4) | Không thu thập. Ngoại lệ đã có: từ 06/11/2026 người dùng cho phép thử Mamari QA (chỉ câu hỏi công khai), Hello Bacsi, MarryBaby (chỉ bài chính), `terms_status: pending`. Không lấy toàn văn Naver Cafe; điều khoản Naver Search hạn chế lưu và đưa vào AI | BO/DPO quyết định; AGENTS.md yêu cầu dừng và hỏi trước khi lấy dữ liệu mạng xã hội |
 | Email đăng ký nhận tin trong luồng newsletter (Mục 3.4) | Không làm; luồng `newsletter_website` chỉ đọc RSS | Quyết định có nhận email newsletter hay không, kèm cách lưu và rà soát DPO |
 | Sogou WeChat, Baidu (Mục 3.4) | Không làm | Quyết định nguồn tiếng Trung; MVP có RSS tiếng Trung và dự kiến web search API được duyệt |
 | MCP cho search (Mục 3.4) | Dùng adapter API, không dùng MCP | Không cần nếu API đáp ứng; LLM không được gọi công cụ theo AGENTS.md |
 
 **Các việc còn chờ để hoàn thiện MVP:** bảng sau không phải quyết định loại khỏi MVP.
-Search và web crawl nằm trong mục tiêu ba luồng; D4/D5/D6 cần chốt điều kiện nghiệm thu,
+Search, web crawl và cộng đồng nằm trong yêu cầu bốn luồng của publish gate; D4/D5/D6 cần chốt điều kiện nghiệm thu,
 giao nhận và nguồn lực. Không mặc định một nhà cung cấp web search sẽ cung cấp kết quả Google.
 
 | Mục BRD | Trạng thái | Việc cần chốt/triển khai |
@@ -169,8 +171,9 @@ Connector là cách lấy dữ liệu; luồng nguồn là nhóm dùng để ki�
 | `web_list` | `web_crawl` | Đọc danh sách link từ website đã duyệt (có `page_url`/`max_pages`) và tải bài được phép |
 | `naver` | `search_engine` | Thiết kế dùng API chính thức, chỉ tiêu đề, link, đoạn tóm tắt; không lấy toàn văn Cafe. Hiện tắt, chưa tích hợp gọi API thật hoàn chỉnh |
 | `web_search` | `search_engine` | Hiện tắt, mới có parser fixture; chờ provider và adapter thật. Bài web tải qua policy của dự án khi được phép |
+| `community` | `social_community` | Trang cộng đồng công khai, lấy bài chính qua selector HTML hoặc trường JSON trong trang; không lấy câu trả lời, bình luận, tên/avatar/ID; đổi bố cục thì dừng trích xuất |
 
-Naver, web search và Bing News RSS cùng một luồng. Từ 05/11/2026 cả ba luồng đều có nguồn bật;
+Naver, web search và Bing News RSS cùng một luồng. Từ 06/11/2026 cả bốn luồng đều có nguồn bật;
 gate vẫn xét dữ liệu phù hợp của từng scope, không xét số nguồn đang bật.
 Không tự chọn provider, thêm hoặc bật nguồn chưa được xác nhận.
 
@@ -187,9 +190,11 @@ Không tự chọn provider, thêm hoặc bật nguồn chưa được xác nh�
 7. Chỉ lấy văn bản. Không lưu tên, avatar, ID người bình luận.
 8. Không đăng nhập, vượt CAPTCHA hoặc né chặn; không thêm nguồn vào `config/sources.yaml`
    khi chưa có xác nhận của người dùng.
-Người dùng duyệt 11 nguồn bật ngày 03/11/2026, thêm 12 nguồn ngày 04/11/2026 và 26 nguồn theo BRD
-Mục 3.4 ngày 05/11/2026: 48 nguồn đang bật (30 `newsletter_website`, 13 `web_crawl`,
-5 `search_engine`), The Star `render_js` vẫn tắt, xem `open_decisions.md`.
+Người dùng duyệt 11 nguồn bật ngày 03/11/2026, thêm 12 nguồn ngày 04/11/2026, 26 nguồn theo BRD
+Mục 3.4 ngày 05/11/2026, 4 nguồn cộng đồng thử ngày 06/11/2026 và 5 nguồn cơ quan nhà nước ngày
+09/11/2026. Đối chiếu config ngày 09/11/2026: 57 nguồn đang bật (32 `newsletter_website`,
+16 `web_crawl`, 5 `search_engine`, 4 `social_community`); Naver, web search và The Star `render_js`
+vẫn tắt, xem `open_decisions.md`.
 Xác nhận này không thay thế bằng chứng rà soát chính thức riêng của DPO/VinSOC.
 
 ### 4.3. Khám phá và lọc dữ liệu
@@ -204,6 +209,7 @@ Xác nhận này không thay thế bằng chứng rà soát chính thức riêng
   `date_source` ghi nguồn gốc, ngày tương lai gắn `date_flag: future`.
 - Tách từ khóa khám phá rộng khỏi `filter_terms` trực tiếp của từng scope.
 - Bộ lọc thị trường yêu cầu từ khóa scope trực tiếp và `market_signals` trong cùng đoạn.
+  Từ 10/11/2026, luồng `social_community` chỉ cần từ khóa scope (`scope_only_streams`).
   Bỏ qua cụm gây khớp sai như “sau sinh nhật” khi dò “sau sinh”.
 
 | Nhóm lọc | Ý nghĩa | Xử lý |
@@ -276,9 +282,9 @@ thiếu cấu hình AI thì khóa thao tác/báo lỗi, không thay bằng clien
 | --- | --- |
 | Tin gửi LLM | Tối đa 25 tin/scope/kỳ, ưu tiên nhiều nguồn rồi tin mới |
 | Số bài cho một tin | Tối đa ba bài, chia ngân sách đầu vào |
-| Lượt gọi | Hai lượt/tin: trích xuất và kiểm chứng; tổng tối đa 120 lượt/kỳ |
+| Lượt gọi | Một lượt phân loại ngắn, rồi trích xuất và kiểm chứng; verifier bác thì sửa tối đa 1 lần; tổng tối đa 200 lượt/kỳ |
 | Chi phí LLM | Tối đa 5 USD/kỳ theo cấu hình hiện tại |
-| Prompt | `source-review-v7`, bằng chứng theo ID đoạn nguồn và kiểm chứng từng claim. Từ v7, tóm tắt tiếng Việt được diễn giải; verifier chỉ đòi bằng chứng nguyên văn, không lấy quảng cáo, bài hỏi đáp hay độ liên quan thấp làm lý do từ chối |
+| Prompt | `source-review-v9` từ 10/11/2026 (thêm phân loại, sửa một lần, cờ số liệu thiếu bằng chứng). Trước đó `source-review-v8`, bằng chứng theo ID đoạn nguồn và kiểm chứng từng claim. Từ v7, tóm tắt tiếng Việt được diễn giải; verifier chỉ đòi bằng chứng nguyên văn, không lấy quảng cáo, bài hỏi đáp hay độ liên quan thấp làm lý do từ chối. v8 ghi audit riêng lỗi giới hạn đầu ra, sai ID/nguồn, thiếu/lặp mục kiểm chứng |
 
 Tin quá ngân sách ghi `deferred`, không tự tính là lỗi LLM. Đây là hạn mức kỹ thuật khởi đầu,
 không phải bằng chứng bao phủ đủ tin nghiệp vụ.
@@ -315,6 +321,8 @@ Cấu hình khởi đầu so kỳ mới nhất với trung bình bốn kỳ trư
 - Tối đa ba link ví dụ theo cấu hình.
 
 Đây là giả thuyết cần đo ở E6, không phải kết luận đã được chuyên gia xác nhận.
+Trang Xu hướng thuộc dashboard bắt buộc của MVP; nhãn Tăng/Giảm không phải điều kiện
+nghiệm thu (quyết định của người dùng ngày 10/11/2026).
 
 ## 7. Publish gate và tính nhất quán đầu ra
 
@@ -323,7 +331,7 @@ Cấu hình khởi đầu so kỳ mới nhất với trung bình bốn kỳ trư
 | Tin hợp lệ | Có tin đạt điều kiện liên quan và xác minh |
 | Link nguồn | 100% tin có link |
 | Lỗi LLM | Dưới 10% |
-| Độ phủ | Ít nhất ba loại luồng có bài thuộc tin đã xác minh và có độ liên quan > 0 của scope trong lượt xử lý: `newsletter_website`, `web_crawl`, `search_engine`; không đếm nguồn chỉ đang bật hoặc chỉ phát hiện link |
+| Độ phủ | Đủ cả bốn luồng có bài thuộc tin đã xác minh và có độ liên quan > 0 của scope trong lượt xử lý: `newsletter_website`, `web_crawl`, `search_engine`, `social_community` (`min_source_streams_per_scope: 4`, quyết định ngày 10/11/2026); không đếm nguồn chỉ đang bật hoặc chỉ phát hiện link |
 
 Scope không đạt giữ kỳ cũ, ghi lý do và cảnh báo; không có nút bỏ qua gate/xuất bản thủ công.
 Dashboard báo cáo, Excel và email cùng đọc snapshot đã qua gate. Các scope có thể giữ kỳ
@@ -336,15 +344,19 @@ tóm tắt đã kiểm chứng.
 Tuần không có tin đạt liên quan và không có lỗi LLM được ghi nhận là tuần không có tin mới,
 giữ snapshot cũ và thông báo riêng. Kỳ bị giữ do lỗi không được coi là tuần cập nhật thành công.
 
-Mọi đầu ra nội dung có dòng nhắc:
+Excel, email và các trang dashboard có tóm tắt AI (Tổng quan kỳ, Danh sách tin) có dòng nhắc:
 
 > Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược.
+
+Các trang vận hành (Thu thập, Xử lý AI, Kiểm tra xuất bản, Vận hành, Kho bài đã cào, Báo cáo,
+Giới thiệu) không hiện dòng nhắc; quyết định của người dùng ngày 09/11/2026.
 
 ## 8. Dashboard nội bộ
 
 | Trang | Chức năng |
 | --- | --- |
-| Luồng E2E | Điều phối thu thập → AI → gate → chuẩn bị báo cáo, hiển thị tiến trình và lối mở từng bước |
+| Giới thiệu | Trang mở đầu, lối vào Vận hành và các trang chính |
+| Kho bài đã cào | Tìm, lọc, phân trang metadata toàn kho thô; không hiện toàn văn |
 | Thu thập dữ liệu | Chạy thu thập thật, xem metadata kho thô, số liệu từng nguồn, lọc lại kho; không tự gọi AI |
 | Xử lý AI | Xử lý bài đã thu, kiểm tra BGE-M3, xem kết quả, lỗi, chi phí; không tự thu thập |
 | Kiểm tra xuất bản | Xem từng điều kiện gate, lý do bị giữ, cấu hình và kỳ đang hiển thị |
@@ -352,7 +364,7 @@ Mọi đầu ra nội dung có dòng nhắc:
 | Danh sách tin | Tóm tắt, nguồn, thông tin sản phẩm, phản hồi nổi bật, mâu thuẫn, cờ/lý do; tìm, lọc, sắp xếp, phân trang |
 | Xu hướng | Số đếm theo thời gian/chủ đề và tín hiệu theo Mục 6.2 |
 | Báo cáo | Tải Excel hai sheet và email `.eml` xem trước từ snapshot đã xuất bản |
-| Vận hành | Kết quả nguồn/luồng, bị loại/còn lại, lỗi, tỷ lệ cập nhật theo scope và lịch sử chạy |
+| Vận hành | Tab "Chạy pipeline": điều phối thu thập → AI → gate → chuẩn bị báo cáo, tiến độ từng bước, kết quả xuất bản theo scope và lối mở từng chức năng (thay trang Luồng E2E cũ; `?page=Luồng E2E` chuyển về đây). Tab "Nhật ký": kết quả nguồn/luồng, bị loại/còn lại, lỗi, tỷ lệ cập nhật theo scope và lịch sử chạy |
 
 Bộ lọc theo scope, kỳ, chiều, quốc gia, ngôn ngữ, tầng nguồn và cờ kiểm tra;
 tìm kiếm không dấu trong tiêu đề/tóm tắt/quốc gia. Mặc định mười tin/trang theo cấu hình.
@@ -424,7 +436,7 @@ Chính sách cột/nội dung và lịch gửi là bản hiện có; D2/D5 vẫn
 | Triển khai | Docker Compose: PostgreSQL, pipeline/scheduler, dashboard |
 | Embedding | BGE-M3 tự host, adapter `/embed`, vector 1024 chiều |
 | LLM/search | Adapter, provider và secret từ biến môi trường |
-| Migration | Alembic; repo hiện có migration 0001–0005 |
+| Migration | Alembic; repo hiện có migration 0001–0007 |
 | Giám sát | Log JSON, `crawl_runs`, trang Vận hành |
 
 `compose.embedding.yml` là lựa chọn chạy BGE-M3 CPU local, giới hạn bốn CPU/sáu GB RAM,
@@ -500,13 +512,15 @@ trích xuất rỗng trên 20%, dùng API quá 80% hạn mức. Cần kiểm ch�
 | Nhóm | Mục tiêu trong thiết kế |
 | --- | --- |
 | Ổn định | Hai kỳ E2E liên tiếp không can thiệp tay |
-| Tuân thủ | Không có URL bị cấm trong đầu ra |
 | Dữ liệu | 100% có link; ngày đăng phải có giá trị hoặc dấu thiếu/cờ, báo riêng tỷ lệ thiếu |
 | Trùng lặp | Không có tin trùng trong top 20 |
 | Ranking | Từng scope tốt hơn V0; mục tiêu NDCG@10 ≥ 0,80, Precision@5 ≥ 80%; không có tin liên quan 0 ở top 5 |
 | Tóm tắt | Chấm 50 tin, ít nhất 95% có thông tin đúng bài gốc |
 | Dashboard | Trang danh sách tải dưới ba giây |
 | Mở rộng | Hai scope cùng chạy; thử domain pack mẫu không sửa code lõi |
+
+Tiêu chí "Không có URL bị cấm trong đầu ra" đã bỏ khỏi nghiệm thu MVP ngày 10/11/2026 vì blocklist
+đã bỏ từ 05/11 (lệch FR-04, xem `open_decisions.md`). Chặn host không public và robots vẫn là quy tắc bắt buộc.
 
 Không diễn giải “100% có ngày đăng” thành 100% ngày đã được xác minh:
 `open_decisions.md` cho phép dấu thiếu/cờ và yêu cầu báo riêng số thiếu.
@@ -542,11 +556,15 @@ chất lượng dữ liệu, phễu theo nguồn, bộ lọc scope và độ ph�
 | Tuần 4, 23–29/11/2026 | Hai kỳ chạy thật, sửa lỗi và nghiệm thu |
 
 Đây là ước tính ban đầu cho 1–2 kỹ sư; lịch không phải bằng chứng các mốc đã hoàn thành.
-Mô tả dashboard bốn trang trong lộ trình gốc đã được cập nhật thành chín trang ở Mục 8.
+Mô tả dashboard bốn trang trong lộ trình gốc đã được cập nhật thành mười trang ở Mục 8.
 
-## 12. Trạng thái repo và việc còn thiếu ngày 05/11/2026
+## 12. Trạng thái repo và việc còn thiếu
 
 ### 12.1. Bằng chứng hiện có
+
+Bảng dưới là mốc kiểm tra ngày 05/11/2026, giữ làm lịch sử. Trạng thái mới hơn: config 09/11 có
+57 nguồn bật ở bốn luồng; 08–09/11 đã crawl, process và dry-run trên PostgreSQL; `make process`
+thật 09/11 bị gate giữ cả hai scope (Mục 12.2, `implementation/07_mvp_review.md`).
 
 | Phần | Trạng thái quan sát |
 | --- | --- |
@@ -568,10 +586,11 @@ Các số đếm trên chỉ mô tả SQLite local đã kiểm tra, không đạ
 
 ### 12.2. Điều kiện còn thiếu để hoàn thành MVP thật
 
-1. **Đủ luồng nguồn:** hiện 22 nguồn bật đều là RSS trong `newsletter_website`.
-   Live collector mới dùng `rss`/`web_list`; Naver/search còn tắt, hiện có parser phục vụ fixture,
-   chưa phải tích hợp provider thật hoàn chỉnh. Cần duyệt/tích hợp API và nguồn `web_list`
-   để có ba loại luồng; vẫn phải kiểm tra dữ liệu đủ theo từng scope, không chỉ đếm connector.
+1. **Đủ luồng nguồn:** cập nhật 09/11/2026, config đã bật nguồn ở cả bốn luồng (57 nguồn),
+   nhưng lượt `make process` thật ngày 09/11 mỗi scope chỉ có tin hợp lệ từ hai luồng và tỷ lệ
+   lỗi LLM 31,6% (ở cữ), 68% (chăm sóc sau sinh), nên gate giữ cả hai scope
+   (`implementation/07_mvp_review.md`). Naver/web search API còn tắt. Vẫn phải kiểm tra dữ liệu
+   đủ theo từng scope, không chỉ đếm connector.
 2. **Search provider:** chưa chọn; Tavily/Exa là đề xuất, Firecrawl là phương án tham khảo,
    không phải nhà cung cấp đã duyệt. Cần rà soát điều khoản và phê duyệt trước thử thật/tích hợp.
 3. **Chất lượng nguồn:** CDC Newsroom, Korea Biomedical Review, theAsianparent SG đã được
@@ -607,7 +626,7 @@ hoặc phê duyệt thêm nguồn/provider. Kế hoạch không đổi ranking h
 | 3 | Kiểm tra ngày đăng CDC/NHK và chất lượng trích xuất | Fixture phân biệt ngày đăng/ngày cập nhật, ngày thiếu và lỗi parse; ghi nguyên nhân trước khi đề xuất đổi nguồn/luật | Không tự đổi cửa sổ 42 ngày hay từ khóa; dò lại mạng thật phải theo policy |
 | 4 | Hoàn thiện Naver và adapter web search theo từ khóa/ngôn ngữ, có hạn mức và theo dõi chi phí | Test offline cho truy vấn, phân trang/lỗi, host public và đầu ra; sau phê duyệt đo bài mới đúng scope và tải hợp lệ | Naver cần key/điều khoản; web search cần chốt provider trước tích hợp/thử thật |
 | 5 | Bổ sung nguồn `web_list` phù hợp; chỉ dùng Playwright khi HTML tĩnh không đủ | Có dữ liệu hữu ích từ `web_crawl`; mọi host cần thiết qua policy; đo thời gian và tỷ lệ lấy link | Người dùng duyệt từng nguồn; không bật lại The Star khi chưa đáp ứng policy |
-| 6 | Kiểm chứng toàn luồng thật theo từng scope | OpenAI/BGE-M3 thật, PostgreSQL/pgvector, hai kỳ E2E liên tiếp và báo cáo từ snapshot đạt gate; đo đủ ba luồng theo Mục 7 | Dữ liệu/nguồn hợp lệ và điều kiện AI sẵn sàng; SMTP lần đầu cần xác nhận riêng |
+| 6 | Kiểm chứng toàn luồng thật theo từng scope | OpenAI/BGE-M3 thật, PostgreSQL/pgvector, hai kỳ E2E liên tiếp và báo cáo từ snapshot đạt gate; đo đủ bốn luồng theo Mục 7 | Dữ liệu/nguồn hợp lệ và điều kiện AI sẵn sàng; SMTP lần đầu cần xác nhận riêng |
 
 Trạng thái sau đợt sửa bộ thu thập ngày 05/11/2026: mục 1 làm qua frontier `crawl_urls` (link,
 tiêu đề, ngày, nguồn gốc ngày, trạng thái, lý do, số lần thử; không lưu toàn văn); mục 3 có ngày từ

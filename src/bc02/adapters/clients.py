@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from collections.abc import Iterable, Sequence
 from typing import Literal, Protocol
 
@@ -94,6 +95,8 @@ class Enrichment(Content):
     cost: float = Field(ge=0)
     # True only after a second, independent call confirmed the draft against the source.
     verified: bool = False
+    # True when the verifier rejected the first draft and a corrected draft then passed.
+    repaired: bool = False
 
 
 class LLMClient(Protocol):
@@ -170,6 +173,25 @@ def live_clients() -> tuple[LLMClient, EmbeddingClient]:
 
 
 RELATED_MARKER = "[Bài liên quan] URL: "
+CLAIM_NUMBER = re.compile(r"\d")
+# Digits, CJK numerals and common number or month words: evidence that can carry a number
+# without Arabic digits. The check only flags claims for review, so a miss is harmless.
+SOURCE_NUMBER = re.compile(
+    r"[0-9０-９〇一二三四五六七八九十百千万萬億亿两兩]|\b(?:one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve|dozen|hundred|thousand|million|billion|half|"
+    r"january|february|march|april|may|june|july|august|september|october|november|"
+    r"december|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|trăm|nghìn|ngàn|triệu|tỷ)\b",
+    re.IGNORECASE,
+)
+
+
+def unsupported_numbers(claims: Iterable[Claim]) -> list[str]:
+    """Claims stating a number whose cited evidence contains no numeral at all."""
+    return [
+        claim.text
+        for claim in claims
+        if CLAIM_NUMBER.search(claim.text) and not SOURCE_NUMBER.search(claim.evidence)
+    ]
 
 
 def enrich(
@@ -322,6 +344,10 @@ def enrich(
                     )
                 )
     reasons = list(result.review_reasons)
+    if unsupported_numbers(result.claims):
+        reasons.append("Số liệu trong tóm tắt không có trong đoạn nguồn được trích dẫn")
+    if result.repaired:
+        reasons.append("Bản tóm tắt đã được sửa sau lần kiểm chứng đầu, cần đối chiếu nguồn")
     if "[Chưa có thông tin]" in result.country:
         reasons.append("Bài gốc không nêu quốc gia")
     if any(

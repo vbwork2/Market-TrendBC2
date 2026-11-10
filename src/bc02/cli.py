@@ -185,6 +185,7 @@ def main() -> None:
             "dashboard",
             "openai-check",
             "embedding-check",
+            "llm-diagnose",
         ],
     )
     parser.add_argument(
@@ -199,7 +200,10 @@ def main() -> None:
     parser.add_argument(
         "--split", choices=["diagnostic", "train_dev", "test"], default="diagnostic"
     )
+    parser.add_argument("--run-id", help="Processing run to diagnose; defaults to the latest")
     args = parser.parse_args()
+    if args.run_id and args.command != "llm-diagnose":
+        parser.error("--run-id is only supported by llm-diagnose")
     if args.preview and args.command != "filter":
         parser.error("--preview is only supported by the filter command")
     if (args.ai or args.semantic or args.split != "diagnostic") and args.command != "evaluate":
@@ -315,6 +319,18 @@ def main() -> None:
                 print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
             finally:
                 engine.dispose()
+    elif args.command == "llm-diagnose":
+        from bc02.pipeline.eda import readonly_engine
+        from bc02.pipeline.llm_diagnostics import diagnose, write_report
+
+        config = load_config()
+        engine = readonly_engine(database_url())
+        try:
+            report_data = diagnose(engine, config, args.run_id)
+        finally:
+            engine.dispose()
+        path = write_report(report_data, config.pipeline.evaluation.output_dir)
+        print(json.dumps({"output": str(path.resolve())}, ensure_ascii=False))
     elif args.command == "source-audit":
         from bc02.pipeline.source_audit import audit_sources
         from bc02.policy.gate import PolicyClient

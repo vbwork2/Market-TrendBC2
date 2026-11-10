@@ -43,7 +43,8 @@ def responses(*outputs: dict):
         payload = json.loads(request.content)
         calls.append(payload)
         assert payload["tools"] == [] and payload["store"] is False
-        output = copy.deepcopy(outputs[len(calls) - 1])
+        # Outputs repeat in order, so a rejected draft is rejected again on its repair attempt.
+        output = copy.deepcopy(outputs[(len(calls) - 1) % len(outputs)])
         if payload["text"]["format"]["name"] in {"Content", "SegmentContent"}:
             block = (
                 payload["input"]

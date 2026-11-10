@@ -9,7 +9,7 @@ Ngày: 05/11/2026. Trạng thái: kế hoạch triển khai theo yêu cầu ngư
 | A. MVP kết hợp local và API | Thu đủ tin đúng scope, gộp đúng sự kiện, tóm tắt có bằng chứng và giao báo cáo thật | BGE-M3 local CPU; OpenAI `gpt-5.4-mini` qua API | Ưu tiên triển khai để hoàn thành MVP |
 | B. Học từ nhãn người | Giảm bỏ sót và chi phí bằng bộ lọc local; nghiên cứu sinh tóm tắt chuyên biệt khi đủ dữ liệu | BGE-M3 đóng băng + classifier; thử SetFit/MiniLM; SFT/DPO model sinh là nhánh nghiên cứu có điều kiện | Thực hiện sau khi có dữ liệu đánh giá; không chặn nghiệm thu MVP A |
 
-Hai hướng dùng chung hai scope, ba luồng nguồn mục tiêu, policy, dữ liệu nhãn và đầu ra dashboard + Excel hai sheet qua email. Hướng B có thể bổ sung bộ lọc cho A, không yêu cầu chuyển toàn hệ thống sang local.
+Hai hướng dùng chung hai scope, bốn luồng nguồn bắt buộc ở publish gate, policy, dữ liệu nhãn và đầu ra dashboard + Excel hai sheet qua email. Hướng B có thể bổ sung bộ lọc cho A, không yêu cầu chuyển toàn hệ thống sang local.
 
 Chọn A trước vì repo đã có adapter và luồng xử lý nhưng kho local được kiểm tra ngày 05/11 chỉ có 103 bài thô, 2 ứng viên theo luật, chưa có kết quả AI thật. Các số này không phải nhãn người. Huấn luyện ngay sẽ thiếu ví dụ dương và thiếu tập kiểm tra.
 

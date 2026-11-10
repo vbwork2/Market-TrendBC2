@@ -186,7 +186,8 @@ class BrowserSettings(StrictModel):
 class PublishGate(StrictModel):
     min_story_link_coverage: float = Field(ge=1, le=1)
     max_llm_error_rate: float = Field(gt=0, le=0.1)
-    min_source_streams_per_scope: int = Field(ge=3)
+    # Every scope must cover all four BRD source streams (user decision 2026-11-10).
+    min_source_streams_per_scope: int = Field(ge=4, le=4)
 
 
 class LLMSettings(StrictModel):
@@ -202,6 +203,9 @@ class LLMSettings(StrictModel):
     max_cost_usd_per_run: float = Field(gt=0)
     max_stories_per_scope: int = Field(gt=0)
     max_documents_per_story: int = Field(ge=1)
+    max_repair_attempts: int = Field(ge=0, le=1)
+    triage_input_chars: int = Field(gt=0)
+    triage_max_output_tokens: int = Field(gt=0)
     prompt_version: str
     check_max_output_tokens: int = Field(gt=0)
     check_prompt: str = Field(min_length=1)
@@ -260,6 +264,54 @@ class EvaluationSettings(StrictModel):
     corpus_start: date | None = None
     train_weeks: int = Field(gt=0)
     test_weeks: int = Field(gt=0)
+    # V3 reciprocal rank fusion constant for the offline E5 comparison only.
+    rrf_k: int = Field(gt=0)
+    # Bootstrap replicates for the one-standard-error weight selection and stability report.
+    selection_bootstrap: int = Field(ge=0)
+
+
+class RankingLabelSettings(StrictModel):
+    """AI proxy grades for E5 when no human judges exist; research only, never runtime."""
+
+    output_dir: Path
+    # Indexes into ranking_survey.llm_personas: two independent raters, one adjudicator.
+    rater_personas: list[int] = Field(min_length=2, max_length=2)
+    adjudicator_persona: int = Field(ge=0)
+    excerpt_chars: int = Field(gt=0)
+    max_documents: int = Field(ge=1)
+    max_output_tokens: int = Field(gt=0)
+    max_cost_usd: float = Field(gt=0)
+    prompt_version: str
+    # Listwise mode: one call grades a whole week x scope list.
+    listwise_excerpt_chars: int = Field(gt=0)
+    listwise_max_output_tokens: int = Field(gt=0)
+    listwise_prompt_version: str
+
+
+class SurveyLevels(StrictModel):
+    relevance: list[int] = Field(min_length=2)
+    age_days: list[int] = Field(min_length=2)
+    independent_sources: list[int] = Field(min_length=2)
+
+
+class SurveySettings(StrictModel):
+    """Pairwise preference survey for E5; research only, never read by runtime ranking."""
+
+    output_dir: Path
+    random_seed: int
+    versions: int = Field(ge=1)
+    tasks_per_version: int = Field(ge=4)
+    repeated_tasks: int = Field(ge=0)
+    levels: SurveyLevels
+    half_life_grid: list[float] = Field(min_length=1)
+    saturation_grid: list[int] = Field(min_length=1)
+    ridge: float = Field(gt=0)
+    bootstrap_samples: int = Field(ge=0)
+    # AI proxy respondents when no business users can answer; never human evidence.
+    llm_personas: list[str] = Field(min_length=1)
+    llm_max_cost_usd: float = Field(gt=0)
+    llm_max_output_tokens: int = Field(gt=0)
+    llm_prompt_version: str
 
 
 class PipelineConfig(StrictModel):
@@ -271,6 +323,9 @@ class PipelineConfig(StrictModel):
     extraction: dict[str, Any]
     prefilter: dict[str, int]
     market_signals: dict[str, list[str]]
+    scope_only_streams: list[
+        Literal["newsletter_website", "web_crawl", "search_engine", "social_community"]
+    ]
     story_merge: dict[str, float]
     embedding: dict[str, Any]
     llm: LLMSettings
@@ -281,6 +336,8 @@ class PipelineConfig(StrictModel):
     dashboard: DashboardSettings
     eda: EdaSettings
     evaluation: EvaluationSettings
+    ranking_survey: SurveySettings
+    ranking_labels: RankingLabelSettings
     alerts: dict[str, float]
     retention: dict[str, int]
 

@@ -1,5 +1,31 @@
 # Rà soát luồng E2E của MVP
 
+## Giảm lỗi LLM, lọc cộng đồng và khảo sát ranking ngày 10/11/2026
+
+Bằng chứng trước khi sửa: lượt 09/11 lọc 2.229/2.231 bài chờ xử lý; `web_crawl` giữ 0/677,
+`social_community` thu 2 bài. Với `cham_soc_sau_sinh`, 18/22 tin bị giữ là do verifier bác sau
+khi trích xuất đã qua. Quyết định và phạm vi: [open_decisions.md](../open_decisions.md), mục
+ngày 10/11/2026.
+
+| Thay đổi | Chỗ sửa | Kiểm chứng |
+| --- | --- | --- |
+| Bài cộng đồng chỉ cần từ khóa scope | `filtering.py`, `scope_only_streams` | Test nhận và test vẫn chặn (ngoài scope, quá cũ, quá ngắn); bản sao kho 06/11: 10/10 bài cộng đồng thành ứng viên, luồng khác không đổi |
+| Phân loại ngắn trước khi trích xuất | `OpenAIClient.triage`, `process.py`, `triaged_out` | Relevance 0 không gọi trích xuất, không tính vào tỷ lệ lỗi, không phân loại lại; phân loại lỗi vẫn trích xuất đầy đủ |
+| Sửa một lần khi verifier bác | `OpenAIClient.complete_request/attempt` | Sửa thành công gắn "Cần kiểm tra"; verifier không thấy phản hồi sửa; tắt được bằng `max_repair_attempts: 0` |
+| Cờ số liệu không có trong trích dẫn | `unsupported_numbers` trong `clients.py` | Chỉ gắn cờ, không bác; nhận số chữ, số Hán, tên tháng |
+| Verifier model riêng tùy chọn | `OPENAI_VERIFIER_MODEL` | Mặc định cùng model |
+| Lý do bị giữ | `held_by_reason` trong metrics, trang Xử lý AI, `make llm-diagnose` | Gate không đổi; chẩn đoán chỉ đọc và từ chối lượt fixture |
+| Khảo sát trọng số ranking | `preference_survey.py`, `ranking_survey` | Mô phỏng 400 người: khôi phục trọng số 0,5/0,3/0,2 và phạt 0,25 trong ±0,1 |
+
+Lệnh đã chạy (máy này chặn `make.exe` bằng Application Control nên gọi trực tiếp lệnh của
+từng target): `ruff check .`, `ruff format --check .`, `mypy`, `bc02.cli config`, `pytest`
+(**393 passed**), `bc02.cli dry-run` với `TEST_DATABASE_URL=sqlite:///data/llm_repair_dryrun_test_20261110.db`
+(hai scope qua gate, Excel và email vào outbox).
+
+Chưa kiểm chứng: hiệu quả trên dữ liệu thật (PostgreSQL không chạy lúc sửa nên chưa chạy
+`make process` hay `make llm-diagnose` thật), độ chính xác của bước phân loại và của verifier
+so với nhãn người, kết quả khảo sát thật.
+
 ## Chạy lại bước xử lý ngày 09/11/2026
 
 `make process` trên kho PostgreSQL hiện có, lượt
@@ -17,7 +43,7 @@ Dry-run dùng SQLite test riêng và tạo Excel cùng email outbox.
 
 ## Đối chiếu BRD và chạy lại ngày 08/11/2026
 
-Đối chiếu [AI-RPT-BC02 v1.1](../BRD_BC02_requirements.pdf), mục 3.2, 4 và 5,
+Đối chiếu [AI-RPT-BC02 v1.1](../BRD_BC02_requirements.md), mục 3.2, 4 và 5,
 với phạm vi trong [quyết định MVP](../open_decisions.md). Dashboard bổ sung một
 đường xem dữ liệu đã qua publish gate và tải bản xem trước của báo cáo.
 
@@ -102,7 +128,7 @@ Kiểm tra cấu hình, không in API key hoặc địa chỉ người nhận:
 | Ưu tiên | Phần còn thiếu | Điều kiện hoàn tất |
 | --- | --- | --- |
 | P0 | PostgreSQL/pgvector và BGE-M3 thật | Docker/WSL hoạt động, endpoint BGE trả vector 1024 chiều, migration và kiểm tra khóa trên DB test PostgreSQL qua |
-| P0 | E2E thật theo từng scope | Đủ bài hợp lệ thuộc ít nhất ba luồng cho mỗi scope; chạy OpenAI/BGE thật, gate đạt và snapshot/Excel nhất quán; không hạ gate để có báo cáo |
+| P0 | E2E thật theo từng scope | Đủ bài hợp lệ thuộc cả bốn luồng cho mỗi scope (từ 10/11/2026); chạy OpenAI/BGE thật, gate đạt và snapshot/Excel nhất quán; không hạ gate để có báo cáo |
 | P0 | Hai kỳ vận hành thật liên tiếp (A5) | Hai tuần thật, retry/cache và chống trùng được quan sát; fixture hai tuần không thay điều kiện này |
 | P1 | Naver và web search API | Naver cần làm rõ quyền lưu/xử lý AI; search cần chốt provider và key trước tích hợp; Bing RSS vẫn là đường tạm đã duyệt |
 | P1 | Chất lượng A1–A4 | Nhãn người độc lập và metric lọc, gộp, relevance/ranking, nhận định có bằng chứng; AI chấm không phải ground truth |

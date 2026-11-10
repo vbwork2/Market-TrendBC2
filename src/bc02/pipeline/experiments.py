@@ -207,7 +207,12 @@ def run_experiments(
         body, details = raw["text"], raw["details"] or {}
         source = snapshot["sources"].get(item.source_id, {})
         assessment = screen_document(
-            item.title, body, item.published_at, config, (source.get("config") or {}).get("group")
+            item.title,
+            body,
+            item.published_at,
+            config,
+            (source.get("config") or {}).get("group"),
+            stream=source.get("stream"),
         )
         blocked = bool(set(assessment.reasons) & {"too_old", "too_short", "invalid_date"})
         try:

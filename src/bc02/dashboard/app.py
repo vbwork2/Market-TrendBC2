@@ -37,8 +37,10 @@ from bc02.dashboard.stories import render_reader, render_story
 from bc02.dashboard.theme import apply_theme, brand, empty_state, hero
 from bc02.dashboard.views import render_operations, render_trends
 from bc02.db.session import engine_for
+from bc02.delivery.excel import NOTICE
 
-NOTICE = "Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."
+# Pages that show AI summaries carry the same reminder as the Excel/email report.
+AI_SUMMARY_PAGES = ("Tổng quan kỳ", "Danh sách tin")
 logger = logging.getLogger(__name__)
 
 PAGES = {
@@ -142,7 +144,6 @@ def main() -> None:
     render_navigation_icons(PAGES)
     with st.sidebar:
         brand()
-    st.info(NOTICE)
     initial_page = st.query_params.get("page", "Giới thiệu")
     if initial_page == "Luồng E2E":
         initial_page = "Vận hành"
@@ -153,14 +154,14 @@ def main() -> None:
         width="stretch",
         index=list(PAGES).index(initial_page) if initial_page in PAGES else 0,
     )
-    st.sidebar.divider()
-    st.sidebar.caption("KHÔNG GIAN NỘI BỘ")
-    st.sidebar.write("Ở cữ & Chăm sóc sau sinh")
-    st.sidebar.caption("Dữ liệu thật · Xuất bản qua kiểm tra chất lượng")
+    with st.sidebar.container(key="sidebar-footer"):
+        st.caption("KHÔNG GIAN NỘI BỘ")
+        st.write("Ở cữ & Chăm sóc sau sinh")
+        st.caption("Dữ liệu thật · Xuất bản qua kiểm tra chất lượng")
     if page == "Giới thiệu":
         hero(*PAGES[page])
+        st.header(page)
         with st.container(key="section-about", border=True):
-            st.header(page)
             left, right = st.columns(2)
             with left:
                 next_page("Mở Vận hành", "Vận hành")
@@ -187,27 +188,34 @@ def main() -> None:
         return
     if page == "Thu thập dữ liệu":
         data = DatabaseFlowData(engine, config)
+        st.subheader("Chạy thu thập")
         with st.container(key="section-collection-run", border=True):
             render_collection_controls(engine, config)
         documents, stats, sources = st.tabs(["Bài đã thu", "Kết quả thu thập", "Danh sách nguồn"])
         with documents:
+            st.subheader("Lọc dữ liệu đã cào")
             with st.container(key="section-collection-filter", border=True):
                 render_filter_controls(engine, config)
+            st.subheader("Kho dữ liệu đầu vào")
             with st.container(key="section-collection-inventory", border=True):
                 render_inventory(data, config.pipeline.timezone)
         with stats:
+            st.subheader("Kết quả thu thập")
             with st.container(key="section-collection-results", border=True):
                 render_collection_stats(data, config.pipeline.timezone)
         with sources:
+            st.subheader("Nguồn được cấu hình")
             with st.container(key="section-collection-sources", border=True):
                 render_sources(data)
         next_page("Tiếp tục xử lý AI", "Xử lý AI")
         return
     if page == "Xử lý AI":
         data = DatabaseFlowData(engine, config)
+        st.subheader("Chạy xử lý AI")
         with st.container(key="section-processing-run", border=True):
             render_processing_controls(engine, config)
             render_embedding_setup(config)
+        st.subheader("Kết quả xử lý AI")
         with st.container(key="section-processing-results", border=True):
             render_processing_stats(data, config.pipeline.timezone)
         next_page("Xem kiểm tra xuất bản", "Kiểm tra xuất bản")
@@ -218,8 +226,10 @@ def main() -> None:
             "Hệ thống tự kiểm tra sau bước AI. Trang này chỉ xem kết quả; "
             "scope chưa đạt tiếp tục giữ kỳ đã xuất bản trước đó."
         )
+        st.subheader("Điều kiện xuất bản")
         with st.container(key="section-gate", border=True):
             render_publish_gate(data)
+        st.subheader("Kỳ đang hiển thị")
         with st.container(key="section-publications", border=True):
             render_publications(data, config.pipeline.timezone)
             render_readiness(data)
@@ -229,17 +239,19 @@ def main() -> None:
         pipeline, logs = st.tabs(["Chạy pipeline", "Nhật ký"])
         with pipeline:
             data = DatabaseFlowData(engine, config)
+            st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
             with st.container(key="e2e-run", border=True):
                 render_workflow_controls(engine, config)
                 render_readiness(data)
+            st.subheader("Tiến độ theo bước")
             with st.container(key="section-pipeline-progress", border=True):
-                st.subheader("Tiến độ theo bước")
                 render_stage_overview(data)
+            st.subheader("Kết quả xuất bản theo scope")
             with st.container(key="section-pipeline-publication", border=True):
                 render_scope_overview(data, config.pipeline.timezone)
                 next_page("Mở báo cáo tuần", "Báo cáo")
+            st.subheader("Làm việc theo từng chức năng")
             with st.container(key="section-pipeline-actions", border=True):
-                st.subheader("Làm việc theo từng chức năng")
                 next_page("Mở kho bài đã cào", "Kho bài đã cào")
                 for column, target in zip(
                     st.columns(3),
@@ -276,8 +288,8 @@ def main() -> None:
         first.metric("Tin trong báo cáo", bundle.stories)
         second.metric("Scope có dữ liệu", len(bundle.periods))
         third.metric("Sheet trong Excel", 2)
+        st.subheader("Báo cáo đang hiển thị")
         with st.container(key="section-report-download", border=True):
-            st.subheader("Báo cáo đang hiển thị")
             st.caption(
                 "File gồm kỳ hiện hành của từng scope. "
                 "Bản tải xuống không dùng bộ lọc thư viện và không gửi email."
@@ -319,6 +331,8 @@ def main() -> None:
             )
         return
     rows = filter_rows(rows, config, page)
+    if page in AI_SUMMARY_PAGES:
+        st.info(NOTICE)
     if page == "Tổng quan kỳ":
         columns = st.columns(4)
         values = [
@@ -346,8 +360,8 @@ def main() -> None:
     elif page == "Danh sách tin":
         render_reader(engine, rows, config)
     else:
+        st.subheader("Phân bố tin đã xuất bản")
         with st.container(key="section-overview-charts", border=True):
-            st.subheader("Phân bố tin đã xuất bản")
             columns = st.columns(3)
             names = {pack.domain_id: pack.name for pack in config.domains}
             for column, field, label in zip(
@@ -367,8 +381,8 @@ def main() -> None:
                 column.bar_chart(
                     Counter(labels.get(str(row[field]), str(row[field])) for row in rows),
                 )
+        st.subheader("Tin nổi bật của kỳ")
         with st.container(key="section-overview-stories", border=True):
-            st.subheader("Tin nổi bật của kỳ")
             st.caption("Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope.")
             sender = st.sidebar.text_input("Người phản hồi", key="overview_reviewer")
             for pack in config.domains:

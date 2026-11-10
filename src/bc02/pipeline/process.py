@@ -35,6 +35,7 @@ from bc02.pipeline.processing_state import (
     cached_output,
     finished_input,
     input_signature,
+    triaged_out,
 )
 from bc02.pipeline.runner import assign_story, publish_scope, select_diverse
 
@@ -51,6 +52,18 @@ def parse_date(value: Any) -> datetime | None:
         return None
     parsed = datetime.fromisoformat(str(value))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=utcnow().tzinfo)
+
+
+def held_reason(audit: list[dict[str, Any]], exc: Exception) -> str:
+    """Last provider failure code of a held story, or the local check that rejected it."""
+    codes = [
+        item["failure_code"]
+        for item in audit
+        if item.get("failure_code") and item.get("stage") != "triage"
+    ]
+    if codes:
+        return str(codes[-1])
+    return "budget_exhausted" if "budget exhausted" in str(exc) else "local_validation"
 
 
 def run_processing(
@@ -124,6 +137,11 @@ def process_locked(
             "llm_cost": 0.0,
             "cached_enrichments": 0,
             "reused_articles": 0,
+            # Stories the short triage call graded 0; they never reach full enrichment.
+            "triage_rejected": 0,
+            "repaired": 0,
+            # Held stories by failure code; the gate still counts all of them as LLM errors.
+            "held_by_reason": {},
             # Raw documents entering processing per collection stream (BRD Sheet 2).
             "streams": {},
         }
@@ -224,6 +242,7 @@ def process_locked(
                 if not finished_input(
                     session, cached[story], domain.published_run_id, signatures[story]
                 )
+                and not triaged_out(session, story, pack.domain_id, signatures[story])
             ]
             # Prefer stories covered by more publishers, then the most recent ones.
             candidates.sort(
@@ -259,6 +278,8 @@ def process_locked(
             budget = settings.llm.max_input_chars - len(rubric) - PROMPT_OVERHEAD_CHARS
             streams: set[str] = set()
             errors = 0
+            screened = 0
+            triage = getattr(llm, "triage", None)
             for story_id in candidates:
                 docs = [
                     doc for doc in members[story_id] if pack.domain_id in eligible_scopes[doc.id]
@@ -278,6 +299,38 @@ def process_locked(
                         result = cached_output(cached_row)
                         metrics["cached_enrichments"] += 1
                     else:
+                        if callable(triage):
+                            try:
+                                verdict = triage(lead.text, pack, rubric)
+                            except ValueError:
+                                # A failed screen never drops a story; full enrichment decides.
+                                verdict = None
+                            cost = max(0.0, float(getattr(llm, "cost", cost_before)) - cost_before)
+                            metrics["llm_cost"] += cost
+                            if verdict is not None and verdict.relevance == 0:
+                                screened += 1
+                                metrics["triage_rejected"] += 1
+                                session.add(
+                                    EnrichmentRun(
+                                        id=str(uuid4()),
+                                        story_id=story_id,
+                                        domain_id=domain.id,
+                                        run_id=run_id,
+                                        model=str(getattr(llm, "model", type(llm).__name__)),
+                                        prompt_version=settings.llm.prompt_version,
+                                        cost=cost,
+                                        valid=False,
+                                        result={
+                                            "stage": "triage",
+                                            "triage": verdict.model_dump(),
+                                            "input_signature": signatures[story_id],
+                                            "audit": list(getattr(llm, "audit", []))[audit_start:],
+                                        },
+                                    )
+                                )
+                                session.commit()
+                                continue
+                            cost_before = float(getattr(llm, "cost", 0))
                         metrics["llm_attempts"] += 1
                         result = enrich(
                             llm,
@@ -293,6 +346,9 @@ def process_locked(
                 except ValueError as exc:
                     errors += 1
                     metrics["llm_errors"] += 1
+                    reason = held_reason(list(getattr(llm, "audit", []))[audit_start:], exc)
+                    held = metrics["held_by_reason"]
+                    held[reason] = held.get(reason, 0) + 1
                     logger.warning(
                         "Story %s held for %s (%s)", story_id, pack.domain_id, type(exc).__name__
                     )
@@ -308,6 +364,9 @@ def process_locked(
                             valid=False,
                             result={
                                 "error_type": type(exc).__name__,
+                                "failure_code": reason,
+                                # Messages are fixed application strings, never source text.
+                                "error_message": str(exc),
                                 "input_signature": signatures[story_id],
                                 "audit": list(getattr(llm, "audit", []))[audit_start:],
                             },
@@ -319,6 +378,7 @@ def process_locked(
                     session.commit()
                     continue
                 metrics["llm_cost"] += result.cost
+                metrics["repaired"] += int(result.repaired and cached_row is None)
                 session.add(
                     EnrichmentRun(
                         id=str(uuid4()),
@@ -402,7 +462,8 @@ def process_locked(
                 run_id,
                 streams,
                 errors,
-                len(candidates),
+                # Triage-screened stories never reached enrichment, so they are not attempts.
+                len(candidates) - screened,
                 config,
                 gate[domain.id],
             )

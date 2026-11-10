@@ -49,8 +49,8 @@ def render_about() -> None:
         "<div><dt>Đầu ra</dt><dd>Dashboard nội bộ và Excel qua email hằng tuần</dd></div>"
         "</dl>"
     )
+    st.subheader("Các chức năng của BC02")
     with st.container(key="section-features", border=True):
-        st.subheader("Các chức năng của BC02")
         accent = design_color("accent")
         cards = "".join(
             '<article class="about-card">'

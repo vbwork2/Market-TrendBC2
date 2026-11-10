@@ -35,8 +35,13 @@ def test_hub_reads_beyond_preview_and_excludes_fixture_text(engine):
     data = DatabaseFlowData(engine, config)
     assert len(data.collected_documents()) == 1
     docs = data.collected_documents(preview=False)
-    assert len(docs) == 3
-    assert {doc.source_id for doc in docs} == {"live_news", "live_web", "live_search"}
+    assert len(docs) == 4
+    assert {doc.source_id for doc in docs} == {
+        "live_news",
+        "live_web",
+        "live_search",
+        "live_community",
+    }
     assert not any("raw_documents.text" in sql for sql in statements)
 
 
@@ -99,10 +104,12 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     import bc02.config as configuration
 
     seed(engine)
+    # Seeded posts are one day old; today's date-only value must sort first on any run date.
+    today = datetime.now(UTC).date()
     with Session(engine) as session:
         newest = session.scalar(select(RawDocument).order_by(RawDocument.id.desc()))
         assert newest is not None
-        newest.details = {**newest.details, "published": "2026-11-09"}
+        newest.details = {**newest.details, "published": today.isoformat()}
         session.commit()
     config = load_config()
     config.pipeline.dashboard.stories_per_page = 1
@@ -111,7 +118,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     app = open_hub(engine, monkeypatch)
     assert not app.exception
     assert app.header[0].value == "Kho bài đã cào"
-    assert app.metric[0].value == "3"
+    assert app.metric[0].value == "4"
     assert app.multiselect(key="hub_statuses").value == []
     assert any(
         "Hello Bacsi" in option and "0 bài" in option
@@ -121,7 +128,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     app.selectbox(key="hub_page").set_value(3).run()
     app.multiselect(key="hub_sources").set_value(["live_news"]).run()
     assert not app.exception and app.selectbox(key="hub_page").value == 1
-    assert app.subheader[-1].value == "1 bài khớp / 3 bài trong kho"
+    assert app.subheader[-1].value == "1 bài khớp / 4 bài trong kho"
     app.text_input(key="hub_query").set_value("no matches").run()
     assert not app.exception and not app.get("link_button")
     app.button(key="reset_hub_filters").click().run()
@@ -134,7 +141,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     labels = convert_arrow_bytes_to_pandas_df(
         app.dataframe[0].proto.arrow_data.styler.display_values
     )
-    assert labels["Ngày đăng"].tolist() == ["09/11/2026"]
+    assert labels["Ngày đăng"].tolist() == [today.strftime("%d/%m/%Y")]
     rendered = "\n".join(table.value.to_string() for table in app.dataframe)
     assert TEXT.split("\n")[0] not in rendered
     with Session(engine) as session:

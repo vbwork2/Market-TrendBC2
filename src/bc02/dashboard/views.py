@@ -15,8 +15,8 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
     demo = False
     with Session(engine) as session:
         runs = list(session.scalars(select(CrawlRun).where(CrawlRun.fixture == demo)))
+        st.subheader("Tổng hợp theo luồng thu thập")
         with st.container(key="section-logs-streams", border=True):
-            st.subheader("Tổng hợp theo luồng thu thập")
             st.dataframe(
                 [
                     {
@@ -54,8 +54,8 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
                     if "pending" in values
                 ]
             )
+        st.subheader("Tỷ lệ tuần có cập nhật")
         with st.container(key="section-logs-coverage", border=True):
-            st.subheader("Tỷ lệ tuần có cập nhật")
             st.dataframe(
                 [
                     {
@@ -66,8 +66,8 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
                     for item in periods
                 ]
             )
+        st.subheader("Email báo cáo hằng tuần")
         with st.container(key="section-logs-deliveries", border=True):
-            st.subheader("Email báo cáo hằng tuần")
             deliveries = list(
                 session.scalars(
                     select(ReportDelivery)
@@ -100,8 +100,8 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
                     for item in deliveries
                 ]
             )
+        st.subheader("Các lần chạy")
         with st.container(key="section-logs-runs", border=True):
-            st.subheader("Các lần chạy")
             st.dataframe([{"Kỳ": run.id, "Trạng thái": run.status, **run.metrics} for run in runs])
             st.dataframe(
                 [
@@ -125,8 +125,8 @@ def render_trends(rows: list[dict[str, Any]]) -> None:
     for pack in config.domains:
         if not any(row["domain_id"] == pack.domain_id for row in rows):
             continue
+        st.subheader(pack.name)
         with st.container(key=f"section-trend-{pack.domain_id}", border=True):
-            st.subheader(pack.name)
             series = weekly_topic_counts(rows, pack.domain_id, config)
             if series:
                 st.line_chart(series)

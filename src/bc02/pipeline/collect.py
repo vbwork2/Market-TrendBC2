@@ -435,7 +435,9 @@ def fetch_one(
     # Feeds sometimes carry timestamps ahead of the clock; keep the value and flag it.
     if published is not None and published > now + timedelta(days=1):
         details["date_flag"] = "future"
-    assessment = screen_document(candidate.title, text, details["published"], config, source.group)
+    assessment = screen_document(
+        candidate.title, text, details["published"], config, source.group, stream=source.stream
+    )
     details["relevance_filter"] = assessment.model_dump()
     statuses = stats["filter_statuses"]
     statuses[assessment.status] = statuses.get(assessment.status, 0) + 1

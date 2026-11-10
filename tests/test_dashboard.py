@@ -15,7 +15,6 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("DEMO_MODE", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
-    assert "đối chiếu nguồn gốc" in app.info[0].value
     assert app.header[0].value == "Giới thiệu"
     for page in [
         "Thu thập dữ liệu",

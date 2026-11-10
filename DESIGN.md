@@ -180,10 +180,12 @@ fit reusable actions; this is an explicit adaptation.
 Inputs use an ivory fill, a tinted navy border and a 47px minimum height. Preserve their
 labels and visible red focus outline. Navigation rows retain native radio inputs
 for keyboard use; the selected row has navy fill, ivory text and a red left rule.
-Group related content in rounded sections with a subtle ink wash, padding and
-space between sections. Use navy metric cards with ivory labels and bold 36px
-tabular numerals. The hero uses a red overline and a 32px heading in its own
-rounded panel.
+Use 36px minimum navigation rows and align the sidebar collapse control with
+the brand. Give the footer a separate top border and 12px of inner spacing.
+Keep native scrolling available when sidebar filters or a short viewport require it.
+Place page titles and section headings on the page background. Put each section's
+content in a separate rounded panel with a subtle ink wash and inner padding.
+Use navy metric cards with ivory labels and bold 36px tabular numerals.
 
 ## Do's and Don'ts
 
@@ -191,7 +193,7 @@ rounded panel.
 
 - Read the provenance before describing which parts were measured.
 - Use CSS tokens for all new colors, fonts, sizes and radii.
-- Keep article summaries in sentence case, with source links and the AI notice.
+- Keep dashboard article summaries in sentence case with source links.
 - Preserve the existing two scopes, publish gate, navigation and real-data behavior.
 - Use meaningful labels and keyboard focus for every interactive control.
 

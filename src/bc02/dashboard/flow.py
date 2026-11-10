@@ -15,6 +15,18 @@ from bc02.dashboard.time_display import (
 from bc02.pipeline.filtering import FILTER_LABELS, REASON_LABELS
 
 DONE, PARTIAL, MISSING = "Đạt", "Một phần", "Chưa đạt"
+HELD_LABELS = {
+    "claim_rejected": "Verifier bác một claim",
+    "verification_rejected": "Verifier bác toàn bộ bản tóm tắt",
+    "invalid_verification_evidence": "Verifier trích dẫn sai nguồn",
+    "invalid_claim_indices": "Verifier bỏ sót hoặc lặp claim",
+    "invalid_evidence_id_or_source": "Trích dẫn sai đoạn nguồn",
+    "missing_claims": "Tóm tắt không có claim",
+    "output_token_limit": "Chạm giới hạn token đầu ra",
+    "response_incomplete": "Phản hồi không hoàn tất",
+    "budget_exhausted": "Hết ngân sách lượt chạy",
+    "local_validation": "Kiểm tra cục bộ (schema, chủ đề, trích dẫn)",
+}
 
 
 def stage_states(
@@ -115,7 +127,6 @@ def render_readiness(data: FlowData) -> None:
 
 def render_scope_overview(data: FlowData, timezone: str) -> None:
     processing = data.latest_processing()
-    st.subheader("Kết quả xuất bản theo scope")
     if processing:
         st.caption(
             f"Lượt xử lý gần nhất {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
@@ -147,7 +158,6 @@ def render_scope_overview(data: FlowData, timezone: str) -> None:
 def render_sources(data: FlowData) -> None:
     sources = data.sources()
     enabled = [source for source in sources if source.enabled]
-    st.subheader("Nguồn được cấu hình")
     streams = sorted({source.stream for source in enabled})
     left, middle, right = st.columns(3)
     left.metric("Nguồn đang bật", f"{len(enabled)}/{len(sources)}")
@@ -173,7 +183,6 @@ def render_sources(data: FlowData) -> None:
 
 def render_collection_stats(data: FlowData, timezone: str) -> None:
     collection = data.latest_collection()
-    st.subheader("Kết quả thu thập")
     if collection is None:
         st.info("Chưa có lần thu thập thật. Dùng nút Chạy thu thập thật ở phía trên để bắt đầu.")
     else:
@@ -213,7 +222,6 @@ def render_collection_stats(data: FlowData, timezone: str) -> None:
 def render_inventory(data: FlowData, timezone: str) -> None:
     inventory = data.raw_inventory()
     publications = data.publications()
-    st.subheader("Kho dữ liệu đầu vào")
     left, middle, right = st.columns(3)
     left.metric("Bài thô", inventory.total)
     middle.metric("Chưa xử lý", inventory.unprocessed)
@@ -310,7 +318,6 @@ def render_inventory(data: FlowData, timezone: str) -> None:
 def render_processing_stats(data: FlowData, timezone: str) -> None:
     processing = data.latest_processing()
     readiness = data.readiness()
-    st.subheader("Kết quả xử lý AI")
     if processing is None:
         llm = next(item for item in readiness if item.id == "llm")
         st.warning(
@@ -339,12 +346,25 @@ def render_processing_stats(data: FlowData, timezone: str) -> None:
             strict=True,
         ):
             column.metric(label, metrics.get(key, 0))
+        held = metrics.get("held_by_reason") or {}
+        st.caption(
+            f"Phân loại ngắn loại {metrics.get('triage_rejected', 0)} tin không liên quan"
+            f" · {metrics.get('repaired', 0)} tin qua kiểm chứng sau một lần sửa."
+            " Gate vẫn tính mọi tin bị giữ là lỗi LLM."
+        )
+        if held:
+            st.dataframe(
+                [
+                    {"Lý do bị giữ": HELD_LABELS.get(reason, reason), "Số tin": count}
+                    for reason, count in sorted(held.items(), key=lambda item: -item[1])
+                ],
+                hide_index=True,
+            )
 
 
 def render_publish_gate(data: FlowData) -> None:
     processing = data.latest_processing()
     readiness = data.readiness()
-    st.subheader("Điều kiện xuất bản")
     if processing is None or not processing.gate:
         streams_check = next(item for item in readiness if item.id == "streams")
         st.info(
@@ -372,7 +392,6 @@ def render_publish_gate(data: FlowData) -> None:
 
 def render_publications(data: FlowData, timezone: str) -> None:
     publications = data.publications()
-    st.subheader("Kỳ đang hiển thị")
     for item in publications:
         if item.published_run_id and item.published_at:
             st.success(
@@ -389,9 +408,15 @@ def render_flow(data: FlowData, timezone: str, overview: bool = True) -> None:
     if overview:
         render_stage_overview(data)
     render_readiness(data)
+    st.subheader("Nguồn được cấu hình")
     render_sources(data)
+    st.subheader("Kết quả thu thập")
     render_collection_stats(data, timezone)
+    st.subheader("Kho dữ liệu đầu vào")
     render_inventory(data, timezone)
+    st.subheader("Kết quả xử lý AI")
     render_processing_stats(data, timezone)
+    st.subheader("Điều kiện xuất bản")
     render_publish_gate(data)
+    st.subheader("Kỳ đang hiển thị")
     render_publications(data, timezone)

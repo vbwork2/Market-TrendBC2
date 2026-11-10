@@ -36,7 +36,7 @@ def configure_ai(monkeypatch):
         monkeypatch.setenv(key, value)
 
 
-def offline_workflow(tmp_path, monkeypatch, streams=3):
+def offline_workflow(tmp_path, monkeypatch, streams=4):
     import bc02.config as configuration
     import bc02.dashboard.collection as controls
     import bc02.pipeline.process as processing
@@ -55,7 +55,7 @@ def offline_workflow(tmp_path, monkeypatch, streams=3):
             }
         )
         for index, stream in enumerate(
-            ["newsletter_website", "web_crawl", "search_engine"][:streams]
+            ["newsletter_website", "web_crawl", "search_engine", "social_community"][:streams]
         )
     ]
     config.sources.review_status = "approved"
@@ -106,8 +106,8 @@ def test_web_button_runs_collection_ai_gate_download_and_feedback(engine, tmp_pa
     assert app.status[0].state == "complete"
     assert sum(item.value == "Qua publish gate ở lượt gần nhất" for item in app.caption) == 2
     with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(RawDocument)) == 3
-        assert session.scalar(select(func.count()).select_from(Article)) == 3
+        assert session.scalar(select(func.count()).select_from(RawDocument)) == 4
+        assert session.scalar(select(func.count()).select_from(Article)) == 4
         result = session.get(CrawlRun, app.session_state["processing_run_id"])
         assert result.status == "published" and all(result.metrics["publication"].values())
     app.sidebar.radio[0].set_value("Báo cáo").run()
@@ -201,13 +201,13 @@ def test_workflow_processing_failure_keeps_collection_and_allows_retry(
         run_dashboard_workflow(engine, config, root=root)
     assert not collection_lock(engine.url.render_as_string(hide_password=False)).locked()
     with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(RawDocument)) == 3
+        assert session.scalar(select(func.count()).select_from(RawDocument)) == 4
         assert session.scalar(select(func.count()).select_from(Article)) == 0
     monkeypatch.setattr(controls, "run_processing", original)
     result = run_dashboard_workflow(engine, config, root=root)
     assert result.report is not None and result.report.stories > 0
     with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(RawDocument)) == 3
+        assert session.scalar(select(func.count()).select_from(RawDocument)) == 4
 
 
 def test_report_keeps_published_period_when_latest_is_held_and_does_not_send(engine, monkeypatch):

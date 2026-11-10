@@ -32,6 +32,7 @@ STREAMS = {
     "live_news": "newsletter_website",
     "live_web": "web_crawl",
     "live_search": "search_engine",
+    "live_community": "social_community",
 }
 
 
@@ -117,13 +118,24 @@ def test_llm_budget_gives_another_source_stream_a_turn(engine) -> None:
             assert next(check["value"] for check in checks if check["id"] == "source_streams") == 2
 
 
+def test_three_streams_without_community_are_held(engine) -> None:
+    seed(engine, {key: value for key, value in STREAMS.items() if value != "social_community"})
+    run_id = process(engine)
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        assert run is not None and run.status == "held"
+        for checks in run.metrics["gate"].values():
+            streams = next(check for check in checks if check["id"] == "source_streams")
+            assert (streams["value"], streams["passed"]) == (3, False)
+
+
 def test_verified_stories_publish_with_topics(engine) -> None:
     seed(engine)
     run_id = process(engine)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
         assert run is not None and run.status == "published" and not run.fixture
-        assert run.metrics["articles"] == 3 and run.metrics["llm_errors"] == 0
+        assert run.metrics["articles"] == len(STREAMS) and run.metrics["llm_errors"] == 0
         rows = list(session.scalars(select(StoryDomain).where(StoryDomain.run_id == run_id)))
         assert {row.domain_id for row in rows} == {"o_cu", "cham_soc_sau_sinh"}
         for row in rows:
@@ -176,7 +188,7 @@ def test_rerun_processes_only_new_raw_documents(engine) -> None:
     with Session(engine) as session:
         run = session.get(CrawlRun, second)
         assert run is not None and run.metrics["pending"] == 0
-        assert len(list(session.scalars(select(Article)))) == 3
+        assert len(list(session.scalars(select(Article)))) == len(STREAMS)
 
 
 def test_old_documents_are_skipped(engine) -> None:
@@ -184,7 +196,7 @@ def test_old_documents_are_skipped(engine) -> None:
     run_id = process(engine)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
-        assert run is not None and run.metrics["too_old"] == 3
+        assert run is not None and run.metrics["too_old"] == len(STREAMS)
         assert run.metrics["llm_attempts"] == 0
 
 
@@ -290,9 +302,9 @@ def test_llm_budget_defers_extra_stories(engine) -> None:
     seed(engine)
     config = load_config()
     config.pipeline.llm.max_stories_per_scope = 1
-    # The fake embedding is a hash, so the three articles stay separate stories.
+    # The fake embedding is a hash, so the four articles stay separate stories.
     run_id = process(engine, config=config)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
         assert run is not None
-        assert run.metrics["llm_attempts"] == 2 and run.metrics["deferred"] == 4
+        assert run.metrics["llm_attempts"] == 2 and run.metrics["deferred"] == 6

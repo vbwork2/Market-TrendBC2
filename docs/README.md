@@ -4,11 +4,11 @@
 
 ## Purpose and reading order
 
-BC02 is a **weekly market-intelligence/news-curation system** for the "ở cữ" and postpartum-care market. **Confirmed MVP (2026-11-09): two scopes (ở cữ, chăm sóc sau sinh) and internal Streamlit dashboard in addition to Excel/email.** Its contractual output is a Vietnamese Excel workbook (two sheets) sent by email, or a no-news email where applicable. The core BRD is **AI-RPT-BC02 v1.1, 20/10/2026**, `BRD_BC02_requirements.pdf`. The Markdown transcription supplied for this review has Sections 1–5; referenced Sections 7.2 and 11 are **not provided**. Do not fabricate D4 quality thresholds or D5 scheduling/recipient decisions.
+BC02 is a **weekly market-intelligence/news-curation system** for the "ở cữ" and postpartum-care market. **Confirmed MVP (2026-11-09): two scopes (ở cữ, chăm sóc sau sinh) and internal Streamlit dashboard in addition to Excel/email.** Its contractual output is a Vietnamese Excel workbook (two sheets) sent by email, or a no-news email where applicable. The core BRD is **AI-RPT-BC02 v1.1, 20/10/2026**, `BRD_BC02_requirements.md` (primary copy since 2026-11-10; `BRD_BC02_requirements.pdf` is kept as the archived original). It has Sections 1–5; referenced Sections 7.2 and 11 are **not provided**. Do not fabricate D4 quality thresholds or D5 scheduling/recipient decisions.
 
 Read in this order, each for a different purpose:
 
-1. `BRD_BC02_requirements.pdf` — **what the business requested**. Do not silently revise requirements to match existing code.
+1. `BRD_BC02_requirements.md` — **what the business requested** (primary copy; the PDF is archived). Do not silently revise requirements to match existing code.
 2. `requirements_traceability.md` — exact FR-01…FR-07 acceptance criteria, known gaps, and evidence/status.
 3. `open_decisions.md` — **recorded deviations and approvals**. Proposed deviations are not automatically approved; distinguish requested versus approved.
 4. `research_evidence.md` — evidence, competing methods and their **limits of transfer** to BC02.
@@ -23,7 +23,7 @@ Root `AGENTS.md` remains mandatory for safety, development workflow and reposito
 
 | File | Proposed disposition | Why | Next action |
 |---|---|---|---|
-| `BRD_BC02_requirements.pdf` | **KEEP — immutable business input** | Primary request; incomplete appendices | Obtain full signed BRD / decisions D1–D6 when available |
+| `BRD_BC02_requirements.md` (+ archived `.pdf`) | **KEEP — immutable business input; Markdown is primary since 2026-11-10** | Primary request; incomplete appendices | Obtain full signed BRD / decisions D1–D6 when available |
 | `open_decisions.md` | **KEEP — decision log** | Contains past user approvals and unresolved exceptions | Add explicit decision IDs, owner, date, evidence and status after review |
 | `research_plan.md` | **REWORK** | Previously mixed paper claims, unapproved targets and experiments | Use versioned experiment cards plus evaluation protocol |
 | `design.md` | **SUPERSEDE as prospective design; KEEP for history** | 2026-11-02/03 snapshot is not validated research | After approved experiments, replace with a tested `target_design.md` |
@@ -39,7 +39,7 @@ Root `AGENTS.md` remains mandatory for safety, development workflow and reposito
 ## Explicit current deviations from BRD
 
 1. BRD §2.3 pilots **ở cữ**. **MVP scope confirmed by project user on 2026-11-09**: two scopes (`o_cu`, `cham_soc_sau_sinh`) are required; this is a documented MVP expansion, not an open implementation question.
-2. BRD §3.4 identifies **four source streams**, including social/community; current MVP design limits social collection, and current enabled sources all use a single `newsletter_website` stream. Neither “four in BRD” nor “three in design” means four are operational.
+2. BRD §3.4 identifies **four source streams**, including social/community. Config on 2026-11-09 enables sources in all four streams, but `social_community` is limited to four public community pages under a user trial approval (06/11, terms pending) and Naver/web search API are disabled. Enabled streams are not proof of coverage: the 09/11 real run had verified stories from only two streams per scope. Since 2026-11-10 the publish gate requires verified stories from **all four** streams per scope.
 3. BRD §3.5 bases ranking on `freshness + independent sources - penalty`; code adds relevance as a weighted term. Evaluate both, but **do not change production weights** without D3 approval.
 4. BRD §3.2 makes **Excel/email** the deliverable. **MVP confirmed on 2026-11-09** additionally requires the internal **Streamlit dashboard**; both dashboard and Excel/email must work and use the same approved/published data. Dashboard does not replace email.
 5. BRD §3.5 and §3.6 say suspicious promotion/folk remedies should be **flagged and penalized, not silently removed**; FR-03 separately says “loại seeding”. Maintain a decision/annotation policy that distinguishes hard-excluded spam and reposts from publishable flagged claims.

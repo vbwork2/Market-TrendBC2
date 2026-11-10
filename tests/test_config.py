@@ -51,6 +51,17 @@ def test_config_loads_without_blocklist(tmp_path: Path) -> None:
     assert load_config(root).pipeline.crawler.discovery_filter == "none"
 
 
+def test_publish_gate_requires_all_four_streams(tmp_path: Path) -> None:
+    assert load_config().pipeline.publish_gate.min_source_streams_per_scope == 4
+    root = copy_config(tmp_path)
+    path = root / "pipeline.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value["publish_gate"]["min_source_streams_per_scope"] = 3
+    path.write_text(yaml.safe_dump(value, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="min_source_streams_per_scope"):
+        load_config(root)
+
+
 @pytest.mark.parametrize(
     ("extra", "message"),
     [

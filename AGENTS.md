@@ -15,7 +15,7 @@ Trả lời người dùng bằng tiếng Việt. Tên biến, tên hàm và com
 Mọi công việc phải phân biệt **yêu cầu nghiệp vụ**, **quy định an toàn**, **quyết định được phê duyệt**, **trạng thái code** và **giả thuyết nghiên cứu**:
 
 1. `AGENTS.md` — **bắt buộc về an toàn, quyền hạn thay đổi và quy trình development**; không được dùng để ngầm thay đổi yêu cầu nghiệp vụ.
-2. `docs/BRD_BC02_requirements.pdf` — yêu cầu nghiệp vụ gốc (AI-RPT-BC02 v1.1); các mục 7.2 và 11 được dẫn chiếu nhưng thiếu trong bản được cung cấp.
+2. `docs/BRD_BC02_requirements.md` — yêu cầu nghiệp vụ gốc (AI-RPT-BC02 v1.1), bản chính từ 10/11/2026; `docs/BRD_BC02_requirements.pdf` giữ làm bản lưu. Các mục 7.2 và 11 được dẫn chiếu nhưng thiếu trong bản được cung cấp.
 3. `docs/open_decisions.md` — quyết định, ngoại lệ MVP, ai phê duyệt và phần còn chờ. **Đề xuất hoặc phê duyệt demo không tự động là phê duyệt chính thức từ BO/DPO**.
 4. `docs/requirements_traceability.md` — mapping BRD FR-01–07, chỗ khác biệt, tiêu chí nghiệm thu và khoảng trống.
 5. `docs/research_evidence.md` + `docs/evaluation_protocol.md` — paper, baseline và cách kiểm chứng; **chưa phải yêu cầu đã duyệt**.
@@ -28,8 +28,8 @@ Xem [docs/README.md](docs/README.md) để phân loại vòng đời các tài l
 
 - Có đúng 2 scope: `o_cu` và `cham_soc_sau_sinh`.
 - Đầu ra MVP **bắt buộc cả hai**: dashboard Streamlit nội bộ **và** file Excel 2 sheet gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã qua publish gate. Không coi dashboard là tùy chọn hay thay thế email.
-- Nguồn gồm RSS, website cho phép thu thập, Naver Search API và một web search API đã duyệt.
-- Mỗi kỳ chạy là batch job hằng tuần trên Docker Compose.
+- Nguồn gồm RSS, website cho phép thu thập (trang danh sách và sitemap), Bing News RSS theo từ khóa, Naver Search API và một web search API đã duyệt. Từ 06/11/2026 người dùng cho phép thử cộng đồng công khai: Mamari QA, Hello Bacsi và MarryBaby; luồng `social_community` giữ nguyên các chốt thu thập.
+- Thu thập chạy liên tục theo `crawler.poll_interval_minutes` (2 giờ/lần). Xử lý AI, publish gate, Excel và email chạy hằng tuần. Tất cả trên Docker Compose.
 
 Chưa làm trong MVP: scope mới, chatbot, Word, PDF, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat, toàn văn Naver Cafe, email newsletter. Mamari QA chỉ lấy câu hỏi công khai; cộng đồng Việt Nam chỉ lấy bài chính, không lấy câu trả lời/bình luận hoặc thông tin tài khoản. Nguồn bị robots/403 chặn vẫn bỏ qua.
 
@@ -62,10 +62,9 @@ Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhán
 
 **Hiển thị**
 
-- Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc.
-- Luôn có dòng nhắc: nội dung do AI tóm tắt, cần đối chiếu nguồn gốc, không phải tư vấn y khoa hay chiến lược.
-- Dashboard chỉ đọc dữ liệu đã qua publish gate. Scope không đạt thì giữ kỳ cũ.
-- File Excel và email theo cùng quy tắc: chỉ tóm tắt và link, có dòng nhắc, chỉ lấy dữ liệu đã qua publish gate. Mỗi tuần tối đa 1 email.
+- Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc. Các trang có tóm tắt AI (Tổng quan kỳ, Danh sách tin) luôn có dòng nhắc giống Excel/email; trang vận hành không cần.
+- Dashboard chỉ đọc dữ liệu đã qua publish gate. Publish gate yêu cầu mỗi scope có tin hợp lệ từ đủ cả 4 luồng nguồn (quyết định ngày 10/11/2026). Scope không đạt thì giữ kỳ cũ.
+- File Excel và email chỉ lấy tóm tắt và link đã qua publish gate. Luôn kèm dòng nhắc nội dung do AI tóm tắt, cần đối chiếu nguồn gốc và không phải tư vấn y khoa hay chiến lược. Mỗi tuần tối đa 1 email.
 - Chỉ gửi email thật qua SMTP khi dùng dữ liệu thật và `EMAIL_PROVIDER=smtp`. Các trường hợp khác ghi vào outbox cục bộ.
 - Không ghi địa chỉ người nhận vào `config/` hay DB. Danh sách nằm trong biến môi trường.
 

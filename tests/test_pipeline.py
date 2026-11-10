@@ -51,13 +51,17 @@ def test_rerun_idempotency_and_shared_story(engine) -> None:
     run_fixture(engine, config)
     before = counts(engine)
     run = run_fixture(engine, config)
-    assert before == counts(engine) == [4, 4, 1]
+    # Five fixture articles: four identical texts merge; the community post is its own story.
+    assert before == counts(engine) == [5, 5, 2]
     with Session(engine) as session:
         rows = list(session.scalars(select(StoryDomain).where(StoryDomain.run_id == run)))
-        assert len(rows) == 2
-        assert rows[0].story_id == rows[1].story_id
-        assert rows[0].score != rows[1].score
-        assert {row.domain_id for row in rows} == {"o_cu", "cham_soc_sau_sinh"}
+        assert len(rows) == 4
+        by_story: dict[str, list[StoryDomain]] = {}
+        for row in rows:
+            by_story.setdefault(row.story_id, []).append(row)
+        for shared in by_story.values():
+            assert {row.domain_id for row in shared} == {"o_cu", "cham_soc_sau_sinh"}
+            assert shared[0].score != shared[1].score
         assert all(domain.published_run_id == run for domain in session.scalars(select(Domain)))
 
 
@@ -135,7 +139,7 @@ def test_sample_domain_requires_no_core_changes(engine, tmp_path: Path) -> None:
 def test_dashboard_projection_and_feedback(engine) -> None:
     run_fixture(engine, load_config())
     rows = published_rows(engine, demo=True)
-    assert len(rows) == 2
+    assert len(rows) == 4
     assert not {"text", "content", "embedding"} & rows[0].keys()
     assert published_rows(engine, demo=False) == []
     save_feedback(engine, rows[0], "useful", "developer")
@@ -161,7 +165,7 @@ def test_only_published_history_is_visible(engine) -> None:
     second = run_fixture(engine, config)
     history = published_rows(engine, demo=True, include_history=True)
     assert {row["run_id"] for row in history} == {first, second}
-    assert len(published_rows(engine, demo=True)) == 2
+    assert len(published_rows(engine, demo=True)) == 4
     save_feedback(
         engine, next(row for row in history if row["run_id"] == first), "selected", "developer"
     )

@@ -1,6 +1,6 @@
 PYTHON ?= python
 PYTEST_ARGS ?= --basetemp=data/pytest
-.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate source-audit
+.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -34,8 +34,26 @@ evaluate:
 	$(PYTHON) -m bc02.cli evaluate $(EVALUATION_ARGS)
 ranking-evaluate:
 	$(PYTHON) -m bc02.pipeline.ranking_evaluation $(EVALUATION_ARGS)
+# E5 with AI proxy grades instead of human judges (real OpenAI calls, capped by
+# ranking_labels.max_cost_usd). Results are llm_proxy and never eligible for D3.
+ranking-llm-label:
+	$(PYTHON) -m bc02.pipeline.ranking_labels $(EVALUATION_ARGS)
 source-audit:
 	$(PYTHON) -m bc02.cli source-audit
+# Read-only: why stories of the latest real processing run were held.
+llm-diagnose:
+	$(PYTHON) -m bc02.cli llm-diagnose $(DIAGNOSE_ARGS)
+# Ranking preference survey (E5): pairwise tasks for business users, then a Bradley-Terry fit.
+survey-design:
+	$(PYTHON) -m bc02.pipeline.preference_survey design $(SURVEY_ARGS)
+# Survey page answers exported as JSON (one file per viewer) -> responses CSV with R01 codes.
+survey-import:
+	$(PYTHON) -m bc02.pipeline.preference_survey import $(SURVEY_ARGS)
+survey-fit:
+	$(PYTHON) -m bc02.pipeline.preference_survey fit $(SURVEY_ARGS)
+# AI proxy respondents (real OpenAI calls, capped by ranking_survey.llm_max_cost_usd).
+survey-llm:
+	$(PYTHON) -m bc02.pipeline.llm_survey
 dry-run:
 	$(PYTHON) -m bc02.cli dry-run
 crawl:

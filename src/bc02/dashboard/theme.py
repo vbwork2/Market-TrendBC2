@@ -61,8 +61,8 @@ def brand() -> None:
 
 def hero(title: str, description: str) -> None:
     st.html(
-        '<div class="workspace-hero"><div class="eyebrow">KHÔNG GIAN NGHIÊN CỨU / BC02</div>'
-        f'<div class="hero-title">{escape(title)}</div>'
+        '<div class="workspace-hero">'
+        f'<h1 class="hero-title">{escape(title)}</h1>'
         f'<div class="hero-description">{escape(description)}</div></div>'
     )
 

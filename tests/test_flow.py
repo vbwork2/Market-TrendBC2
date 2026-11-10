@@ -48,8 +48,8 @@ def test_flow_data_reports_each_stage(engine) -> None:
     assert data.raw_inventory().eligible == 0
     run_filtering(engine, load_config())
     inventory = data.raw_inventory()
-    assert (inventory.total, inventory.unprocessed, inventory.eligible) == (3, 3, 3)
-    assert inventory.by_scope == {"o_cu": 3, "cham_soc_sau_sinh": 3}
+    assert (inventory.total, inventory.unprocessed, inventory.eligible) == (4, 4, 4)
+    assert inventory.by_scope == {"o_cu": 4, "cham_soc_sau_sinh": 4}
     assert data.latest_processing() is None
     run_id = process(engine, llm=VerifiedLLM())
     processing = data.latest_processing()
@@ -100,7 +100,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
         session.get(CrawlRun, "collect-1").started_at = datetime(2026, 11, 9, 0, 22, 8, tzinfo=UTC)
         for raw, published in zip(
             session.scalars(select(RawDocument).order_by(RawDocument.id)),
-            ["2026-10-31", "2026-11-08T19:46:00+00:00", "[Chưa có thông tin]"],
+            ["2026-10-31", "2026-11-08T19:46:00+00:00", "[Chưa có thông tin]", "2026-10-20"],
             strict=True,
         ):
             raw.details = {**raw.details, "published": published}
@@ -128,6 +128,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     assert labels["Ngày đăng"].tolist() == [
         "09/11/2026 02:46:00",
         "31/10/2026",
+        "20/10/2026",
         "[Chưa có thông tin]",
     ]
     columns = json.loads(table.proto.columns)
@@ -152,7 +153,7 @@ def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) ->
         newest_id = data.collected_documents(preview=False)[-1].id
         newest = session.get(RawDocument, newest_id)
         assert newest is not None
-        newest.details = {**newest.details, "published": "2026-11-09"}
+        newest.details = {**newest.details, "published": datetime.now(UTC).isoformat()}
         session.commit()
     statements = []
 
@@ -164,6 +165,19 @@ def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) ->
     assert all(doc.id != newest_id for doc in docs)
     assert data.collected_documents(newest_published=True)[0].id == newest_id
     inventory = data.raw_inventory()
-    assert len(docs) == 2 and inventory.total == 3
+    assert len(docs) == 2 and inventory.total == 4
     assert all(doc.title == "Tin thật" and not doc.processed for doc in docs)
     assert not any("raw_documents.text" in statement for statement in statements)
+
+
+def test_processing_page_lists_held_reasons_without_changing_gate(engine, monkeypatch) -> None:
+    seed_collection(engine)
+    process(engine, llm=FakeLLMClient())
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    monkeypatch.setenv("DEMO_MODE", "true")
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app.sidebar.radio[0].set_value("Xử lý AI").run()
+    assert not app.exception
+    tables = [element.value.to_string() for element in app.dataframe]
+    assert any("Kiểm tra cục bộ" in table for table in tables)
+    assert any("Gate vẫn tính mọi tin bị giữ" in str(item.value) for item in app.caption)

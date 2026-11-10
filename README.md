@@ -21,6 +21,16 @@ Fixture bị từ chối nếu DB đã chứa lượt thật; không dùng để
 `run.cmd report-status` hoặc `make report-status` chỉ đọc ledger giao báo cáo, không migrate
 hay gửi thư. Trang Vận hành hiển thị trạng thái và cảnh báo tuần cần đối soát.
 
+Từ 10/11/2026, xử lý AI có bước phân loại ngắn trước khi trích xuất và cho sửa lại một lần
+khi verifier bác (xem `docs/open_decisions.md`). `run.cmd llm-diagnose` (hoặc
+`make llm-diagnose`, thêm `--run-id <id>` qua `DIAGNOSE_ARGS`) chỉ đọc `enrichment_runs` của lượt
+xử lý thật gần nhất, ghi JSON vào `data/evaluation/` với lý do bị giữ theo scope, ngôn ngữ và
+loại lỗi claim. `make survey-design` và `make survey-fit` tạo và phân tích khảo sát so sánh cặp
+cho trọng số ranking ([ranking_rationale.md](docs/ranking_rationale.md), mục 6.2); không có
+Make thì gọi `.venv\Scripts\python.exe -m bc02.pipeline.preference_survey design|fit`.
+Chưa có người trả lời thì `make survey-llm` cho LLM đóng vai các vai trò trong
+`ranking_survey.llm_personas` (gọi OpenAI thật, chặn theo `llm_max_cost_usd`); kết quả là nhãn AI tạm thời.
+
 Ngày 06/11/2026 đã triển khai A0: `run.cmd eda` (hoặc `make eda`) đọc DB được chọn bởi
 `DATABASE_URL`, tạo báo cáo Markdown/JSON và CSV trong `data/eda/<ngày>/<lượt>/`.
 Lệnh không migration, gọi mạng/AI, sửa dữ liệu hay gửi email. Kho SQLite cũ chưa có frontier
@@ -115,7 +125,7 @@ sau khi đổi `.env`, rồi chạy `run.cmd embedding-check` hoặc nút **Ki�
 BGE-M3** trên trang Xử lý AI. Lệnh gửi một chuỗi kiểm tra cố định đến endpoint và
 kiểm tra vector 1024 chiều hữu hạn; không crawl hay gọi OpenAI.
 
-Cấu hình hiện có bốn luồng nguồn đang bật. Publish gate vẫn cần ít nhất ba luồng có tin
+Cấu hình hiện có bốn luồng nguồn đang bật. Publish gate cần đủ cả bốn luồng có tin
 qua xử lý phù hợp **cho từng scope**; bật đủ connector chưa chứng minh đạt gate.
 BGE-M3 hoạt động không thay đổi điều kiện xuất bản; kỳ thiếu luồng vẫn bị giữ.
 
@@ -217,8 +227,8 @@ BGE_M3_URL=http://127.0.0.1:8080
 
 Endpoint này phải là server BGE-M3 đang chạy, hỗ trợ `POST /embed` và trả vector 1024 chiều.
 Sau đó chạy `run.cmd process` để xử lý bài đã thu, hoặc `run.cmd live` để crawl rồi xử lý.
-`openai-check` thành công chưa xác nhận BGE-M3 hoặc publish gate. Cấu hình nguồn đã có đủ 3 luồng
-nhưng scope chỉ publish khi cả 3 luồng có bài phù hợp qua xử lý. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
+`openai-check` thành công chưa xác nhận BGE-M3 hoặc publish gate. Cấu hình nguồn đã có đủ 4 luồng
+nhưng scope chỉ publish khi cả 4 luồng có bài phù hợp qua xử lý. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
 
 ## Khởi động trên Windows 11
 
@@ -348,6 +358,8 @@ trước khi gọi, ví dụ `set DATABASE_URL=sqlite:///data/bc02.db` trong CMD
 Bộ lọc chia bài thành **Ứng viên thị trường**, **Cần rà soát**, **Ngoài luồng xử lý**.
 Từ khóa scope trực tiếp (`filter_terms` trong domain pack) phải xuất hiện cùng đoạn với
 dấu hiệu dịch vụ/sản phẩm mới, đầu tư, giá/nhu cầu hoặc chính sách (`market_signals`).
+Riêng luồng trong `scope_only_streams` (hiện là `social_community`) chỉ cần từ khóa scope,
+vì bài hỏi đáp cộng đồng thể hiện nhu cầu nhưng hiếm khi có từ khóa thị trường (từ 10/11/2026).
 Từ khóa khám phá rộng như `maternal health` không tự đủ để vào scope. Cụm `sau sinh nhật`
 được bỏ qua khi dò `sau sinh`. Có scope nhưng thiếu tín hiệu thị trường thì giữ để rà soát.
 Đây là danh sách ứng viên theo từ khóa, chưa phải kết luận liên quan hoặc xu hướng;
@@ -365,7 +377,7 @@ chỉ gửi các bài đủ điều kiện cho scope đang chấm. Công thức 
 (`LLM_PROVIDER=openai`, đặt các biến `OPENAI_*` theo `.env.example`). Client giả
 không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị giữ lại. Mỗi kỳ gọi LLM
 tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
-Scope cần ít nhất 3 luồng nguồn có bài phù hợp mới được publish.
+Scope cần đủ 4 luồng nguồn có bài phù hợp mới được publish.
 
 Pipeline container (`schedule`) thu thập ngay khi khởi động rồi mỗi 2 giờ; lượt đang chạy thì lượt
 kế bị bỏ qua. Cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack chạy `process` rồi báo cáo
@@ -379,7 +391,7 @@ Sheet 2 đếm link duy nhất xuất hiện lần đầu trong 7 ngày gần nh
 `adapters/` chứa protocol AI và fake clients. `pipeline/` thực hiện extract,
 normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 `story_domains` giữ điểm, chiều và snapshot riêng theo scope/kỳ. Publish pointer
-ở `domains` chỉ đổi khi đủ link, lỗi LLM dưới ngưỡng và đủ 3 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
+ở `domains` chỉ đổi khi đủ link, lỗi LLM dưới ngưỡng và đủ 4 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
 
 Các trang **Vận hành**, **Thu thập dữ liệu**, **Xử lý AI** và **Kiểm tra xuất bản**
 đọc qua interface `FlowData` trong `dashboard/data.py`: nguồn,

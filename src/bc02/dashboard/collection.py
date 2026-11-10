@@ -153,7 +153,6 @@ def run_dashboard_processing(
 
 
 def render_workflow_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
     st.caption(
         "Thu thập nguồn đã duyệt → gộp tin và kiểm chứng AI → publish gate → Excel. "
         "Báo cáo dùng kỳ đã xuất bản của từng scope. Email tải xuống là bản xem trước."
@@ -255,7 +254,6 @@ def render_embedding_setup(config: Configuration) -> None:
 
 
 def render_collection_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Chạy thu thập")
     st.caption(
         "Thu thập thật từ các nguồn đang bật, không dùng dữ liệu mẫu. "
         "Danh sách bài đã lấy hiện bên dưới; tóm tắt được xuất bản sau xử lý AI và publish gate."
@@ -332,7 +330,6 @@ def render_collection_controls(engine: Engine, config: Configuration) -> None:
 
 
 def render_filter_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Lọc dữ liệu đã cào")
     st.caption(
         "Đối chiếu nội dung đã lưu với scope và tín hiệu thị trường, không cần gọi mạng. "
         "Bài gốc được giữ để rà soát. Ứng viên vẫn cần AI kiểm chứng trước khi xuất bản."
@@ -360,7 +357,6 @@ def render_filter_controls(engine: Engine, config: Configuration) -> None:
 
 
 def render_processing_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Chạy xử lý AI")
     reason = processing_blocker(config)
     busy = collection_lock(engine.url.render_as_string(hide_password=False)).locked()
     if st.button(

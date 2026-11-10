@@ -42,7 +42,7 @@ def test_crashed_run_keeps_articles_recoverable_and_records_failure(engine):
     with Session(engine) as session:
         failed = session.scalar(select(CrawlRun).where(CrawlRun.status == "processing_failed"))
         assert failed is not None
-        assert session.scalar(select(func.count()).select_from(Article)) == 3
+        assert session.scalar(select(func.count()).select_from(Article)) == 4
     data = DatabaseFlowData(engine, load_config())
     states = stage_states(1, None, data.raw_inventory(), data.latest_processing(), 0, 2)
     assert next(state for title, state, _ in states if title == "Xử lý AI") == MISSING
@@ -133,7 +133,9 @@ def test_verifier_must_check_every_claim_and_reject_number_errors(openai_env, ch
     )
     with pytest.raises(ValueError, match="claim verification"):
         run(handler)
-    assert len(calls) == 2
+    # A rejected claim earns one repair attempt; malformed verifier output does not.
+    repairable = any(not check["supported"] for check in checks)
+    assert len(calls) == (4 if repairable else 2)
 
 
 def test_global_verifier_rejection_still_records_error_categories(openai_env):
@@ -197,7 +199,8 @@ def test_summary_without_claims_is_rejected_before_spending_verifier_call(openai
     handler, calls = responses(candidate)
     with pytest.raises(ValueError, match="claim-level"):
         run(handler)
-    assert len(calls) == 1
+    # The repair is another extraction; neither attempt reaches the verifier.
+    assert [call["text"]["format"]["name"] for call in calls] == ["SegmentContent"] * 2
 
 
 def test_segment_ids_cannot_attribute_a_related_quote_to_the_lead(openai_env):
@@ -216,7 +219,7 @@ def test_segment_ids_cannot_attribute_a_related_quote_to_the_lead(openai_env):
                 "Rubric",
                 [("https://other.invalid/b", "Another source.")],
             )
-    assert len(calls) == 1
+    assert [call["text"]["format"]["name"] for call in calls] == ["SegmentContent"] * 2
 
 
 def test_multi_source_claims_resolve_exact_original_segments(openai_env):
@@ -263,7 +266,7 @@ def test_failed_articles_are_retried_and_held_successes_reuse_cache(engine):
 
         def complete(self, *args):
             self.calls += 1
-            if self.fail and self.calls in {1, 4}:
+            if self.fail and self.calls in {1, 5}:
                 raise ValueError("Fixture provider failure")
             return super().complete(*args)
 
@@ -273,9 +276,9 @@ def test_failed_articles_are_retried_and_held_successes_reuse_cache(engine):
     with Session(engine) as session:
         assert session.get(CrawlRun, first).status == "held"
         run_row = session.get(CrawlRun, second)
-        assert run_row.status == "published" and run_row.metrics["cached_enrichments"] == 4
-        assert retry.calls == 2 and run_row.metrics["reused_articles"] == 3
-        assert session.scalar(select(func.count()).select_from(Article)) == 3
+        assert run_row.status == "published" and run_row.metrics["cached_enrichments"] == 6
+        assert retry.calls == 2 and run_row.metrics["reused_articles"] == 4
+        assert session.scalar(select(func.count()).select_from(Article)) == 4
     no_repeat = Flaky(False)
     process(engine, no_repeat)
     assert no_repeat.calls == 0
@@ -285,9 +288,9 @@ def test_cached_held_stories_do_not_starve_budget_deferred_stories(engine):
     seed(engine)
     config = load_config()
     config.pipeline.llm.max_stories_per_scope = 1
-    runs = [process(engine, config=config) for _ in range(3)]
+    runs = [process(engine, config=config) for _ in range(4)]
     with Session(engine) as session:
-        assert [session.get(CrawlRun, run).metrics["deferred"] for run in runs] == [4, 2, 0]
+        assert [session.get(CrawlRun, run).metrics["deferred"] for run in runs] == [6, 4, 2, 0]
         assert session.get(CrawlRun, runs[-1]).status == "published"
         assert all(row.published_run_id == runs[-1] for row in session.scalars(select(Domain)))
 
@@ -297,12 +300,12 @@ def test_increasing_batch_budget_preserves_verified_cache(engine):
     config = load_config()
     config.pipeline.llm.max_stories_per_scope = 1
     process(engine, config=config)
-    config.pipeline.llm.max_stories_per_scope = 2
+    config.pipeline.llm.max_stories_per_scope = 3
     run_id = process(engine, config=config)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
         assert run.status == "published" and run.metrics["cached_enrichments"] == 2
-        assert run.metrics["llm_attempts"] == 4
+        assert run.metrics["llm_attempts"] == 6
 
 
 def test_processing_lock_and_expired_lease_block_work(engine):
@@ -330,7 +333,7 @@ def test_failed_enrichment_cost_is_preserved(engine):
 
     run_id = process(engine, CostFailure())
     with Session(engine) as session:
-        assert session.get(CrawlRun, run_id).metrics["llm_cost"] == pytest.approx(0.12)
+        assert session.get(CrawlRun, run_id).metrics["llm_cost"] == pytest.approx(0.16)
         assert all(
             row.cost == pytest.approx(0.02) for row in session.scalars(select(EnrichmentRun))
         )

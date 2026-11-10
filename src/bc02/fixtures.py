@@ -5,7 +5,9 @@ from collections.abc import Callable
 
 import httpx
 
+from bc02.config import CommunitySettings
 from bc02.connectors.base import QueryPlan, SourceConnector
+from bc02.connectors.community import CommunityConnector
 from bc02.connectors.implementations import (
     NaverConnector,
     RssConnector,
@@ -25,7 +27,17 @@ FIXTURE_SOURCES = [
     ("fixture_web", "web_list", "web_crawl", "b.example.invalid"),
     ("fixture_naver", "naver", "search_engine", "c.example.invalid"),
     ("fixture_search", "web_search", "search_engine", "d.example.invalid"),
+    ("fixture_community", "community", "social_community", "e.example.invalid"),
 ]
+# Public-post selectors for the synthetic community page; commenter rows are never selected.
+COMMUNITY = CommunitySettings(
+    mode="html",
+    article_path_pattern=r"/question/[0-9]+",
+    links_xpath='//a[@class="question-link"]',
+    title_xpath='//h1[@class="question-title"]',
+    body_xpath='//p[@class="question-body"]',
+    date_xpath='//div[@class="question"]//time/@datetime',
+)
 
 
 def handler(request: httpx.Request) -> httpx.Response:
@@ -44,6 +56,15 @@ def handler(request: httpx.Request) -> httpx.Response:
         kind = "application/xml"
     elif request.url.path == "/web_list":
         body, kind = '<a href="/article">Fixture</a>', "text/html"
+    elif request.url.path == "/community":
+        body = '<a class="question-link" href="/question/1">Fixture</a>'
+        kind = "text/html"
+    elif request.url.path == "/question/1":
+        body = (
+            '<div class="question"><h1 class="question-title">Fixture</h1>'
+            f'<p class="question-body">{TEXT}</p><time datetime=""></time></div>'
+        )
+        kind = "text/html"
     elif request.url.path in {"/naver", "/web_search"}:
         body = json.dumps({"items": [{"link": url, "title": "Fixture", "description": TEXT}]})
         kind = "application/json"
@@ -58,8 +79,18 @@ def connectors(client: PolicyClient) -> list[tuple[SourceConnector, QueryPlan, s
         "web_list": WebListConnector,
         "naver": NaverConnector,
         "web_search": WebSearchConnector,
+        "community": CommunityConnector,
     }
     return [
-        (classes[kind](client), QueryPlan(sid, f"https://{host}/{kind}"), stream, host)
+        (
+            classes[kind](client),
+            QueryPlan(
+                sid,
+                f"https://{host}/{kind}",
+                community=COMMUNITY if kind == "community" else None,
+            ),
+            stream,
+            host,
+        )
         for sid, kind, stream, host in FIXTURE_SOURCES
     ]

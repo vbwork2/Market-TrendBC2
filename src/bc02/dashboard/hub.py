@@ -150,8 +150,8 @@ def render_hub(data: FlowData, config: Configuration) -> None:
             "Kho bài đang trống", "Mở Thu thập dữ liệu để chạy thu thập thật từ nguồn đã duyệt."
         )
         return
+    st.subheader("Bộ lọc bài đã cào")
     with st.container(key="section-hub-filters", border=True):
-        st.subheader("Bộ lọc bài đã cào")
         query = st.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
         first, second, third, fourth = st.columns(4)
         sources = first.multiselect(
@@ -245,8 +245,8 @@ def render_hub(data: FlowData, config: Configuration) -> None:
             ),
             reverse=sort == "newest",
         )
+    st.subheader(f"{len(matched):,} bài khớp / {len(documents):,} bài trong kho")
     with st.container(key="section-hub-results", border=True):
-        st.subheader(f"{len(matched):,} bài khớp / {len(documents):,} bài trong kho")
         if not matched:
             empty_state(
                 "Không có bài khớp", "Thử bớt điều kiện hoặc bấm Xóa bộ lọc để xem toàn bộ kho."

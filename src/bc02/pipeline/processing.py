@@ -202,6 +202,30 @@ def report_fields(result: Enrichment, reasons: Sequence[str] = ()) -> dict[str, 
     }
 
 
+def ranking_features(
+    relevance: int,
+    published: datetime | None,
+    publishers: int,
+    tier: str,
+    flags: list[str],
+    domain: DomainPack,
+    config: Configuration,
+    as_of: datetime,
+) -> tuple[float, float, float, float]:
+    """Normalized R, F, S and penalty P at a reference time; offline replays freeze as_of."""
+    settings = config.pipeline.ranking
+    if published is None:
+        freshness = float(settings["missing_date_freshness"])
+    else:
+        age = max(0, (as_of - published).total_seconds() / 86400)
+        freshness = 0.5 ** (age / domain.ranking.half_life_days)
+    sources = min(1, math.log1p(publishers) / math.log1p(settings["source_saturation"]))
+    penalty = float(settings["penalties"]["tier_c"]) if tier == "C" else 0.0
+    if "unreliable_source" in flags:
+        penalty += float(settings["penalties"]["unreliable_source"])
+    return relevance / 3, freshness, sources, penalty
+
+
 def rank(
     relevance: int,
     published: datetime | None,
@@ -212,19 +236,7 @@ def rank(
     config: Configuration,
 ) -> float:
     weights = domain.ranking
-    settings = config.pipeline.ranking
-    if published is None:
-        freshness = float(settings["missing_date_freshness"])
-    else:
-        age = max(0, (datetime.now(UTC) - published).total_seconds() / 86400)
-        freshness = 0.5 ** (age / weights.half_life_days)
-    sources = min(1, math.log1p(publishers) / math.log1p(settings["source_saturation"]))
-    penalty = float(settings["penalties"]["tier_c"]) if tier == "C" else 0.0
-    if "unreliable_source" in flags:
-        penalty += float(settings["penalties"]["unreliable_source"])
-    return (
-        weights.relevance * relevance / 3
-        + weights.freshness * freshness
-        + weights.sources * sources
-        - penalty
+    r, f, s, p = ranking_features(
+        relevance, published, publishers, tier, flags, domain, config, datetime.now(UTC)
     )
+    return weights.relevance * r + weights.freshness * f + weights.sources * s - p

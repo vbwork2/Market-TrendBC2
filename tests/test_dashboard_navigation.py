@@ -16,6 +16,39 @@ def open_app(engine, monkeypatch):
     return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
 
 
+def test_page_headers_show_the_title_without_the_banner_or_overline(engine, monkeypatch):
+    app = open_app(engine, monkeypatch)
+    for page, title in (
+        ("Giới thiệu", "BC02 Market Trends"),
+        ("Xử lý AI", "Gộp tin và kiểm chứng nội dung"),
+    ):
+        app.sidebar.radio[0].set_value(page).run()
+        assert not app.exception
+        assert all("Nội dung do AI tóm tắt" not in item.value for item in app.info)
+        hero = next(
+            item.proto.body
+            for item in app.get("html")
+            if 'class="workspace-hero"' in item.proto.body
+        )
+        assert f'<h1 class="hero-title">{title}</h1>' in hero
+        assert "KHÔNG GIAN NGHIÊN CỨU / BC02" not in hero
+
+
+def test_ai_notice_only_on_pages_with_ai_summaries(engine, monkeypatch):
+    app = open_app(engine, monkeypatch)
+    for page, expected in (
+        ("Tổng quan kỳ", True),
+        ("Danh sách tin", True),
+        ("Kho bài đã cào", False),
+        ("Kiểm tra xuất bản", False),
+        ("Vận hành", False),
+    ):
+        app.sidebar.radio[0].set_value(page).run()
+        assert not app.exception
+        shown = any("Nội dung do AI tóm tắt" in item.value for item in app.info)
+        assert shown is expected, page
+
+
 def test_pipeline_controls_progress_and_publications_have_separate_sections(engine, monkeypatch):
     app = open_app(engine, monkeypatch)
     app.button(key="go-Vận hành").click().run()
@@ -26,8 +59,10 @@ def test_pipeline_controls_progress_and_publications_have_separate_sections(engi
     publication = sections["section-pipeline-publication"]
     assert all(section.proto.flex_container.border for section in (controls, progress, publication))
     assert controls.button(key="start_workflow")
-    assert progress.subheader[0].value == "Tiến độ theo bước"
-    assert publication.subheader[0].value == "Kết quả xuất bản theo scope"
+    assert {"Tiến độ theo bước", "Kết quả xuất bản theo scope"} <= {
+        item.value for item in app.subheader
+    }
+    assert not progress.subheader and not publication.subheader
 
 
 def test_pages_separate_actions_and_navigation_never_starts_jobs(engine, monkeypatch):
@@ -96,8 +131,8 @@ def test_processing_page_continues_collected_data_without_collecting_again(
     processing_id = app.session_state["processing_run_id"]
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 2
-        assert session.scalar(select(func.count()).select_from(RawDocument)) == 3
-        assert session.scalar(select(func.count()).select_from(Article)) == 3
+        assert session.scalar(select(func.count()).select_from(RawDocument)) == 4
+        assert session.scalar(select(func.count()).select_from(Article)) == 4
         assert session.get(CrawlRun, collection_id).status == "collected"
         assert session.get(CrawlRun, processing_id).status == "published"
     app.button(key="go-Kiểm tra xuất bản").click().run()

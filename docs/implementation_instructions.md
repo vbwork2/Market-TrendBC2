@@ -4,7 +4,7 @@
 
 ## 1. Non-negotiable invariants
 
-1. Do not bypass `config/blocklist.txt`, robots, redirects, private-host checks, request pacing (>=2s/domain), 403/429 policy or terms of access.
+1. Do not bypass robots, redirects, private-host checks, request pacing (>=2s/domain), 403/429 policy or terms of access. The blocklist was removed by user decision on 2026-11-05; reintroduce it only if DPO/VinSOC require FR-04.
 2. No login, CAPTCHA bypass, proxy rotation, image/video analysis, unsolicited direct social scraping, or source additions without user/DPO approval.
 3. Never fabricate sources, dates, translations, product specs or numerical claims. Every published story has attributable source URLs; missing/contradictory values are flagged.
 4. Keep **exactly one of the four BRD primary dimensions** per story. A fixed-topic trend taxonomy is optional and separate from the dimension.

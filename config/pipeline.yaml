@@ -42,6 +42,11 @@ prefilter:
   min_chars: 200
   max_age_days: 42
 
+# Bài hỏi đáp cộng đồng thể hiện nhu cầu nhưng hiếm khi có từ khóa thị trường. Luồng trong danh
+# sách này chỉ cần từ khóa scope để thành ứng viên; LLM vẫn chấm relevance, verifier vẫn kiểm.
+# Quyết định của người dùng ngày 10/11/2026.
+scope_only_streams: [social_community]
+
 # Provisional vocabulary for reviewable market candidates; not proof of a trend.
 # A signal must occur in the same paragraph as a direct scope term.
 market_signals:
@@ -146,13 +151,19 @@ llm:
   timeout_seconds: 60
   max_input_chars: 24000
   max_output_tokens: 2500
-  max_calls_per_run: 120
+  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 2 scope x 25 x 3 = 150.
+  # 50 lần còn lại cho bước sửa; hết lượt thì tin còn lại hoãn sang lượt sau (quyết định 10/11/2026).
+  max_calls_per_run: 200
   max_cost_usd_per_run: 5
-  # Mỗi tin tốn 2 lần gọi (trích xuất + kiểm chứng). 2 scope x 25 x 2 = 100 <= max_calls_per_run.
   max_stories_per_scope: 25
   # Số bài trong cùng một tin gửi cho LLM để phát hiện dữ liệu mâu thuẫn và seeding.
   max_documents_per_story: 3
-  prompt_version: source-review-v8
+  # Verifier bác thì cho trích xuất lại 1 lần kèm danh sách claim bị bác, rồi kiểm chứng lại.
+  max_repair_attempts: 1
+  # Phân loại ngắn trước khi trích xuất: relevance 0 thì dừng, không tính vào tỷ lệ lỗi gate.
+  triage_input_chars: 6000
+  triage_max_output_tokens: 300
+  prompt_version: source-review-v9
   # A single real Responses request to verify credentials, model access and JSON output.
   check_max_output_tokens: 64
   check_prompt: "Return a JSON object with ok set to true."
@@ -181,7 +192,8 @@ ranking:
 publish_gate:
   min_story_link_coverage: 1.0
   max_llm_error_rate: 0.10
-  min_source_streams_per_scope: 3
+  # Đủ cả 4 luồng BRD Mục 3.4 theo quyết định của người dùng ngày 10/11/2026.
+  min_source_streams_per_scope: 4
 
 dashboard:
   collected_preview_rows: 100
@@ -217,6 +229,54 @@ evaluation:
   corpus_start: null
   train_weeks: 4
   test_weeks: 2
+  rrf_k: 60                      # V3/RRF trong E5, hằng số mặc định của Cormack và cộng sự 2009
+  # Số lần bootstrap trên dev để chọn trọng số theo quy tắc 1 sai số chuẩn và báo độ ổn định.
+  selection_bootstrap: 200
+
+# Khảo sát so sánh cặp cho E5 (make survey-design / survey-fit). Chỉ dùng nghiên cứu: không đổi
+# ranking runtime. Đổi trọng số trong domain pack vẫn cần BO duyệt D3.
+ranking_survey:
+  output_dir: data/evaluation/survey
+  random_seed: 42
+  versions: 4                    # Số bộ câu hỏi; mỗi người làm 1 bộ, chia đều các bộ cho người trả lời
+  tasks_per_version: 16
+  repeated_tasks: 2              # Câu lặp lại (đổi vị trí A/B) để đo độ nhất quán
+  levels:
+    relevance: [1, 2, 3]
+    age_days: [1, 7, 14, 28]
+    independent_sources: [1, 2, 3, 5]
+  half_life_grid: [3, 7, 10, 14, 21, 28, 42]
+  saturation_grid: [2, 3, 5, 10]
+  ridge: 0.1
+  bootstrap_samples: 1000
+  # Khi chưa có người trả lời: LLM đóng vai từng vai trò dưới đây, mỗi vai trả lời cả 4 bộ
+  # (make survey-llm). Kết quả là nhãn AI tạm thời, không phải sở thích của người dùng thật.
+  llm_personas:
+    - Business Owner phụ trách báo cáo xu hướng thị trường ở cữ và chăm sóc sau sinh
+    - Chuyên viên phát triển gói dịch vụ ở cữ và chăm sóc sau sinh
+    - Chuyên viên nghiên cứu thị trường theo dõi đối thủ trong nước và quốc tế
+    - Quản lý kinh doanh phụ trách kênh trung tâm ở cữ
+    - Chuyên viên marketing dịch vụ cho mẹ sau sinh
+    - Chuyên viên theo dõi chính sách, bảo hiểm và quy định liên quan
+  llm_max_cost_usd: 1
+  llm_max_output_tokens: 1500
+  llm_prompt_version: llm-survey-v1
+
+# Nhãn ưu tiên đọc cho E5 do LLM chấm thay người (người dùng chốt 10/11/2026, make ranking-llm-label).
+# Nhãn ghi label_origin: llm_proxy; kết quả chỉ mô tả, không đủ điều kiện đổi trọng số runtime (D3).
+ranking_labels:
+  output_dir: data/evaluation/e5_llm
+  rater_personas: [0, 1]         # Chỉ số trong ranking_survey.llm_personas: hai người chấm độc lập
+  adjudicator_persona: 2         # Người phân xử khi hai nhãn lệch nhau; nhãn cuối là trung vị 3 nhãn
+  excerpt_chars: 2500            # Ký tự mỗi bài gửi người chấm
+  max_documents: 3               # Số bài tối đa của một tin
+  max_output_tokens: 800
+  max_cost_usd: 1
+  prompt_version: e5-grade-v1
+  # --mode listwise: mỗi lượt gọi chấm cả danh sách tuần × scope, thứ tự xáo riêng cho từng vai.
+  listwise_excerpt_chars: 700
+  listwise_max_output_tokens: 8000
+  listwise_prompt_version: e5-grade-list-v1
 
 # FR-07: file Excel 2 sheet gửi qua email hằng tuần, chạy sau bước xử lý.
 # Người nhận và máy chủ SMTP lấy từ biến môi trường (chờ chốt D5), không ghi ở đây.
