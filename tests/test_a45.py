@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_openai import EVIDENCE, URL, draft, responses, run
 from test_openai import openai_env as openai_env
-from test_process import VerifiedLLM, process, seed
+from test_process import SCOPES, VerifiedLLM, process, seed
 
 from bc02.adapters.clients import FakeLLMClient, enrich
 from bc02.adapters.openai import OpenAIClient
@@ -266,7 +266,8 @@ def test_failed_articles_are_retried_and_held_successes_reuse_cache(engine):
 
         def complete(self, *args):
             self.calls += 1
-            if self.fail and self.calls in {1, 5}:
+            # Four calls per scope: fail the first call of every scope.
+            if self.fail and self.calls % 4 == 1:
                 raise ValueError("Fixture provider failure")
             return super().complete(*args)
 
@@ -276,8 +277,9 @@ def test_failed_articles_are_retried_and_held_successes_reuse_cache(engine):
     with Session(engine) as session:
         assert session.get(CrawlRun, first).status == "held"
         run_row = session.get(CrawlRun, second)
-        assert run_row.status == "published" and run_row.metrics["cached_enrichments"] == 6
-        assert retry.calls == 2 and run_row.metrics["reused_articles"] == 4
+        assert run_row.status == "published"
+        assert run_row.metrics["cached_enrichments"] == 3 * SCOPES
+        assert retry.calls == SCOPES and run_row.metrics["reused_articles"] == 4
         assert session.scalar(select(func.count()).select_from(Article)) == 4
     no_repeat = Flaky(False)
     process(engine, no_repeat)
@@ -290,7 +292,12 @@ def test_cached_held_stories_do_not_starve_budget_deferred_stories(engine):
     config.pipeline.llm.max_stories_per_scope = 1
     runs = [process(engine, config=config) for _ in range(4)]
     with Session(engine) as session:
-        assert [session.get(CrawlRun, run).metrics["deferred"] for run in runs] == [6, 4, 2, 0]
+        assert [session.get(CrawlRun, run).metrics["deferred"] for run in runs] == [
+            3 * SCOPES,
+            2 * SCOPES,
+            SCOPES,
+            0,
+        ]
         assert session.get(CrawlRun, runs[-1]).status == "published"
         assert all(row.published_run_id == runs[-1] for row in session.scalars(select(Domain)))
 
@@ -304,8 +311,8 @@ def test_increasing_batch_budget_preserves_verified_cache(engine):
     run_id = process(engine, config=config)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
-        assert run.status == "published" and run.metrics["cached_enrichments"] == 2
-        assert run.metrics["llm_attempts"] == 6
+        assert run.status == "published" and run.metrics["cached_enrichments"] == SCOPES
+        assert run.metrics["llm_attempts"] == 3 * SCOPES
 
 
 def test_processing_lock_and_expired_lease_block_work(engine):
@@ -333,7 +340,7 @@ def test_failed_enrichment_cost_is_preserved(engine):
 
     run_id = process(engine, CostFailure())
     with Session(engine) as session:
-        assert session.get(CrawlRun, run_id).metrics["llm_cost"] == pytest.approx(0.16)
+        assert session.get(CrawlRun, run_id).metrics["llm_cost"] == pytest.approx(0.02 * 4 * SCOPES)
         assert all(
             row.cost == pytest.approx(0.02) for row in session.scalars(select(EnrichmentRun))
         )

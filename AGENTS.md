@@ -19,6 +19,7 @@ Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt,
 ## Phạm vi MVP
 
 - Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel hai sheet gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish.
+- Ngày 11/11/2026 người dùng mở thêm hai scope `thai_san` và `ho_tro_sinh_san` (vào cả Excel/email), cùng trang chatbot hỏi đáp. Chatbot chỉ tìm trong dữ liệu đã publish, không chạy công cụ cào. Thiết kế ở [nghiên cứu chatbot](docs/chatbot_rag_research.md).
 - Docker Compose chạy thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ), xử lý AI, publish gate, Excel và email hằng tuần. Nguồn và phần ngoài phạm vi ghi ở [spec MVP](docs/MVP_spec.md#3-phạm-vi-mvp).
 - Phạm vi thu thập gồm RSS, web list/sitemap, Bing News RSS, Naver Search API, một web search API sau phê duyệt và thử nghiệm cộng đồng công khai đã xác nhận. Mamari QA chỉ lấy câu hỏi công khai. Hello Bacsi và MarryBaby chỉ lấy bài chính. Không lấy câu trả lời, bình luận hoặc thông tin tài khoản.
 - Sau MVP mở rộng bằng domain pack và nguồn. Không rẽ nhánh code lõi theo `domain_id`.

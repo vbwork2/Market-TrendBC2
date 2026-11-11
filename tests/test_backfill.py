@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_process import STREAMS, VerifiedLLM, seed
+from test_process import SCOPES, STREAMS, VerifiedLLM, seed
 
 from bc02.adapters.clients import FakeEmbeddingClient
 from bc02.config import load_config
@@ -52,7 +52,7 @@ def test_gate_counts_a_stream_verified_earlier_in_the_window(engine) -> None:
     wide.pipeline.prefilter["max_age_days"] = 60
     # The first run verifies only the 30-day-old community story, so it is held (1 stream).
     first = process(engine, wide)
-    assert gate_value(engine, first, "source_streams") == [1, 1]
+    assert gate_value(engine, first, "source_streams") == [1] * SCOPES
     with Session(engine) as session:
         session.add(CrawlRun(id="collect-2", fixture=False, status="collected"))
         session.commit()
@@ -64,7 +64,7 @@ def test_gate_counts_a_stream_verified_earlier_in_the_window(engine) -> None:
     narrow.pipeline.prefilter["max_age_days"] = 20
     # The community story is outside this run's filter but inside the 42-day gate window.
     run_id = process(engine, narrow)
-    assert gate_value(engine, run_id, "source_streams") == [4, 4]
+    assert gate_value(engine, run_id, "source_streams") == [4] * SCOPES
     with Session(engine) as session:
         assert session.get(CrawlRun, run_id).status == "published"
 
@@ -76,7 +76,7 @@ def test_gate_still_holds_when_the_stream_is_older_than_the_window(engine) -> No
     wide.pipeline.prefilter["max_age_days"] = 60
     process(engine, wide)
     run_id = process(engine)
-    assert gate_value(engine, run_id, "source_streams") == [3, 3]
+    assert gate_value(engine, run_id, "source_streams") == [3] * SCOPES
     with Session(engine) as session:
         assert session.get(CrawlRun, run_id).status == "held"
 

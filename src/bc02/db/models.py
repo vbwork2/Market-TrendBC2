@@ -185,6 +185,75 @@ class CrawlUrl(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class RagStoryDoc(Base):
+    """Vietnamese verified text of one published (story, scope, period) for retrieval."""
+
+    __tablename__ = "rag_story_docs"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    story_id: Mapped[str] = mapped_column(ForeignKey("stories.id"), index=True)
+    domain_id: Mapped[str] = mapped_column(ForeignKey("domains.id"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("crawl_runs.id"))
+    text: Mapped[str] = mapped_column(Text)
+    text_hash: Mapped[str]
+    embedding: Mapped[list[float]] = mapped_column(JSON().with_variant(Vector(1024), "postgresql"))
+    model: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RagChunk(Base):
+    """Paragraph chunk of a source article that belongs to a published story."""
+
+    __tablename__ = "rag_chunks"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    article_id: Mapped[str] = mapped_column(ForeignKey("raw_documents.id"), index=True)
+    story_id: Mapped[str] = mapped_column(ForeignKey("stories.id"), index=True)
+    position: Mapped[int]
+    language: Mapped[str]
+    url: Mapped[str]
+    # Title, source and date: added before embedding and keyword search, never displayed alone.
+    heading: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(JSON().with_variant(Vector(1024), "postgresql"))
+    chunker_version: Mapped[str]
+    model: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_name: Mapped[str] = mapped_column(String, index=True)
+    title: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatMessage(Base):
+    """One turn; user text is stored after masking emails, phone and ID numbers."""
+
+    __tablename__ = "chat_messages"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
+    role: Mapped[str]
+    content: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(default="")
+    prompt_version: Mapped[str] = mapped_column(default="")
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatMemory(Base):
+    """A work preference the user stated, reused in later conversations until it expires."""
+
+    __tablename__ = "chat_memories"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_name: Mapped[str] = mapped_column(String, index=True)
+    text: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class JobLock(Base):
     """Cross-process lock so the scheduler, CLI and dashboard never crawl at the same time."""
 

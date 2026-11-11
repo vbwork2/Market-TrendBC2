@@ -179,6 +179,54 @@ def translate() -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
+def index() -> None:
+    """Embed published stories and their article chunks for the chatbot; safe to rerun."""
+    from bc02.adapters.clients import embedding_client
+    from bc02.chat.index import build_index
+
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+        raise SystemExit("Cần EMBEDDING_PROVIDER=bge_m3; chỉ mục thật không dùng embedding giả.")
+    config = load_config()
+    url = database_url()
+    migrate(url)
+    summary = build_index(engine_for(url), config, embedding_client())
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+
+
+def chat(user: str, question: str) -> None:
+    """Ask one question in a new conversation and print the answer with its sources."""
+    from bc02.adapters.clients import embedding_client
+    from bc02.chat import store
+    from bc02.chat.assistant import ask, live_chat_model
+    from bc02.chat.guard import mask_pii
+
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+        raise SystemExit("Cần EMBEDDING_PROVIDER=bge_m3 cho chatbot.")
+    config = load_config()
+    url = database_url()
+    migrate(url)
+    engine = engine_for(url)
+    try:
+        model = live_chat_model(config)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    session_id = store.new_session(engine, user, mask_pii(question))
+    reply = ask(engine, config, model, embedding_client(), user, session_id, question)
+    print(reply.text)
+    print(
+        json.dumps(
+            {
+                "intent": reply.intent,
+                "sources": reply.sources,
+                "cost": reply.cost,
+                "problems": reply.problems,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
 def fixture_job() -> None:
     config = load_config()
     target = fixture_database_url()
@@ -248,8 +296,12 @@ def main() -> None:
             "embedding-check",
             "llm-diagnose",
             "backfill-periods",
+            "index",
+            "chat",
         ],
     )
+    parser.add_argument("--user", help="chat only: user name that owns history and memory")
+    parser.add_argument("--question", help="chat only: question to ask")
     parser.add_argument(
         "--backfill-days",
         type=int,
@@ -293,6 +345,10 @@ def main() -> None:
         parser.error("--dataset is only supported by evaluate and evaluation-import")
     if args.labels and args.command != "evaluation-import":
         parser.error("--labels is only supported by evaluation-import")
+    if (args.user or args.question) and args.command != "chat":
+        parser.error("--user and --question are only supported by chat")
+    if args.command == "chat" and not (args.user and args.question):
+        parser.error("chat requires --user and --question")
     try:
         load_environment()
     except ValueError as exc:
@@ -422,6 +478,10 @@ def main() -> None:
         print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
     elif args.command == "translate":
         translate()
+    elif args.command == "index":
+        index()
+    elif args.command == "chat":
+        chat(args.user.strip(), args.question)
     elif args.command == "live":
         crawl()
         process()

@@ -13,6 +13,7 @@ ICON_PATHS = {
     "Xử lý AI": "M12 2 9 9 2 12l7 3 3 7 3-7 7-3-7-3-3-7Z",
     "Kiểm tra xuất bản": "M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3ZM8 12l3 3 5-5",
     "Danh sách tin": "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    "Hỏi đáp": "M4 5h16v11H9l-5 4V5Zm4 5h8m-8 3h5",
     "Báo cáo": "M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6",
     "Vận hành": "M3 12h4l3-7 4 14 3-7h4",
 }

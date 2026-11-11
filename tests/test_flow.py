@@ -49,7 +49,7 @@ def test_flow_data_reports_each_stage(engine) -> None:
     run_filtering(engine, load_config())
     inventory = data.raw_inventory()
     assert (inventory.total, inventory.unprocessed, inventory.eligible) == (4, 4, 4)
-    assert inventory.by_scope == {"o_cu": 4, "cham_soc_sau_sinh": 4}
+    assert inventory.by_scope == {pack.domain_id: 4 for pack in load_config().domains}
     assert data.latest_processing() is None
     run_id = process(engine, llm=VerifiedLLM())
     processing = data.latest_processing()

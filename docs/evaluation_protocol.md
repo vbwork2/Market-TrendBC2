@@ -33,6 +33,10 @@ Create a manually reviewed stratified set across all supported source languages 
 | E8 promotion | heuristic/flags | rubric-LLM + human review | precision/recall/F1, ambiguous-case false-positive rate | tier, brand mentions, sponsored text |
 | E6 **optional** | weekly topic count ratio | BERTrend / burst detection | expert-confirmed signals, lead weeks, false alarms per 100 candidates | source ingestion changes, country |
 | E9 **required MVP validation** | shared 2-scope configuration | scope-specific calibration (optional candidate) | per-scope E4/E5, cross-scope leakage, configuration cost | overlap, language |
+| E10 **proposal** scope expansion ([doc](scope_expansion_research.md#7-thực-nghiệm-e10)) | 2 current scopes | draft domain packs `thai_san`, `ho_tro_sinh_san`, offline filter only | eligible docs per stream, market-signal rate, cross-scope overlap | stream, language, week |
+| E11 **proposal** RAG chunking ([doc](chatbot_rag_research.md#8-thực-nghiệm)) | 240-char evidence segments; whole-document vector | paragraph chunks 200/300/400 tokens, overlap, context prefix | Recall@8, nDCG@10, chunks per doc, tokens per char | language |
+| E12 **proposal** RAG retrieval | BGE-M3 dense, chunk level only | +BM25 RRF, +story level, +reranker, Qwen3-Embedding-0.6B | Recall@8, nDCG@10, p95 latency, abstain threshold | language |
+| E13 **proposal** chatbot guardrails | RAG answer without output checks | citation enum schema, numeric check, verifier, refusals | supported-sentence rate, citation precision, refusal precision/recall, injection success, unpublished leaks, cost | intent |
 
 ### Metric definitions and pitfalls
 

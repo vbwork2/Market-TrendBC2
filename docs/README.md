@@ -15,6 +15,7 @@ Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc 
 | [evaluation_protocol.md](evaluation_protocol.md), [research_plan.md](research_plan.md), [research_evidence.md](research_evidence.md) | Thiết kế thực nghiệm E1–E9, baseline, tài liệu tham khảo | Nghiên cứu, chưa phải yêu cầu đã duyệt |
 | [implementation_instructions.md](implementation_instructions.md), [implementation/](implementation/README.md) | Sửa code theo gói triển khai; hai hướng A (MVP) và B (model local) | Kế hoạch |
 | [eda_plan.md](eda_plan.md), [playwright.md](playwright.md), [web_search_proposal.md](web_search_proposal.md) | EDA chỉ đọc; nguồn `render_js`; đề xuất web search chờ duyệt | Tham chiếu kỹ thuật |
+| [scope_expansion_research.md](scope_expansion_research.md), [chatbot_rag_research.md](chatbot_rag_research.md) | Đề xuất thêm 2 scope (E10); chatbot RAG, chunking, embedding, guardrail (E11–E13) | Nghiên cứu, chưa phải yêu cầu đã duyệt |
 
 ## Theo công việc
 

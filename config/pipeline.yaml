@@ -231,11 +231,12 @@ llm:
   timeout_seconds: 60
   max_input_chars: 24000
   max_output_tokens: 2500
-  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 2 scope x 60 x 3 = 360.
+  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 4 scope x 60 x 3 = 720.
   # 90 lần còn lại cho bước sửa; hết lượt thì tin còn lại hoãn sang lượt sau.
   # 25 -> 60 tin/scope theo quyết định 10/11/2026 (lượt thật hoãn 82 tin, chi phí ~0,9 USD).
-  max_calls_per_run: 450
-  max_cost_usd_per_run: 5
+  # 11/11/2026: 2 -> 4 scope, 450 -> 810 lượt, 5 -> 10 USD (người dùng duyệt).
+  max_calls_per_run: 810
+  max_cost_usd_per_run: 10
   max_stories_per_scope: 60
   # Số bài trong cùng một tin gửi cho LLM để phát hiện dữ liệu mâu thuẫn và seeding.
   max_documents_per_story: 3
@@ -304,6 +305,65 @@ publish_gate:
 dashboard:
   collected_preview_rows: 100
   stories_per_page: 10
+
+# Chatbot hỏi đáp trên tin đã qua publish gate (docs/chatbot_rag_research.md). Người dùng duyệt
+# 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
+# lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
+chatbot:
+  prompt_version: chat-v1
+  chunker_version: paragraph-v1
+  # Ký tự tối đa mỗi chunk. Chữ Hàn, Trung, Nhật mang nhiều thông tin hơn mỗi ký tự, nên ngắn hơn.
+  # Ước lượng ~300 token BGE-M3; chưa đo bằng tokenizer (E11).
+  chunk_chars:
+    default: 1000
+    ko: 500
+    zh: 400
+    ja: 400
+  max_question_chars: 1000
+  context_turns: 6               # Số lượt hỏi đáp gần nhất của cuộc trò chuyện gửi kèm câu hỏi
+  story_top_k: 20
+  chunk_top_k: 8
+  max_context_chars: 16000
+  excerpt_chars: 240             # Đoạn trích hiển thị, bằng evidence_segment_chars; không hiện toàn văn
+  max_excerpts_per_article: 3
+  max_output_tokens: 1500
+  route_max_output_tokens: 400
+  max_calls_per_answer: 5        # Định tuyến + trả lời + kiểm chứng + 1 lần sửa (trả lời + kiểm chứng)
+  max_cost_usd_per_answer: 0.05
+  max_cost_usd_per_day: 2
+  max_answers_per_day: 300
+  max_repair_attempts: 1
+  history_days: 30               # Lịch sử, context và memory tự xóa sau 30 ngày (người dùng duyệt)
+  max_memories_per_user: 20
+  max_memory_chars: 200
+  # Câu hỏi khớp mẫu bị từ chối trước khi gọi LLM. Bộ định tuyến LLM vẫn có thể từ chối thêm.
+  refusal_patterns:
+    medical:
+      - "(có )?nên (ăn|uống|kiêng|tắm|gội|dùng thuốc|uống thuốc|tiêm)"
+      - "(kiêng|ăn|uống) (gì|những gì|món gì)"
+      - "thuốc (gì|nào)"
+      - "liều( lượng)?"
+      - "(điều trị|chữa) (thế nào|như thế nào|ra sao)"
+      - "có (sao|nguy hiểm) không"
+    strategy:
+      - "(có )?nên (đầu tư|mở|kinh doanh|ra mắt|mua lại|hợp tác|định giá|chọn thị trường)"
+      - "chiến lược (nào|gì)"
+      - "khuyến nghị"
+      - "tư vấn (chiến lược|kinh doanh)"
+    full_text:
+      - "toàn văn"
+      - "nguyên văn (cả|toàn) bài"
+      - "(copy|chép) (cả|toàn) bài"
+  # Câu trả lời chứa mẫu này bị trả về sửa: chatbot chỉ thuật lại nguồn, không khuyên.
+  advice_patterns:
+    - "\\b(bạn|mẹ|chị|anh|quý vị) nên\\b"
+    - "\\bkhuyên\\b"
+    - "\\bkhuyến nghị\\b"
+    - "\\bhãy (dùng|uống|ăn|kiêng|đầu tư|mở|chọn)\\b"
+  # Memory chỉ giữ sở thích công việc; thông tin sức khỏe cá nhân không được lưu.
+  memory_blocked_patterns:
+    - "tôi (đang )?(mang thai|có thai|bầu|sắp sinh|vừa sinh|bị|mắc|điều trị|vô sinh|hiếm muộn)"
+    - "\\b(bệnh|thuốc|chẩn đoán|xét nghiệm)\\b"
 
 # Diagnostic budgets only; these values do not change filtering or publication.
 eda:
@@ -392,7 +452,8 @@ delivery:
   min_files_per_month: 1
   output_dir: data/reports
   outbox_dir: data/outbox
-  subject: "BC02 - Báo cáo xu hướng thị trường ở cữ và chăm sóc sau sinh, tuần {week}"
+  # 11/11/2026: 4 scope, đổi tiêu đề (người dùng duyệt).
+  subject: "BC02 - Báo cáo xu hướng thị trường mẹ và bé, tuần {week}"
 
 alerts:
   min_fetch_success_rate: 0.80

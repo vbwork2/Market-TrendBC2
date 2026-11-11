@@ -57,4 +57,4 @@ def test_cmd_launcher_works_from_other_directory_and_returns_cli_exit_code(tmp_p
         )
         assert result.returncode == expected, result.stderr
         if command == "config":
-            assert "Configuration valid: 2 domain packs" in result.stdout
+            assert "Configuration valid: 4 domain packs" in result.stdout

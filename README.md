@@ -156,6 +156,10 @@ OPENAI_API_KEY=your-api-key
 OPENAI_MODEL=gpt-5.4-mini
 OPENAI_INPUT_USD_PER_MILLION=0.75
 OPENAI_OUTPUT_USD_PER_MILLION=4.50
+# Chatbot (trang Hỏi đáp, make chat); để trống thì dùng OPENAI_MODEL và giá ở trên.
+OPENAI_CHAT_MODEL=gpt-4o-mini
+OPENAI_CHAT_INPUT_USD_PER_MILLION=0.15
+OPENAI_CHAT_OUTPUT_USD_PER_MILLION=0.60
 ```
 
 Model và đơn giá mẫu đối chiếu ngày 03/11/2026 với
@@ -324,6 +328,8 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make filter` | Lọc lại kho bài thật theo scope và tín hiệu thị trường, giữ nguyên văn bản gốc |
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý, rồi dịch phần chữ tiếng nước ngoài đã publish |
 | `make translate` | Dịch sang tiếng Việt phần chữ tiếng nước ngoài của mọi kỳ đã publish (gọi OpenAI thật, có cache, chạy lại an toàn) |
+| `make index` | Tạo chỉ mục chatbot (BGE-M3 thật) cho tin đã publish và đoạn bài gốc của các tin đó; chạy lại an toàn. Chạy sau mỗi kỳ xuất bản mới, hoặc bấm "Cập nhật chỉ mục" ở trang Hỏi đáp |
+| `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; lưu vào lịch sử của người dùng đó |
 | `make live` | `crawl` rồi `process` trong một lệnh |
 | `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này |
 | `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |

@@ -1,6 +1,6 @@
 PYTHON ?= python
 PYTEST_ARGS ?= --basetemp=data/pytest
-.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process translate backfill-crawl backfill-periods live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label ranking-feedback ranking-benchmark source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
+.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process translate index chat backfill-crawl backfill-periods live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label ranking-feedback ranking-benchmark source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -84,6 +84,12 @@ filter:
 # Translate foreign text of published periods (real OpenAI calls, within the llm run budget).
 translate:
 	$(PYTHON) -m bc02.cli translate
+# Chatbot index of published stories and their article chunks (real BGE-M3; safe to rerun).
+index:
+	$(PYTHON) -m bc02.cli index
+# One chatbot question: make chat CHAT_USER=lan Q="Kỳ này có tin gì mới về ở cữ?"
+chat:
+	$(PYTHON) -m bc02.cli chat --user "$(CHAT_USER)" --question "$(Q)"
 live:
 	$(PYTHON) -m bc02.cli live
 report:

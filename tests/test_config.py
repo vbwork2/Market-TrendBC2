@@ -42,7 +42,12 @@ def test_source_group_reference(tmp_path: Path) -> None:
 
 
 def test_existing_config() -> None:
-    assert {pack.domain_id for pack in load_config().domains} == {"o_cu", "cham_soc_sau_sinh"}
+    assert {pack.domain_id for pack in load_config().domains} == {
+        "o_cu",
+        "cham_soc_sau_sinh",
+        "thai_san",
+        "ho_tro_sinh_san",
+    }
 
 
 def test_config_loads_without_blocklist(tmp_path: Path) -> None:

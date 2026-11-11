@@ -1,0 +1,58 @@
+domain_id: thai_san
+name: Dịch vụ thai sản
+status: active
+languages: [vi, en, zh, ko, ja]
+dimensions:
+  - dich_vu_moi
+  - nhu_cau_khach_hang
+  - san_pham_cong_nghe
+  - thi_truong_chuyen_mon
+# Người dùng duyệt thêm scope ngày 11/11/2026 (docs/scope_expansion_research.md).
+# Từ khóa khởi đầu. Khối Kinh doanh cần rà soát trước khi chạy thật.
+queries:
+  vi: ["dịch vụ thai sản", "gói sinh bệnh viện", "khám thai trọn gói"]
+  en: ["maternity care services", "prenatal care services", "birth center opens"]
+  zh: ["產檢 補助", "生產 費用 醫院", "孕婦 補助"]
+  ko: ["분만 산부인과", "임산부 지원", "출산 지원금"]
+  ja: ["出産費用", "妊婦健診 助成", "無痛分娩"]
+source_groups: [global_health, femtech_newsletters, postpartum_services, market_reports, asia_news, search_apis, parent_communities]
+discovery_terms:
+  vi: ["thai sản", "mang thai", "mẹ bầu", "thai kỳ", "khám thai", "sinh con", "sinh mổ", "sinh thường"]
+  en: ["pregnancy", "pregnant", "prenatal", "antenatal", "maternity", "childbirth", "cesarean", "c-section"]
+  zh: ["孕期", "孕妇", "孕婦", "怀孕", "懷孕", "产检", "產檢", "分娩"]
+  ko: ["임신", "임산부", "출산", "분만", "산전"]
+  ja: ["妊娠", "妊婦", "出産", "分娩"]
+# Chủ đề cho trang Xu hướng. LLM chỉ được chọn trong danh sách này. Khối Kinh doanh rà soát.
+topics:
+  gia_goi_sinh: Giá và gói dịch vụ sinh
+  kham_thai_sang_loc: Khám thai, sàng lọc trước sinh
+  co_so_san_khoa: Bệnh viện, cơ sở sản khoa
+  chinh_sach_ho_tro: Chính sách, trợ cấp, bảo hiểm thai sản
+  cong_nghe_ung_dung: Công nghệ, ứng dụng cho mẹ bầu
+  nhu_cau_trai_nghiem: Nhu cầu và trải nghiệm khách hàng
+  an_toan_chat_luong: An toàn, chất lượng, sự cố
+# Cách dịch thống nhất thuật ngữ nguồn sang tiếng Việt. Khối Kinh doanh rà soát.
+glossary:
+  산부인과: bệnh viện phụ sản
+  분만: sinh nở
+  임산부: thai phụ
+  산전 검사: khám thai
+  妊婦健診: khám thai định kỳ
+  無痛分娩: sinh không đau
+  產檢: khám thai
+  产检: khám thai
+relevance_rubric: rubrics/thai_san_v1.md
+# "mang thai" đứng riêng không có trong filter_terms: chỉ tin dịch vụ thai sản mới là ứng viên.
+filter_terms:
+  vi: ["thai sản", "mẹ bầu", "thai kỳ", "khám thai", "gói sinh", "sinh mổ", "sinh thường", "đỡ đẻ", "bệnh viện phụ sản"]
+  en: ["prenatal care", "antenatal care", "maternity care", "maternity ward", "maternity hospital", "childbirth", "labor and delivery", "cesarean", "c-section", "birth center", "birthing center"]
+  zh: ["孕期", "孕妇", "孕婦", "产检", "產檢", "分娩"]
+  ko: ["임산부", "출산", "분만", "산전"]
+  ja: ["妊婦", "出産", "分娩", "妊婦健診"]
+# Sao chép trọng số đã duyệt của 2 scope cũ (10/11/2026). Giả định cho scope mới; đo lại ở E5.
+ranking:
+  relevance: 0.7
+  freshness: 0.15
+  sources: 0.15
+  half_life_days: 14
+schedule: "0 1 * * 1"

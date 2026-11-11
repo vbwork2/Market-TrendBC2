@@ -247,6 +247,17 @@ class OpenAIClient:
                 or self.pricing.output_per_million
             ),
         )
+        # Optional chatbot model (stages starting with "chat"); defaults like the verifier.
+        self.chat_model = os.getenv("OPENAI_CHAT_MODEL", "").strip() or self.model
+        self.chat_pricing = Pricing(
+            input_per_million=float(
+                os.getenv("OPENAI_CHAT_INPUT_USD_PER_MILLION", "") or self.pricing.input_per_million
+            ),
+            output_per_million=float(
+                os.getenv("OPENAI_CHAT_OUTPUT_USD_PER_MILLION", "")
+                or self.pricing.output_per_million
+            ),
+        )
         if settings.api_url != "https://api.openai.com/v1/responses":
             raise ValueError("OpenAI API endpoint must be the approved official endpoint")
         self.http = http
@@ -264,6 +275,8 @@ class OpenAIClient:
         settings = self.settings
         model = self.verifier_model if stage == "verification" else self.model
         pricing = self.verifier_pricing if stage == "verification" else self.pricing
+        if stage.startswith("chat"):
+            model, pricing = self.chat_model, self.chat_pricing
         output_tokens = max_output_tokens or settings.max_output_tokens
         # UTF-8 byte length is a conservative token reservation for the input.
         reserve = (

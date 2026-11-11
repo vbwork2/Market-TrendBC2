@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
 from test_collect import ARTICLE, feed, setup
-from test_process import VerifiedLLM, process, seed
+from test_process import SCOPES, VerifiedLLM, process, seed
 
 from bc02.adapters.clients import FakeEmbeddingClient, FakeLLMClient
 from bc02.config import load_config
@@ -59,7 +59,11 @@ def offline_workflow(tmp_path, monkeypatch, streams=4):
         )
     ]
     config.sources.review_status = "approved"
-    body = "Trung tâm ở cữ ra mắt gói dịch vụ chăm sóc sau sinh tại nhà cho gia đình. " * 8
+    # One sentence covers all four scopes so every scope can pass the gate.
+    body = (
+        "Trung tâm ở cữ ra mắt gói dịch vụ chăm sóc sau sinh tại nhà cho gia đình, "
+        "cùng gói dịch vụ thai sản và hỗ trợ sinh sản mới. "
+    ) * 8
 
     def handle(request):
         if request.url.path == "/robots.txt":
@@ -104,7 +108,7 @@ def test_web_button_runs_collection_ai_gate_download_and_feedback(engine, tmp_pa
     app.button(key="start_workflow").click().run()
     assert not app.exception
     assert app.status[0].state == "complete"
-    assert sum(item.value == "Qua publish gate ở lượt gần nhất" for item in app.caption) == 2
+    assert sum(item.value == "Qua publish gate ở lượt gần nhất" for item in app.caption) == SCOPES
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(RawDocument)) == 4
         assert session.scalar(select(func.count()).select_from(Article)) == 4
@@ -143,8 +147,8 @@ def test_workflow_with_one_stream_is_held_and_has_no_report(engine, tmp_path, mo
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     app.sidebar.radio[0].set_value("Vận hành").run()
     assert not app.exception
-    assert sum("Bị giữ" in item.value for item in app.caption) == 2
-    assert sum("Chưa có kỳ thật để hiển thị" in item.value for item in app.markdown) == 2
+    assert sum("Bị giữ" in item.value for item in app.caption) == SCOPES
+    assert sum("Chưa có kỳ thật để hiển thị" in item.value for item in app.markdown) == SCOPES
     app.sidebar.radio[0].set_value("Báo cáo").run()
     assert not app.exception and not app.get("download_button")
 

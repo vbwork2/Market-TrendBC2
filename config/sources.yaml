@@ -701,6 +701,13 @@ sources:
       - trung tâm ở cữ khai trương
       - trung tâm hậu sản bảng giá
       - chăm sóc sau sinh tại nhà giá dịch vụ
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - dịch vụ thai sản
+      - gói sinh bệnh viện
+      - khám thai trọn gói
+      - hỗ trợ sinh sản
+      - thụ tinh ống nghiệm
+      - điều trị hiếm muộn
     unwrap_param: url
     languages: [vi]
     tier: C
@@ -721,6 +728,13 @@ sources:
       - confinement centre opens
       - postpartum retreat launches
       - postpartum care insurance coverage
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - maternity care services
+      - prenatal care services
+      - birth center opens
+      - IVF clinic
+      - fertility treatment coverage
+      - egg freezing
     unwrap_param: url
     languages: [en]
     tier: C
@@ -739,6 +753,12 @@ sources:
       - 산후조리원 이용료
       - 산후조리원 지원
       - 산후 건강관리 지원
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 분만 산부인과
+      - 임산부 지원
+      - 출산 지원금
+      - 난임 지원
+      - 시험관 시술 지원
     unwrap_param: url
     languages: [ko]
     tier: C
@@ -757,6 +777,12 @@ sources:
       - 産後ケア施設 開業
       - 産後ホテル 料金
       - 産後ケア 利用料 補助
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 出産費用
+      - 妊婦健診 助成
+      - 無痛分娩
+      - 不妊治療 保険適用
+      - 体外受精
     unwrap_param: url
     languages: [ja]
     tier: C
@@ -777,6 +803,13 @@ sources:
       - 月子中心 收費
       - 產後護理之家 補助
       - 產後照護 到府 服務收費
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 產檢 補助
+      - 生產 費用 醫院
+      - 孕婦 補助
+      - 試管嬰兒 補助
+      - 辅助生殖
+      - 人工生殖 補助
     unwrap_param: url
     languages: [zh]
     tier: C

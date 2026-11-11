@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from bc02.config import Configuration, load_config
 from bc02.dashboard.about import render_about
 from bc02.dashboard.charts import bar_chart
+from bc02.dashboard.chat import render_chat
 from bc02.dashboard.collection import (
     render_collection_controls,
     render_embedding_setup,
@@ -48,6 +49,7 @@ logger = logging.getLogger(__name__)
 PAGES = {
     "Tổng quan kỳ": "Tin nổi bật đã kiểm chứng và xu hướng chủ đề qua các kỳ đã xuất bản.",
     "Danh sách tin": "Tìm kiếm, đối chiếu nguồn và phản hồi trên tin đã qua publish gate.",
+    "Hỏi đáp": "Hỏi về tin, xu hướng, so sánh kỳ và báo cáo đã xuất bản, kèm trích dẫn nguồn.",
     "Báo cáo": "Tải Excel hai sheet và email xem trước từ cùng dữ liệu đang hiển thị.",
     "Vận hành": "Chạy toàn bộ pipeline, theo dõi tiến độ, nhật ký và giao báo cáo.",
     "Thu thập dữ liệu": "Chạy thu thập, xem phễu kết quả, kho đầu vào và nguồn đã duyệt.",
@@ -58,7 +60,7 @@ PAGES = {
 }
 NAVIGATION = tuple(PAGES)
 # Sidebar groups as (label, number of pages), in navigation order.
-NAV_GROUPS = (("Dashboard & vận hành", 4), ("Pipeline chi tiết", 3), ("Kho & hệ thống", 2))
+NAV_GROUPS = (("Dashboard & vận hành", 5), ("Pipeline chi tiết", 3), ("Kho & hệ thống", 2))
 # Old links and bookmarks open the page that now holds their content.
 LEGACY_PAGES = {
     "Luồng E2E": "Vận hành",
@@ -269,6 +271,9 @@ def main() -> None:
         )
         st.stop()
     timezone = config.pipeline.timezone
+    if page == "Hỏi đáp":
+        render_chat(engine, config)
+        return
     if page == "Kho bài đã cào":
         render_hub(DatabaseFlowData(engine, config), config)
         return

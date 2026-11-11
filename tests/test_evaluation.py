@@ -72,6 +72,9 @@ def seed(engine, config, count=2):
 def config_for(tmp_path):
     config = load_config()
     config.pipeline.evaluation.output_dir = tmp_path / "evaluation"
+    # Items are document x scope and the call budgets below assume the original two scopes;
+    # the evaluation code itself does not depend on the scope count.
+    config.domains = [p for p in config.domains if p.domain_id in {"o_cu", "cham_soc_sau_sinh"}]
     return config
 
 

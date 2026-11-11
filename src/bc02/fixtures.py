@@ -20,6 +20,7 @@ TEXT = (
     "Bản tin giả lập: một đơn vị giới thiệu gói lưu trú và chăm sóc mẹ sau sinh.\n"
     "Đây là dữ liệu tổng hợp để kiểm tra phần mềm, không mô tả một doanh nghiệp thật. "
     "Bài mẫu đề cập dịch vụ ở cữ, phục hồi sau sinh và mô hình hỗ trợ tại nhà. "
+    "Đơn vị cũng công bố gói dịch vụ thai sản và gói hỗ trợ sinh sản mới. "
     "Không có dữ liệu cá nhân, khuyến nghị y khoa hoặc đề xuất chiến lược."
 )
 FIXTURE_SOURCES = [

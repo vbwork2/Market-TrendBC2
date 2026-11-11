@@ -12,10 +12,12 @@ BC02 gom, tóm tắt và xếp hạng tin công khai để Khối Kinh doanh đ�
 
 ## 3. Phạm vi MVP
 
-- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`, mở rộng so với pilot ở cữ của BRD. Một tin có thể thuộc cả hai scope, với điểm và kỳ xuất bản riêng.
+- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`, mở rộng so với pilot ở cữ của BRD. Một tin có thể thuộc nhiều scope, với điểm và kỳ xuất bản riêng.
+- Ngày 11/11/2026 người dùng mở thêm `thai_san` (Dịch vụ thai sản) và `ho_tro_sinh_san` (Hỗ trợ sinh sản, IVF). Lý do và số đo ở [nghiên cứu scope](scope_expansion_research.md).
 - Đầu ra bắt buộc gồm **dashboard Streamlit nội bộ và Excel hai sheet qua email hằng tuần**. Dashboard là phần bổ sung so với BRD, dùng cùng dữ liệu đã qua publish gate với Excel/email.
 - Thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ). Kỳ tuần thực hiện trích xuất, lọc, gộp, tóm tắt, xếp hạng, kiểm tra xuất bản và tạo báo cáo. EDA chỉ đọc kho, chạy riêng để đánh giá nguồn và luật lọc.
-- Ngoài MVP gồm scope mới, chatbot, Word/PDF, phân tích chuyên sâu, tư vấn y khoa hoặc chiến lược, email newsletter, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat và toàn văn Naver Cafe. Search dùng adapter API. LLM không có quyền gọi công cụ.
+- Chatbot hỏi đáp (trang "Hỏi đáp", `make index`, `make chat`) được thêm ngày 11/11/2026: chỉ đọc tin đã publish và bài gốc của các tin đó, trích dẫn nguồn, không gọi công cụ; xem [nghiên cứu chatbot](chatbot_rag_research.md).
+- Ngoài MVP gồm scope chưa duyệt, công cụ cào từ chatbot, Word/PDF, phân tích chuyên sâu, tư vấn y khoa hoặc chiến lược, email newsletter, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat và toàn văn Naver Cafe. Search dùng adapter API. LLM không có quyền gọi công cụ.
 
 ### 3.3. BRD chưa triển khai: ngoài MVP và các việc còn chờ
 

@@ -208,8 +208,11 @@ def test_merged_story_uses_only_documents_eligible_for_each_scope(engine):
         def complete(self, prompt, domain, source_url):
             if domain.domain_id == "o_cu":
                 assert source_url == urls[0] and urls[1] not in prompt
-            else:
+            elif domain.domain_id == "cham_soc_sau_sinh":
                 assert source_url == urls[1] and urls[0] not in prompt
+            else:
+                # Scopes added 11/11/2026 match only the untouched fourth fixture document.
+                assert source_url == urls[3] and urls[0] not in prompt and urls[1] not in prompt
             assert urls[2] not in prompt
             return super().complete(prompt, domain, source_url)
 

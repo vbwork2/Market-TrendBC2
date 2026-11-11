@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
-from test_process import process, seed
+from test_process import SCOPES, process, seed
 from test_web_workflow import offline_workflow
 
 from bc02.dashboard.app import PAGES
@@ -54,7 +54,7 @@ def test_pipeline_controls_progress_and_publications_have_separate_sections(engi
     controls = sections["e2e-run"]
     progress = sections["section-pipeline-progress"]
     scopes = [block for key, block in sections.items() if str(key).startswith("section-scope-")]
-    assert len(scopes) == 2
+    assert len(scopes) == SCOPES
     assert all(section.proto.flex_container.border for section in (controls, progress, *scopes))
     assert controls.button(key="start_workflow")
     assert {"Tiến độ theo bước", "Kết quả xuất bản theo scope"} <= {

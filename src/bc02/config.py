@@ -265,6 +265,44 @@ class DashboardSettings(StrictModel):
     stories_per_page: int = Field(default=10, gt=0, le=50)
 
 
+class ChatbotSettings(StrictModel):
+    """Q&A over published snapshots (docs/chatbot_rag_research.md); values are assumptions."""
+
+    prompt_version: str
+    chunker_version: str
+    # Maximum characters per chunk by source language; "default" covers the rest.
+    chunk_chars: dict[str, int]
+    max_question_chars: int = Field(gt=0, le=4000)
+    context_turns: int = Field(ge=0, le=20)
+    story_top_k: int = Field(gt=0)
+    chunk_top_k: int = Field(gt=0)
+    max_context_chars: int = Field(gt=0)
+    excerpt_chars: int = Field(gt=0, le=1000)
+    max_excerpts_per_article: int = Field(ge=1)
+    max_output_tokens: int = Field(gt=0)
+    route_max_output_tokens: int = Field(gt=0)
+    max_calls_per_answer: int = Field(ge=3, le=10)
+    max_cost_usd_per_answer: float = Field(gt=0)
+    max_cost_usd_per_day: float = Field(gt=0)
+    max_answers_per_day: int = Field(gt=0)
+    max_repair_attempts: int = Field(ge=0, le=1)
+    history_days: int = Field(gt=0)
+    max_memories_per_user: int = Field(ge=0)
+    max_memory_chars: int = Field(gt=0)
+    refusal_patterns: dict[Literal["medical", "strategy", "full_text"], list[str]]
+    advice_patterns: list[str]
+    memory_blocked_patterns: list[str]
+
+    @model_validator(mode="after")
+    def check_patterns(self) -> "ChatbotSettings":
+        if "default" not in self.chunk_chars or any(v <= 0 for v in self.chunk_chars.values()):
+            raise ValueError("chatbot.chunk_chars needs a positive default")
+        patterns = [p for items in self.refusal_patterns.values() for p in items]
+        for pattern in [*patterns, *self.advice_patterns, *self.memory_blocked_patterns]:
+            re.compile(pattern)
+        return self
+
+
 class EdaSettings(StrictModel):
     output_dir: Path
     crawl_dir: Path
@@ -367,6 +405,7 @@ class PipelineConfig(StrictModel):
     publish_gate: PublishGate
     delivery: DeliverySettings
     dashboard: DashboardSettings
+    chatbot: ChatbotSettings
     eda: EdaSettings
     evaluation: EvaluationSettings
     ranking_survey: SurveySettings

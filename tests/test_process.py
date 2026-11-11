@@ -26,8 +26,11 @@ from bc02.pipeline.trends import week_start
 TEXT = (
     "Một chuỗi dịch vụ ở cữ và chăm sóc sau sinh công bố gói lưu trú mới cho mẹ sau sinh.\n"
     "Bài viết mô tả mô hình chăm sóc tại nhà và nhu cầu phục hồi sau sinh của gia đình trẻ.\n"
-    "Gói dịch vụ mới bao gồm lưu trú, hỗ trợ tại nhà và theo dõi trải nghiệm khách hàng."
+    "Gói dịch vụ mới bao gồm lưu trú, hỗ trợ tại nhà và theo dõi trải nghiệm khách hàng.\n"
+    # 11/11/2026: one line per new scope so the four-scope fixture publishes every scope.
+    "Chuỗi cũng công bố gói dịch vụ thai sản và gói hỗ trợ sinh sản mới cho khách hàng."
 )
+SCOPES = len(load_config().domains)  # Scope count in config; four since 11/11/2026
 STREAMS = {
     "live_news": "newsletter_website",
     "live_web": "web_crawl",
@@ -137,7 +140,7 @@ def test_verified_stories_publish_with_topics(engine) -> None:
         assert run is not None and run.status == "published" and not run.fixture
         assert run.metrics["articles"] == len(STREAMS) and run.metrics["llm_errors"] == 0
         rows = list(session.scalars(select(StoryDomain).where(StoryDomain.run_id == run_id)))
-        assert {row.domain_id for row in rows} == {"o_cu", "cham_soc_sau_sinh"}
+        assert {row.domain_id for row in rows} == {pack.domain_id for pack in load_config().domains}
         for row in rows:
             pack = next(p for p in load_config().domains if p.domain_id == row.domain_id)
             assert row.topics and set(row.topics) <= pack.topics.keys()
@@ -178,7 +181,7 @@ def test_single_stream_scope_is_held(engine) -> None:
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
         assert run is not None and run.status == "held"
-        assert run.metrics["publication"] == {"o_cu": False, "cham_soc_sau_sinh": False}
+        assert run.metrics["publication"] == {p.domain_id: False for p in load_config().domains}
 
 
 def test_rerun_processes_only_new_raw_documents(engine) -> None:
@@ -279,7 +282,9 @@ def test_quiet_week_keeps_previous_period_with_notice(engine) -> None:
         session.get(CrawlRun, second).started_at = started_at + timedelta(minutes=1)
         session.commit()
     status = period_status(engine, demo=False, today=started_at.date())
-    assert {item["domain_id"] for item in status} == {"o_cu", "cham_soc_sau_sinh"}
+    assert {item["domain_id"] for item in status} == {
+        pack.domain_id for pack in load_config().domains
+    }
     week = week_start(started_at.date())
     for item in status:
         assert item["no_news"] and not item["published"]
@@ -307,7 +312,8 @@ def test_llm_budget_defers_extra_stories(engine) -> None:
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
         assert run is not None
-        assert run.metrics["llm_attempts"] == 2 and run.metrics["deferred"] == 6
+        # One story per scope is processed; the other three wait.
+        assert run.metrics["llm_attempts"] == SCOPES and run.metrics["deferred"] == 3 * SCOPES
 
 
 class ForeignCountryLLM(VerifiedLLM):

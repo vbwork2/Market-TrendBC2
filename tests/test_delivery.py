@@ -18,6 +18,9 @@ from bc02.delivery.job import deliver_week, delivery_status
 from bc02.delivery.mail import OutboxTransport, compose, mail_transport, recipients
 from bc02.pipeline.runner import run_fixture
 
+# The fixture run publishes two stories in every scope.
+STORIES = 2 * len(load_config().domains)
+
 
 @pytest.fixture
 def config(tmp_path: Path):
@@ -48,12 +51,12 @@ def test_workbook_has_both_sheets_sorted_by_score(engine, config, tmp_path) -> N
     assert stories["A1"].value == NOTICE
     assert [cell.value for cell in stories[2]] == HEADERS
     scores = [row[HEADERS.index("Điểm xếp hạng")] for row in stories.iter_rows(3, values_only=True)]
-    assert len(scores) == len(rows) == 4 and scores == sorted(scores, reverse=True)
+    assert len(scores) == len(rows) == STORIES and scores == sorted(scores, reverse=True)
     first = dict(zip(HEADERS, next(stories.iter_rows(3, values_only=True)), strict=True))
     assert first["Link gốc"].startswith("https://") and first["Cần kiểm tra"] == "Cần kiểm tra"
     assert first["Lý do"] and first["Số nguồn độc lập"] == 1
     summary = [row for row in book[SUMMARY_SHEET].iter_rows(values_only=True)]
-    assert ("Dịch vụ mới", 4) in [row[:2] for row in summary]
+    assert ("Dịch vụ mới", STORIES) in [row[:2] for row in summary]
     assert ("web_crawl", 4, 1, 3, 25.0) in [row[:5] for row in summary]
 
 
@@ -70,10 +73,10 @@ def test_web_text_never_becomes_a_formula(engine, config, tmp_path) -> None:
 def test_weekly_file_then_notice_then_new_period(engine, config) -> None:
     run_fixture(engine, config)
     first = deliver(engine, config, date(2026, 11, 4))
-    assert first["sent"] and first["kind"] == "file" and first["stories"] == 4
+    assert first["sent"] and first["kind"] == "file" and first["stories"] == STORIES
     message = outbox_message(config, first)
     body = message.get_body(("plain",)).get_content()
-    assert "Số tin trong file: 4." in body and NOTICE in body and "https://" in body
+    assert f"Số tin trong file: {STORIES}." in body and NOTICE in body and "https://" in body
     assert [part.get_filename() for part in message.iter_attachments()] == [first["file_name"]]
     # A rerun in the same week neither sends again nor writes a second record.
     again = deliver(engine, config, date(2026, 11, 6))
@@ -93,7 +96,7 @@ def test_last_week_of_month_sends_at_least_one_file(engine, config) -> None:
     assert deliver(engine, config, date(2026, 10, 5))["kind"] == "file"
     assert deliver(engine, config, date(2026, 11, 23))["kind"] == "notice"
     monthly = deliver(engine, config, date(2026, 11, 30))
-    assert monthly["kind"] == "file" and monthly["stories"] == 4
+    assert monthly["kind"] == "file" and monthly["stories"] == STORIES
     body = outbox_message(config, monthly).get_body(("plain",)).get_content()
     assert "tối thiểu 1 file mỗi tháng" in body
 
