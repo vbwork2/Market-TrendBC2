@@ -4,6 +4,7 @@ import re
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from lxml import etree
@@ -40,6 +41,8 @@ class DomainPack(StrictModel):
     ignored_phrases: list[str] = Field(default_factory=list)
     # Controlled trend vocabulary: the LLM may only pick these ids.
     topics: dict[str, str] = Field(default_factory=dict)
+    # Source term -> Vietnamese rendering the LLM must use, so translations stay consistent.
+    glossary: dict[str, str] = Field(default_factory=dict)
     source_groups: list[str]
     relevance_rubric: str
     ranking: Ranking
@@ -49,6 +52,11 @@ class DomainPack(StrictModel):
 class CommunitySettings(StrictModel):
     mode: Literal["html", "embedded_json"]
     article_path_pattern: str
+    # html mode, boards addressed by query (read.php?bn=15&num=1): only these keys are kept,
+    # in this order, and the rebuilt query must match article_query_pattern. Without keys,
+    # article URLs carry no query at all.
+    article_query_keys: list[str] = Field(default_factory=list)
+    article_query_pattern: str = ""
     links_xpath: str = ""
     title_xpath: str = ""
     body_xpath: str = ""
@@ -61,22 +69,30 @@ class CommunitySettings(StrictModel):
     slug_field: str = ""
     community_field: str = ""
     url_template: str = ""
+    # html mode: elements removed from the page before any field is read, such as author
+    # lines, replies or reactions that sit inside the post container.
+    exclude_xpaths: list[str] = Field(default_factory=list)
+    # html mode: strptime format for a non-ISO date, read in date_timezone.
+    date_format: str = ""
+    date_timezone: str = "UTC"
 
     @model_validator(mode="after")
     def check_extraction(self) -> "CommunitySettings":
         try:
             re.compile(self.article_path_pattern)
+            ZoneInfo(self.date_timezone)
             for xpath in (
                 self.links_xpath,
                 self.title_xpath,
                 self.body_xpath,
                 self.date_xpath,
                 self.script_xpath,
+                *self.exclude_xpaths,
             ):
                 if xpath:
                     etree.XPath(xpath)
-        except (re.error, etree.XPathSyntaxError) as exc:
-            raise ValueError("Community source has an invalid pattern or XPath") from exc
+        except (re.error, etree.XPathSyntaxError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Community source has an invalid pattern, XPath or timezone") from exc
         required = (
             (self.links_xpath, self.title_xpath, self.body_xpath, self.date_xpath)
             if self.mode == "html"
@@ -188,6 +204,9 @@ class PublishGate(StrictModel):
     max_llm_error_rate: float = Field(gt=0, le=0.1)
     # Every scope must cover all four BRD source streams (user decision 2026-11-10).
     min_source_streams_per_scope: int = Field(ge=4, le=4)
+    # Streams count over verified stories of the scope published in this many days before
+    # the period, not just the current run (user decision 2026-11-10).
+    source_stream_window_days: int = Field(gt=0)
 
 
 class LLMSettings(StrictModel):
@@ -207,10 +226,21 @@ class LLMSettings(StrictModel):
     triage_input_chars: int = Field(gt=0)
     triage_max_output_tokens: int = Field(gt=0)
     prompt_version: str
+    # Above this share of Hangul, kana or Han characters, a Vietnamese field is rejected.
+    max_foreign_script_ratio: float = Field(gt=0, lt=1)
     check_max_output_tokens: int = Field(gt=0)
     check_prompt: str = Field(min_length=1)
     check_prompt_version: str
     check_output_dir: Path
+
+
+class TranslationSettings(StrictModel):
+    """Post-publication Vietnamese translation of reader-facing text."""
+
+    enabled: bool
+    prompt_version: str
+    batch_size: int = Field(gt=0, le=100)
+    max_output_tokens: int = Field(gt=0)
 
 
 class TrendSettings(StrictModel):
@@ -327,8 +357,11 @@ class PipelineConfig(StrictModel):
         Literal["newsletter_website", "web_crawl", "search_engine", "social_community"]
     ]
     story_merge: dict[str, float]
+    # Spelling variants of a market -> one Vietnamese name for Sheet 2 country counts.
+    country_aliases: dict[str, str] = Field(default_factory=dict)
     embedding: dict[str, Any]
     llm: LLMSettings
+    translation: TranslationSettings
     trends: TrendSettings
     ranking: dict[str, Any]
     publish_gate: PublishGate

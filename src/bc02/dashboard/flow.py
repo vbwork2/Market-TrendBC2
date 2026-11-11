@@ -1,18 +1,14 @@
-"""E2E flow page: each pipeline stage with real metrics, empty states and missing inputs."""
+"""Pipeline pages: each stage with real metrics, empty states and missing inputs."""
 
 from typing import Any
 
 import streamlit as st
 
+from bc02.dashboard.charts import bar_chart
 from bc02.dashboard.data import CollectionView, FlowData, ProcessingView, RawInventory
 from bc02.dashboard.theme import step_cards
-from bc02.dashboard.time_display import (
-    DATETIME_COLUMN_FORMAT,
-    display_time,
-    local_time,
-    publication_table,
-)
-from bc02.pipeline.filtering import FILTER_LABELS, REASON_LABELS
+from bc02.dashboard.time_display import display_time, local_time
+from bc02.pipeline.filtering import FILTER_LABELS
 
 DONE, PARTIAL, MISSING = "Đạt", "Một phần", "Chưa đạt"
 HELD_LABELS = {
@@ -22,6 +18,10 @@ HELD_LABELS = {
     "invalid_claim_indices": "Verifier bỏ sót hoặc lặp claim",
     "invalid_evidence_id_or_source": "Trích dẫn sai đoạn nguồn",
     "missing_claims": "Tóm tắt không có claim",
+    "claim_text_mismatch": "Claim không chép đúng chữ của trường",
+    "summary_not_covered": "Có câu tóm tắt không có claim",
+    "single_source_contradiction": "Mâu thuẫn chỉ trong một tài liệu",
+    "not_vietnamese": "Tiêu đề hoặc tóm tắt không phải tiếng Việt",
     "output_token_limit": "Chạm giới hạn token đầu ra",
     "response_incomplete": "Phản hồi không hoàn tất",
     "budget_exhausted": "Hết ngân sách lượt chạy",
@@ -125,34 +125,57 @@ def render_readiness(data: FlowData) -> None:
         )
 
 
-def render_scope_overview(data: FlowData, timezone: str) -> None:
+def render_scope_status(data: FlowData, timezone: str, detailed: bool = False) -> None:
+    """One card per scope: gate verdict, shown period and, when detailed, every check."""
     processing = data.latest_processing()
     if processing:
         st.caption(
             f"Lượt xử lý gần nhất {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
         )
-    for item in data.publications():
-        st.markdown(f"**{item.name}**")
+    elif detailed:
+        streams = next(item for item in data.readiness() if item.id == "streams")
+        st.info(
+            "Chưa có kết quả publish gate cho dữ liệu thật. Với cấu hình hiện tại, luồng nguồn "
+            f"đang là {streams.detail}" + ("." if streams.ready else ", nên scope sẽ bị giữ lại.")
+        )
+    publications = data.publications()
+    for column, item in zip(st.columns(len(publications) or 1), publications, strict=False):
         checks = processing.gate.get(item.domain_id, ()) if processing else ()
-        if checks:
+        passed = bool(processing and processing.publication.get(item.domain_id))
+        with column, st.container(key=f"section-scope-{item.domain_id}", border=True):
+            verdict = (" · xuất bản" if passed else " · giữ kỳ cũ") if checks else ""
+            st.markdown(f"**{item.name}**{verdict}")
             failed = [check for check in checks if not check.passed]
-            if failed:
-                st.caption(
-                    "Bị giữ · " + " · ".join(f"{check.label} ({check.value})" for check in failed)
-                )
-            elif processing and processing.publication.get(item.domain_id):
-                st.caption("Qua publish gate ở lượt gần nhất")
-            else:
-                st.caption("Chưa có kỳ xuất bản từ lượt gần nhất")
-        else:
-            st.caption("Chưa có kết quả publish gate ở lượt gần nhất")
-        if item.published_at:
-            st.write(
-                "Dashboard và Excel lấy kỳ đã xuất bản ngày "
-                f"{local_time(item.published_at, timezone):%d/%m/%Y} (giờ Hà Nội)."
+            st.caption(
+                "Chưa có kết quả publish gate ở lượt gần nhất"
+                if not checks
+                else "Bị giữ · " + " · ".join(f"{c.label} ({c.value})" for c in failed)
+                if failed
+                else "Qua publish gate ở lượt gần nhất"
+                if passed
+                else "Chưa có kỳ xuất bản từ lượt gần nhất"
             )
-        else:
-            st.write("Chưa có kỳ thật để hiển thị hoặc đưa vào Excel.")
+            if item.published_at:
+                st.write(
+                    f"Đang hiển thị kỳ {local_time(item.published_at, timezone):%d/%m/%Y}"
+                    f" ({item.published_run_id}) trên dashboard và Excel."
+                )
+            else:
+                st.write("Chưa có kỳ thật để hiển thị hoặc đưa vào Excel.")
+            if detailed and checks:
+                st.dataframe(
+                    [
+                        {
+                            "": DONE if check.passed else MISSING,
+                            "Điều kiện": check.label,
+                            "Giá trị": str(check.value),
+                            "Ngưỡng": check.threshold,
+                        }
+                        for check in checks
+                    ],
+                    hide_index=True,
+                    use_container_width=True,
+                )
 
 
 def render_sources(data: FlowData) -> None:
@@ -190,15 +213,16 @@ def render_collection_stats(data: FlowData, timezone: str) -> None:
             f"Lần gần nhất: {display_time(collection.started_at, timezone)} (giờ Hà Nội)"
             f" · {collection.run_id}"
         )
-        st.bar_chart(
+        bar_chart(
             {
-                "1 Tìm thấy": collection.total("discovered"),
-                "2 Quá cũ": collection.total("too_old"),
-                "3 Lạc đề": collection.total("off_topic"),
-                "4 Đã tải": collection.total("fetched"),
-                "5 Đã lưu": collection.total("saved"),
+                "Tìm thấy": collection.total("discovered"),
+                "Quá cũ": collection.total("too_old"),
+                "Lạc đề": collection.total("off_topic"),
+                "Đã tải": collection.total("fetched"),
+                "Đã lưu": collection.total("saved"),
             },
-            horizontal=True,
+            "Số bài",
+            ordered=True,
         )
         st.dataframe(
             [
@@ -219,9 +243,8 @@ def render_collection_stats(data: FlowData, timezone: str) -> None:
         )
 
 
-def render_inventory(data: FlowData, timezone: str) -> None:
+def render_inventory(data: FlowData) -> None:
     inventory = data.raw_inventory()
-    publications = data.publications()
     left, middle, right = st.columns(3)
     left.metric("Bài thô", inventory.total)
     middle.metric("Chưa xử lý", inventory.unprocessed)
@@ -230,89 +253,24 @@ def render_inventory(data: FlowData, timezone: str) -> None:
         inventory.eligible,
         help="Ứng viên qua bộ lọc scope và thị trường. Xử lý AI sẽ kiểm tra lại nội dung.",
     )
-    if inventory.by_scope:
-        names = {item.domain_id: item.name for item in publications}
-        st.caption("Scope ứng viên qua bộ lọc, trước khi AI kiểm chứng")
-        st.bar_chart(
-            {names.get(scope, scope): count for scope, count in inventory.by_scope.items()},
-            horizontal=True,
-        )
-    st.subheader("Bài đã thu thập")
-    if inventory.by_filter:
-        st.caption(
-            " · ".join(
-                f"{label}: {inventory.by_filter.get(key, 0)}"
-                for key, label in FILTER_LABELS.items()
-            )
-        )
     if inventory.by_filter.get("unassessed"):
         st.info("Có bài chưa lọc hoặc kết quả lọc đã cũ. Bấm Lọc lại dữ liệu đã cào để cập nhật.")
-    selected = st.selectbox(
-        "Kết quả lọc",
-        ["candidate", "review", "excluded", "unassessed", "all"],
-        format_func=lambda key: FILTER_LABELS.get(key, "Tất cả"),
-        key="raw_filter_status",
-    )
-    names = {item.domain_id: item.name for item in publications}
-    scope = st.selectbox(
-        "Scope nội dung",
-        ["all", *names],
-        format_func=lambda key: names.get(key, "Tất cả"),
-        key="raw_filter_scope",
-    )
-    query = st.text_input("Tìm tiêu đề hoặc URL", key="raw_filter_query")
-    documents = data.collected_documents(
-        None if selected == "all" else selected,
-        None if scope == "all" else scope,
-        query,
-        newest_published=True,
-    )
-    if documents:
-        st.caption(
-            f"{len(documents)}/{inventory.total} bài, xếp theo ngày đăng mới nhất. "
-            "Đây là dữ liệu đầu vào, chưa phải báo cáo đã xuất bản. "
-            "Từ khóa là bộ lọc sơ bộ, chưa chứng minh xu hướng. "
-            "Các mốc thời gian hiển thị theo giờ Hà Nội (UTC+7)."
+    names = {item.domain_id: item.name for item in data.publications()}
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        st.markdown("**Kết quả lọc**")
+        bar_chart(
+            {label: inventory.by_filter.get(key, 0) for key, label in FILTER_LABELS.items()},
+            "Số bài",
+            ordered=True,
         )
-        rows = [
-            {
-                "Tiêu đề": doc.title,
-                "Link gốc": doc.url,
-                "Nguồn": doc.source,
-                "Ngày đăng": doc.published,
-                "Thu thập": local_time(doc.collected_at, timezone),
-                "Gặp gần nhất": local_time(doc.last_seen_at, timezone),
-                "Ngôn ngữ": doc.language,
-                "Scope gợi ý": ", ".join(doc.scopes),
-                "Scope ứng viên": ", ".join(names.get(s, s) for s in doc.eligible_scopes),
-                "Kết quả lọc": FILTER_LABELS[doc.filter_status],
-                "Lý do": "; ".join(REASON_LABELS.get(r, r) for r in doc.filter_reasons),
-                "Xử lý": "Đã đưa vào xử lý AI"
-                if doc.processed
-                else "Chờ xử lý AI"
-                if doc.filter_status == "candidate"
-                else "Chờ rà soát"
-                if doc.filter_status == "review"
-                else "Chưa lọc"
-                if doc.filter_status == "unassessed"
-                else "Không đưa vào xử lý AI",
-            }
-            for doc in documents
-        ]
-        st.dataframe(
-            publication_table(rows, timezone),
-            column_config={
-                "Tiêu đề": st.column_config.TextColumn("Tiêu đề", width="large"),
-                "Link gốc": st.column_config.LinkColumn(
-                    "Link gốc", display_text="Mở nguồn", width="small"
-                ),
-                "Thu thập": st.column_config.DatetimeColumn(format=DATETIME_COLUMN_FORMAT),
-                "Gặp gần nhất": st.column_config.DatetimeColumn(format=DATETIME_COLUMN_FORMAT),
-            },
-            hide_index=True,
+    with chart_right:
+        st.markdown("**Scope ứng viên, trước khi AI kiểm chứng**")
+        bar_chart(
+            {names.get(scope, scope): count for scope, count in inventory.by_scope.items()},
+            "Số bài",
         )
-    else:
-        st.info("Không có bài khớp bộ lọc. Chọn Tất cả để xem kho hoặc lọc lại dữ liệu đã cào.")
+    st.caption("Xem và lọc từng bài ở trang Kho bài đã cào. Đây là dữ liệu đầu vào, chưa xuất bản.")
 
 
 def render_processing_stats(data: FlowData, timezone: str) -> None:
@@ -330,93 +288,45 @@ def render_processing_stats(data: FlowData, timezone: str) -> None:
             f"Kỳ gần nhất: {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
             f" · {processing.run_id}"
         )
-        columns = st.columns(4)
         for column, (label, key) in zip(
-            columns * 2,
+            st.columns(4),
             [
                 ("Bài mới", "articles"),
-                ("Quá cũ", "too_old"),
                 ("Lần gọi LLM", "llm_attempts"),
                 ("Lỗi LLM", "llm_errors"),
-                ("Chưa kiểm chứng", "unverified"),
-                ("Hoãn do hạn mức", "deferred"),
                 ("Chi phí (USD)", "llm_cost"),
-                ("Chờ xử lý lúc chạy", "pending"),
             ],
             strict=True,
         ):
             column.metric(label, metrics.get(key, 0))
-        held = metrics.get("held_by_reason") or {}
+        st.caption(
+            " · ".join(
+                f"{label}: {metrics.get(key, 0)}"
+                for label, key in [
+                    ("Quá cũ", "too_old"),
+                    ("Chưa kiểm chứng", "unverified"),
+                    ("Hoãn do hạn mức", "deferred"),
+                    ("Chờ xử lý lúc chạy", "pending"),
+                ]
+            )
+        )
         st.caption(
             f"Phân loại ngắn loại {metrics.get('triage_rejected', 0)} tin không liên quan"
             f" · {metrics.get('repaired', 0)} tin qua kiểm chứng sau một lần sửa."
             " Gate vẫn tính mọi tin bị giữ là lỗi LLM."
         )
+        held = {
+            HELD_LABELS.get(reason, reason): count
+            for reason, count in sorted(
+                (metrics.get("held_by_reason") or {}).items(), key=lambda item: -item[1]
+            )
+        }
         if held:
-            st.dataframe(
-                [
-                    {"Lý do bị giữ": HELD_LABELS.get(reason, reason), "Số tin": count}
-                    for reason, count in sorted(held.items(), key=lambda item: -item[1])
-                ],
-                hide_index=True,
-            )
-
-
-def render_publish_gate(data: FlowData) -> None:
-    processing = data.latest_processing()
-    readiness = data.readiness()
-    if processing is None or not processing.gate:
-        streams_check = next(item for item in readiness if item.id == "streams")
-        st.info(
-            "Chưa có kết quả publish gate cho dữ liệu thật. Với cấu hình hiện tại, luồng nguồn "
-            f"đang là {streams_check.detail}"
-            + ("." if streams_check.ready else ", nên scope sẽ bị giữ lại.")
-        )
-    else:
-        for scope, checks in processing.gate.items():
-            passed = processing.publication.get(scope, False)
-            st.markdown(f"**{scope}**: {'xuất bản' if passed else 'giữ kỳ cũ'}")
-            st.dataframe(
-                [
-                    {
-                        "": DONE if check.passed else MISSING,
-                        "Điều kiện": check.label,
-                        "Giá trị": str(check.value),
-                        "Ngưỡng": check.threshold,
-                    }
-                    for check in checks
-                ],
-                hide_index=True,
-            )
-
-
-def render_publications(data: FlowData, timezone: str) -> None:
-    publications = data.publications()
-    for item in publications:
-        if item.published_run_id and item.published_at:
-            st.success(
-                f"{item.name}: đang hiện kỳ {local_time(item.published_at, timezone):%d/%m/%Y}"
-                f" ({item.published_run_id})"
-            )
-        else:
-            st.info(f"{item.name}: chưa có kỳ thật nào được xuất bản.")
-    st.caption("Các trang Tổng quan, Danh sách tin và Xu hướng chỉ hiện dữ liệu thật đã xuất bản.")
-
-
-def render_flow(data: FlowData, timezone: str, overview: bool = True) -> None:
-    """Compose the complete read-only flow for diagnostics and integration checks."""
-    if overview:
-        render_stage_overview(data)
-    render_readiness(data)
-    st.subheader("Nguồn được cấu hình")
-    render_sources(data)
-    st.subheader("Kết quả thu thập")
-    render_collection_stats(data, timezone)
-    st.subheader("Kho dữ liệu đầu vào")
-    render_inventory(data, timezone)
-    st.subheader("Kết quả xử lý AI")
-    render_processing_stats(data, timezone)
-    st.subheader("Điều kiện xuất bản")
-    render_publish_gate(data)
-    st.subheader("Kỳ đang hiển thị")
-    render_publications(data, timezone)
+            st.markdown("**Lý do bị giữ**")
+            bar_chart(held, "Số tin")
+            with st.expander("Bảng số liệu"):
+                st.dataframe(
+                    [{"Lý do bị giữ": label, "Số tin": count} for label, count in held.items()],
+                    hide_index=True,
+                    use_container_width=True,
+                )

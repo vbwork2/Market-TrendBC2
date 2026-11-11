@@ -63,6 +63,7 @@ def diagnose(engine: Engine, config: Configuration, run_id: str | None = None) -
             "held_by_language": Counter(),
             "rejected_claims_by_error_kind": Counter(),
             "verifier_reasons": [],
+            "problem_examples": [],
         }
     )
     for row in rows:
@@ -87,6 +88,16 @@ def diagnose(engine: Engine, config: Configuration, run_id: str | None = None) -
             if reason and len(scope["verifier_reasons"]) < REASON_EXAMPLES:
                 scope["verifier_reasons"].append(
                     {"story_id": row.story_id, "failure_code": code, "reason": reason}
+                )
+            # Local check findings that were sent back to the model for its one repair.
+            if item.get("problems") and len(scope["problem_examples"]) < REASON_EXAMPLES:
+                scope["problem_examples"].append(
+                    {
+                        "story_id": row.story_id,
+                        "failure_code": item.get("failure_code"),
+                        "attempt": item.get("attempt"),
+                        "problems": item["problems"][:3],
+                    }
                 )
     for scope in scopes.values():
         scope["held_rate"] = (

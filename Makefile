@@ -1,6 +1,6 @@
 PYTHON ?= python
 PYTEST_ARGS ?= --basetemp=data/pytest
-.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
+.PHONY: setup up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process translate backfill-crawl backfill-periods live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label ranking-feedback ranking-benchmark source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -38,6 +38,12 @@ ranking-evaluate:
 # ranking_labels.max_cost_usd). Results are llm_proxy and never eligible for D3.
 ranking-llm-label:
 	$(PYTHON) -m bc02.pipeline.ranking_labels $(EVALUATION_ARGS)
+# Read-only: dashboard feedback on published stories -> E5 items.jsonl (label_origin feedback).
+ranking-feedback:
+	$(PYTHON) -m bc02.pipeline.ranking_feedback $(EVALUATION_ARGS)
+# Offline: fixed candidate weights scored on graded lists and survey answers (minimax regret).
+ranking-benchmark:
+	$(PYTHON) -m bc02.pipeline.ranking_benchmark $(EVALUATION_ARGS)
 source-audit:
 	$(PYTHON) -m bc02.cli source-audit
 # Read-only: why stories of the latest real processing run were held.
@@ -65,8 +71,19 @@ crawl-status:
 	$(PYTHON) -m bc02.cli crawl-status
 process:
 	$(PYTHON) -m bc02.cli process
+# Backfill: fetch links up to BACKFILL_DAYS old once, then rebuild past weekly periods
+# oldest first (real OpenAI calls, no email).
+BACKFILL_DAYS ?= 84
+BACKFILL_WEEKS ?= 12
+backfill-crawl:
+	$(PYTHON) -m bc02.cli crawl --backfill-days $(BACKFILL_DAYS)
+backfill-periods:
+	$(PYTHON) -m bc02.cli backfill-periods --weeks $(BACKFILL_WEEKS)
 filter:
 	$(PYTHON) -m bc02.cli filter $(FILTER_ARGS)
+# Translate foreign text of published periods (real OpenAI calls, within the llm run budget).
+translate:
+	$(PYTHON) -m bc02.cli translate
 live:
 	$(PYTHON) -m bc02.cli live
 report:

@@ -513,6 +513,22 @@ def test_cancelled_collection_records_interruption_without_a_success_status(
         assert run.status == "interrupted" and run.metrics["failure_type"] == "KeyboardInterrupt"
 
 
+def test_host_stop_signal_from_progress_callback_is_an_interruption(engine, tmp_path, monkeypatch):
+    # Streamlit stops a script by raising a BaseException inside the progress callback.
+    class StopException(BaseException):
+        pass
+
+    def stopped(*args, **kwargs):
+        raise StopException
+
+    monkeypatch.setattr(collector, "save_source", stopped)
+    with pytest.raises(StopException):
+        collect(engine, setup(tmp_path), tmp_path, handler)
+    with Session(engine) as session:
+        run = session.scalars(select(CrawlRun)).one()
+        assert run.status == "interrupted" and run.metrics["failure_type"] == "StopException"
+
+
 def test_lock_held_elsewhere_blocks_poll_and_interrupted_runs_are_closed(engine, tmp_path):
     root = setup(tmp_path)
     with Session(engine) as session:

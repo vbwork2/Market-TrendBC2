@@ -1,19 +1,18 @@
 # BC02 developer workspace
 
-Spec MVP tổng hợp: [docs/MVP_spec.md](docs/MVP_spec.md) — phạm vi, yêu cầu, kiến trúc,
-nghiệm thu, trạng thái triển khai và các quyết định còn thiếu. Bản 1.2 rà soát ngày 05/11/2026;
-Mục 12 ghi bằng chứng kiểm tra và thứ tự hoàn thiện công cụ thu thập.
+Dùng [mục lục theo công việc](docs/README.md) để tra tài liệu liên quan. [Spec MVP nội bộ](docs/MVP_spec.md)
+tóm tắt phạm vi, publish gate, đầu ra và các điểm còn chờ nghiệm thu.
 
 Nền Python 3.12 cho pipeline tuần và dashboard Streamlit. Dashboard và job tuần
 chạy dữ liệu thật; thiếu điều kiện thì báo lỗi hoặc khóa chức năng, không thay bằng mock.
-Fixture chỉ dùng trong test, `make dry-run` và lệnh `fixture` gọi tường minh. Tài liệu bàn giao gốc ở
-[docs/handoff.md](docs/handoff.md); quyết định sản phẩm nằm trong `docs/open_decisions.md`.
+Fixture chỉ dùng trong test, `make dry-run` và lệnh `fixture` gọi tường minh.
+Quyết định sản phẩm nằm trong [sổ quyết định](docs/open_decisions.md).
 Tài liệu theo chủ đề: [Playwright](docs/playwright.md), [kế hoạch EDA](docs/eda_plan.md),
-[rà soát nguồn 04/11/2026](docs/source_review_2026-11-04.md).
+[rà soát nguồn 04/11/2026](docs/archive/source_review_2026-11-04.md).
 
 Kế hoạch tiếp theo: [hai hướng triển khai BC02](docs/implementation/README.md), gồm bước thực hiện, bộ đo, nghiên cứu và lựa chọn local/API, SFT/DPO. Hướng A ưu tiên hoàn thiện MVP; hướng B nghiên cứu sau khi có nhãn người.
 
-Rà soát MVP và phần còn thiếu ngày 06/11: [checklist hoàn thiện](docs/implementation/07_mvp_review.md).
+Rà soát MVP và phần còn thiếu ngày 06/11: [checklist hoàn thiện](docs/archive/07_mvp_review.md).
 `make test` dùng thư mục tạm `data/pytest` để chạy trên Windows; có thể ghi đè bằng
 `PYTEST_ARGS`. `dry-run` và `fixture` dùng `TEST_DATABASE_URL` (mặc định
 `sqlite:///data/bc02_test.db`), bắt buộc khác `DATABASE_URL` và có `test` trong tên DB/file.
@@ -37,44 +36,51 @@ Lệnh không migration, gọi mạng/AI, sửa dữ liệu hay gửi email. Kho
 vẫn đọc được; không tự tạo DB khi đường dẫn sai. Tham số nằm ở `eda` trong `config/pipeline.yaml`.
 Mẫu `review_samples.csv` giữ nhãn người để trống; trạng thái lọc không phải nhãn chuẩn.
 Metadata quyết định từng lượt crawl mới nằm ở `data/crawl/<run_id>.links.jsonl`, tách khỏi
-JSONL metadata bài đã lưu; không có toàn văn. Xem [kết quả A0](docs/eda_review_2026-11-06.md).
+JSONL metadata bài đã lưu; không có toàn văn. Xem [kết quả A0](docs/archive/eda_review_2026-11-06.md).
 
 A1–A3 có lệnh thực nghiệm riêng: `run.cmd evaluation-prepare` tạo bộ tham chiếu local;
 `run.cmd evaluate --dataset "PATH_TO_ITEMS_JSONL"` replay F0 offline, thêm `--ai` để OpenAI
 chấm theo rubric và `--semantic` khi BGE-M3 local đã sẵn sàng. Mặc định không đọc split test,
 không ghi DB hoặc publish. `run.cmd source-audit` kiểm tra metadata RSS CDC/NHK qua policy.
 Kết quả AI ghi rõ `origin: ai`; chưa có nhãn người thì chưa có precision/recall nghiệm thu.
-Lệnh, ngân sách, đầu ra và giới hạn ở [triển khai A1–A3](docs/implementation/05_a1_a3_execution.md).
+Lệnh, ngân sách, đầu ra và giới hạn ở [triển khai A1–A3](docs/archive/05_a1_a3_execution.md).
 
 A4/A5 đã có truy vết claim về URL/đoạn nguồn, kiểm chứng theo claim, tái xử lý bài lỗi/hoãn
 và cache kết quả verified của kỳ bị giữ. CLI/web/scheduler dùng chung khóa DB cho xử lý và
 delivery. Migration **0007** thêm trạng thái ledger trước khi gửi: `pending`, `sent`,
 `uncertain`; trạng thái chưa rõ không tự gửi lại trong tuần. CLI tự migrate trước job;
 DB cũ dùng trực tiếp qua API cần `make migrate` trước khi xử lý/báo cáo.
-[Chi tiết A4/A5 và demo](docs/implementation/06_a4_a5_execution.md).
+[Chi tiết A4/A5 và demo](docs/archive/06_a4_a5_execution.md).
 
 ## Web app và luồng E2E
 
+Thanh bên chỉ có điều hướng, chia ba nhóm: Dashboard & vận hành (Tổng quan kỳ,
+Danh sách tin, Báo cáo, Vận hành), Pipeline chi tiết (Thu thập dữ liệu, Xử lý AI,
+Kiểm tra xuất bản) và Kho & hệ thống (Kho bài đã cào, Giới thiệu). Bộ lọc và ô người
+phản hồi nằm trong trang. Link cũ `?page=Xu hướng`, `Tài liệu hệ thống`, `Cài đặt` mở
+trang đã gộp.
+
 - **Giới thiệu**: trang mở đầu mô tả phạm vi, đối tượng sử dụng, đầu ra và các
-  chức năng. Có lối tắt sang Vận hành và Tổng quan kỳ.
+  chức năng; cấu hình đang áp dụng (chỉ đọc, không hiện bí mật), tài liệu và slide nhúng.
 - **Vận hành → Chạy pipeline**: bấm **Chạy toàn bộ luồng E2E** để thu thập từ nguồn đã duyệt,
   xử lý bằng OpenAI/BGE-M3 thật, kiểm tra publish gate và chuẩn bị báo cáo. Cả lượt
   giữ chung khóa với nút chạy từng bước trong dashboard. Hệ thống kiểm tra cấu hình và
   thử kết nối BGE-M3 trước khi thu thập. Nếu xử lý AI lỗi, bài đã thu vẫn có thể dùng
   để chạy lại bước AI. Trang hiển thị gate của lượt gần nhất và kỳ Dashboard/Excel
-  đang dùng cho từng scope, kèm lối mở Báo cáo tuần.
-- **Thu thập dữ liệu**: chỉ chạy thu thập, xem kho bài đầu vào, kết quả từng nguồn và
-  danh sách nguồn được cấu hình. Không gọi AI. Nút tiếp tục mở trang Xử lý AI.
+  đang dùng cho từng scope.
+- **Thu thập dữ liệu**: chỉ chạy thu thập và lọc lại; xem phễu kết quả, tóm tắt kho
+  đầu vào và danh sách nguồn được cấu hình. Bảng từng bài nằm ở **Kho bài đã cào**. Không gọi AI. Nút tiếp tục mở trang Xử lý AI.
 - **Xử lý AI**: chỉ xử lý các bài đã thu; xem kết quả, lỗi, chi phí và kiểm tra kết nối
   BGE-M3. Không tự thu thập lại. Nút tiếp tục mở trang Kiểm tra xuất bản.
 - **Kiểm tra xuất bản**: xem kết quả gate, lý do bị giữ, điều kiện cấu hình và kỳ đang
   hiển thị của từng scope; không có thao tác bỏ qua gate hay xuất bản thủ công.
-- **Tổng quan kỳ**: chỉ số, biểu đồ và tin nổi bật từ snapshot đã xuất bản.
+- **Tổng quan kỳ**: tab Kỳ hiện tại (chỉ số, biểu đồ, tin nổi bật từ snapshot đã xuất
+  bản) và tab Xu hướng (số tin theo tuần và chủ đề qua các kỳ).
 - **Danh sách tin**: tìm kiếm không dấu trong tiêu đề/tóm tắt/quốc gia, bộ lọc scope,
   kỳ, chiều, quốc gia, ngôn ngữ, tầng nguồn; sắp xếp và phân trang. Các thẻ tin có
   link đối chiếu, cờ kiểm tra và phản hồi lưu DB. Số tin mỗi trang nằm trong
   `dashboard.stories_per_page` tại `config/pipeline.yaml`.
-- **Xu hướng** và **Vận hành → Nhật ký**: số liệu, lịch sử thật trong DB.
+- **Vận hành → Nhật ký**: số liệu, lịch sử thật trong DB.
 - **Báo cáo**: tải Excel hai sheet và email `.eml` đính kèm cùng file, chỉ lấy kỳ
   hiện hành đã qua publish gate của từng scope. Tải xuống không dùng bộ lọc thư viện,
   không gửi SMTP và không chiếm lượt gửi email hằng tuần. Email xem trước không có
@@ -210,7 +216,7 @@ Ngày 06/11/2026 bổ sung cộng đồng công khai theo yêu cầu người d�
 (sức khỏe phụ nữ, nuôi dạy con), MarryBaby chăm sóc mẹ sau sinh. Trong hub, lọc **Luồng thu thập →
 Mạng xã hội / Cộng đồng** hoặc chọn nguồn tương ứng. Crawler chỉ giữ nội dung bài chính,
 không lưu câu trả lời/bình luận hoặc thông tin tài khoản. Bài quá 42 ngày hay dưới 200 ký tự
-vẫn bị loại theo cấu hình. [Rà soát và giới hạn từng nền tảng](docs/social_source_review_2026-11-06.md).
+vẫn bị loại theo cấu hình. [Rà soát và giới hạn từng nền tảng](docs/archive/social_source_review_2026-11-06.md).
 
 Các nguồn đang bật đã được người dùng xác nhận; blocklist đã bỏ ngày 05/11/2026.
 Dashboard in URL thực tế trong cửa sổ CMD, mặc định bắt đầu từ cổng 8501 và có thể chọn
@@ -316,8 +322,13 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make crawl-status` | Số link trong frontier theo nguồn và trạng thái |
 | `make browser-setup` | Cài Playwright và Chromium cho nguồn `render_js: true` (tùy chọn) |
 | `make filter` | Lọc lại kho bài thật theo scope và tín hiệu thị trường, giữ nguyên văn bản gốc |
-| `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý |
+| `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý, rồi dịch phần chữ tiếng nước ngoài đã publish |
+| `make translate` | Dịch sang tiếng Việt phần chữ tiếng nước ngoài của mọi kỳ đã publish (gọi OpenAI thật, có cache, chạy lại an toàn) |
 | `make live` | `crawl` rồi `process` trong một lệnh |
+| `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này |
+| `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |
+| `make ranking-feedback` | Đọc phản hồi dashboard của tin đã publish thành `data/evaluation/feedback/items.jsonl` cho E5 |
+| `make ranking-benchmark` | Chấm các phương án trọng số khai báo trước trên nhãn và khảo sát (minimax regret) |
 | `make report` | Tạo Excel và email tuần này từ dữ liệu thật đã publish; mặc định ghi email vào outbox |
 
 `make crawl` chỉ thu thập và lưu bài thô vào `raw_documents` (chưa enrich, chưa publish,
@@ -378,6 +389,14 @@ chỉ gửi các bài đủ điều kiện cho scope đang chấm. Công thức 
 không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị giữ lại. Mỗi kỳ gọi LLM
 tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
 Scope cần đủ 4 luồng nguồn có bài phù hợp mới được publish.
+
+Sau publish gate, `make process` dịch sang tiếng Việt tiêu đề, tóm tắt, phản hồi nổi
+bật, lý do cần kiểm tra và thông số sản phẩm còn ở tiếng nước ngoài (cấu hình
+`translation` trong `config/pipeline.yaml`). Snapshot đã kiểm chứng giữ nguyên chữ gốc;
+bản dịch nằm ở bảng `translations` (model, phiên bản prompt, chi phí) và được áp khi đọc
+cho dashboard, Excel và email. Tên quốc gia được chuẩn hóa theo `country_aliases`.
+Dashboard ghi "Bản dịch máy" và hiện bản gốc trong phần đối chiếu. Lỗi dịch không làm
+hỏng lượt xử lý; chuỗi chưa dịch giữ chữ gốc và được thử lại ở lần sau.
 
 Pipeline container (`schedule`) thu thập ngay khi khởi động rồi mỗi 2 giờ; lượt đang chạy thì lượt
 kế bị bỏ qua. Cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack chạy `process` rồi báo cáo

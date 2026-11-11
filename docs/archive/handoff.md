@@ -1,6 +1,6 @@
 # Gói bàn giao BC02 cho Codex
 
-> **LEGACY HANDOFF — PROPOSE ARCHIVE.** Các chỉ dẫn dựng workspace đầu tiên có thể không còn phù hợp với pipeline hiện tại. **Không chạy lại các bước init hoặc thay đổi trạng thái repo từ tài liệu này**. Đọc [docs/README.md](README.md) và [implementation instructions](implementation_instructions.md); `AGENTS.md` vẫn bắt buộc. Giữ file này cho audit cho đến khi archive được duyệt.
+> **LEGACY HANDOFF — PROPOSE ARCHIVE.** Các chỉ dẫn dựng workspace đầu tiên có thể không còn phù hợp với pipeline hiện tại. **Không chạy lại các bước init hoặc thay đổi trạng thái repo từ tài liệu này**. Đọc [docs/README.md](../README.md) và [implementation instructions](../implementation_instructions.md); `AGENTS.md` vẫn bắt buộc. Giữ file này cho audit cho đến khi archive được duyệt.
 
 Gói này chứa quy tắc, thiết kế và cấu hình để Codex dựng workspace cho MVP dashboard, với 2 scope ở cữ và chăm sóc sau sinh.
 
@@ -31,7 +31,7 @@ Gói này chứa quy tắc, thiết kế và cấu hình để Codex dựng work
 | --- | --- |
 | `AGENTS.md` | Quy tắc Codex đọc trước khi làm |
 | `CODEX_START_PROMPT.md` | Việc cần làm trong lần đầu, kèm tiêu chí hoàn thành |
-| `docs/design.md` | Thiết kế tool thu thập và kiến trúc E2E |
+| `docs/archive/design.md` | Thiết kế tool thu thập và kiến trúc E2E |
 | `docs/research_plan.md` | Paper, thử nghiệm và dữ liệu đánh giá |
 | `docs/open_decisions.md` | Điểm khác BRD, phê duyệt còn thiếu, giả định |
 | `docs/BRD_BC02_requirements.pdf` | Yêu cầu nghiệp vụ gốc |

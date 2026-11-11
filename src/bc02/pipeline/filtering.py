@@ -32,6 +32,7 @@ REASON_LABELS = {
     "too_short": "Văn bản quá ngắn",
     "invalid_date": "Ngày đăng không hợp lệ, cần kiểm tra",
     "blocked_url": "URL bị policy chặn",
+    "invalid_url": "URL không hợp lệ hoặc không phải host public",
 }
 
 
@@ -168,7 +169,10 @@ def normalize_lines(text: str) -> str:
     return "\n".join(normalize(line) for line in text.splitlines())
 
 
-def screen_raw(raw: RawDocument, config: Configuration) -> FilterResult:
+def screen_raw(
+    raw: RawDocument, config: Configuration, now: datetime | None = None
+) -> FilterResult:
+    """`now` is the period reference time; a backfilled past period passes its own date."""
     source = next((source for source in config.sources.sources if source.id == raw.source_id), None)
     result = screen_document(
         str(raw.details.get("title") or ""),
@@ -176,6 +180,7 @@ def screen_raw(raw: RawDocument, config: Configuration) -> FilterResult:
         raw.details.get("published"),
         config,
         source.group if source else None,
+        now=now,
         stream=source.stream if source else None,
     )
     try:

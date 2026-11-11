@@ -115,6 +115,22 @@ class EnrichmentRun(Base):
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class Translation(Base):
+    """Cached Vietnamese text for one source string; a display layer over published snapshots.
+
+    The key hashes the prompt version and source text, so a new prompt translates again.
+    """
+
+    __tablename__ = "translations"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    source_text: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    model: Mapped[str]
+    prompt_version: Mapped[str]
+    cost: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ReportDelivery(Base):
     """One weekly email per data mode; the key makes a rerun in the same week a no-op."""
 

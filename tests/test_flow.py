@@ -111,7 +111,9 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
     assert app.header[0].value == "Giới thiệu"
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    app.sidebar.radio[0].set_value("Kho bài đã cào").run()
+    app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
+    app.selectbox(key="hub_sort").set_value("published").run()
     assert not app.exception
     texts = [
         str(element.value)

@@ -21,14 +21,16 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
         "Xử lý AI",
         "Kiểm tra xuất bản",
         "Danh sách tin",
-        "Xu hướng",
         "Báo cáo",
         "Vận hành",
         "Tổng quan kỳ",
     ]:
         app.sidebar.radio[0].set_value(page).run()
         assert not app.exception
-    assert len(app.sidebar.multiselect) == 6
+    # Filters live on the page; the sidebar holds navigation only.
+    assert len(app.multiselect) == 6
+    assert not app.sidebar.multiselect and not app.sidebar.text_input
+    assert [tab.label for tab in app.tabs] == ["Kỳ hiện tại", "Xu hướng"]
     app.sidebar.radio[0].set_value("Danh sách tin").run()
     app.text_input(key="reviewer_name").set_value("reviewer").run()
     app.button[0].click().run()

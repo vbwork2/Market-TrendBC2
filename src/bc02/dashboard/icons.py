@@ -1,7 +1,7 @@
 """Local line icons shared by the feature guide and sidebar."""
 
 from base64 import b64encode
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import streamlit as st
 
@@ -13,7 +13,6 @@ ICON_PATHS = {
     "Xử lý AI": "M12 2 9 9 2 12l7 3 3 7 3-7 7-3-7-3-3-7Z",
     "Kiểm tra xuất bản": "M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3ZM8 12l3 3 5-5",
     "Danh sách tin": "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
-    "Xu hướng": "M4 4v16h16M8 16v-4m4 4V8m4 8V5",
     "Báo cáo": "M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6",
     "Vận hành": "M3 12h4l3-7 4 14 3-7h4",
 }
@@ -35,5 +34,22 @@ def render_navigation_icons(pages: Iterable[str]) -> None:
         f'.st-key-navigation [data-testid="stRadioOption"]:has(input[value="{index}"]) '
         f'{{ --nav-icon: url("{icon_url(page, "black")}"); }}'
         for index, page in enumerate(pages)
+        if page in ICON_PATHS
     )
     st.html(f"<style>{rules}</style>")
+
+
+def render_navigation_groups(groups: Sequence[tuple[str, int]]) -> None:
+    """Label the first option of each group; later groups also get a separating rule."""
+    rules, start = [], 1
+    for index, (label, size) in enumerate(groups):
+        option = f'.st-key-navigation [role="radiogroup"] > div:nth-child({start})'
+        # Labels are project constants; quotes and backslashes are still escaped for CSS.
+        text = label.upper().replace("\\", "\\\\").replace('"', '\\"')
+        rules.append(f'{option}::before {{ content: "{text}"; }}')
+        if index:
+            rules.append(
+                f"{option} {{ border-top: var(--nav-group-rule); margin-top: var(--space-2); }}"
+            )
+        start += size
+    st.html(f"<style>{chr(10).join(rules)}</style>")

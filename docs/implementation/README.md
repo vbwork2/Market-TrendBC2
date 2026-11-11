@@ -19,9 +19,9 @@ Chọn A trước vì repo đã có adapter và luồng xử lý nhưng kho loca
 2. [Bộ dữ liệu, độ đo và quy tắc thực nghiệm](03_evaluation.md).
 3. [Hướng B, model local, SFT và DPO](02_local_learning.md).
 4. [Nguồn nghiên cứu và lựa chọn model](04_references.md).
-5. [Triển khai A1–A3 và lệnh thực nghiệm](05_a1_a3_execution.md).
-6. [Triển khai A4/A5 và demo](06_a4_a5_execution.md).
-7. [Rà soát MVP, sửa lỗi vận hành và phần còn thiếu](07_mvp_review.md).
+5. [Triển khai A1–A3 và lệnh thực nghiệm](../archive/05_a1_a3_execution.md).
+6. [Triển khai A4/A5 và demo](../archive/06_a4_a5_execution.md).
+7. [Rà soát MVP, sửa lỗi vận hành và phần còn thiếu](../archive/07_mvp_review.md).
 
 Thứ tự thực hiện: A0 quan sát dữ liệu → A1 bộ nhãn → A2 nguồn/trích xuất → A3 lọc/gộp → A4 AI → A5 vận hành. B0–B2 dùng lại bộ nhãn sau A1; B3–B4 chỉ mở khi có bằng chứng cần huấn luyện model sinh.
 

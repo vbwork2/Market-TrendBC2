@@ -86,7 +86,9 @@ def query_plans(source: Source, config: Configuration) -> Iterable[tuple[QueryPl
     assert source.url is not None
     crawler = config.pipeline.crawler
     # Only list pages use these: their links include menus and footers, not just articles.
-    keywords = discovery_keywords(config, source)
+    # A source that sets discovery_filter: none lists a content search already scoped by its
+    # URL, where titles often lack the scope term (82cook, 10/11/2026).
+    keywords = () if source.discovery_filter == "none" else discovery_keywords(config, source)
 
     def plan(url: str) -> QueryPlan:
         return QueryPlan(
@@ -138,7 +140,10 @@ class Frontier:
             return True
 
 
-def load_frontier(session: Session, max_attempts: int) -> Frontier:
+def load_frontier(
+    session: Session, max_attempts: int, reopen_since: datetime | None = None
+) -> Frontier:
+    """`reopen_since` (backfill only) retries too_old links published on or after that time."""
     frontier = Frontier()
     rows = session.execute(
         select(
@@ -156,9 +161,15 @@ def load_frontier(session: Session, max_attempts: int) -> Frontier:
         frontier.attempts[url] = attempts
         if (status, reason) == DISCOVERY_MISS:
             continue
-        if status in RETRY_STATES and attempts < max_attempts:
-            if published is not None and published.tzinfo is None:
-                published = published.replace(tzinfo=UTC)
+        if published is not None and published.tzinfo is None:
+            published = published.replace(tzinfo=UTC)
+        reopened = (
+            status == "too_old"
+            and reopen_since is not None
+            and published is not None
+            and published >= reopen_since
+        )
+        if (status in RETRY_STATES or reopened) and attempts < max_attempts:
             frontier.retry.setdefault(source_id, []).append(
                 Candidate(source_id, url, title, published, "", date_source)
             )
@@ -488,8 +499,21 @@ def run_collection(
     sleep: Callable[[float], None] = time.sleep,
     on_progress: ProgressCallback | None = None,
     renderer: Renderer | None = None,
+    backfill_days: int | None = None,
 ) -> str:
-    """One poll over every enabled source; the lock keeps polls from overlapping."""
+    """One poll over every enabled source; the lock keeps polls from overlapping.
+
+    `backfill_days` widens the age window for this run only and retries links an earlier poll
+    skipped as too old. Every other policy check (robots, rate limit, 403/429) still applies.
+    The weekly processing keeps its own prefilter.max_age_days window.
+    """
+    reopen_since = None
+    if backfill_days is not None:
+        if backfill_days <= config.pipeline.prefilter["max_age_days"]:
+            raise ValueError("backfill_days must exceed prefilter.max_age_days")
+        config = config.model_copy(deep=True)
+        config.pipeline.prefilter["max_age_days"] = backfill_days
+        reopen_since = datetime.now(UTC) - timedelta(days=backfill_days)
     crawler = config.pipeline.crawler
     client = PolicyClient(http, crawler, os.getenv("CONTACT_EMAIL", ""), sleep=sleep)
     sources = [source for source in config.sources.sources if source.enabled]
@@ -503,7 +527,7 @@ def run_collection(
             renderer = PlaywrightRenderer(config.pipeline.browser)
         try:
             return collect_sources(
-                engine, config, client, sources, output_dir, on_progress, renderer
+                engine, config, client, sources, output_dir, on_progress, renderer, reopen_since
             )
         finally:
             if renderer is not None:
@@ -599,6 +623,7 @@ def collect_sources(
     output_dir: Path,
     on_progress: ProgressCallback | None,
     renderer: Renderer | None,
+    reopen_since: datetime | None = None,
 ) -> str:
     run_id = str(uuid4())
     crawler = config.pipeline.crawler
@@ -650,7 +675,7 @@ def collect_sources(
         session.add(run)
         session.commit()
         try:
-            frontier = load_frontier(session, crawler.max_fetch_attempts)
+            frontier = load_frontier(session, crawler.max_fetch_attempts, reopen_since)
             runnable: list[Source] = []
             for source in sources:
                 reason = skip_reason(source, renderer)
@@ -746,9 +771,8 @@ def collect_sources(
                     file.write(json.dumps(record, ensure_ascii=False) + "\n")
         except BaseException as exc:
             session.rollback()
-            run.status = (
-                "interrupted" if isinstance(exc, (KeyboardInterrupt, SystemExit)) else "failed"
-            )
+            # Control-flow signals (Ctrl+C, exit, a dashboard script stop) are not crawl errors.
+            run.status = "failed" if isinstance(exc, Exception) else "interrupted"
             run.metrics = {
                 **collection_metrics(source_metrics, sources),
                 "failure_type": type(exc).__name__,

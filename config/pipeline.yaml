@@ -68,6 +68,21 @@ market_signals:
     - 開業
     - 推出
     - 新サービス
+    # 10/11/2026: cách viết khác của ra mắt, mở cơ sở và bán sản phẩm mới
+    - opened
+    - debuts
+    - unveils
+    - introduces
+    - 선보
+    - 오픈
+    - 신규 서비스
+    - 開設
+    - オープン
+    - 発売
+    - 提供開始
+    - 上市
+    - 開幕
+    - 开幕
   investment_expansion:
     - đầu tư
     - gọi vốn
@@ -110,7 +125,26 @@ market_signals:
     - 市場規模
     - 調査
     - 料金
-    - 需求
+    # 10/11/2026: 需求 đứng riêng khớp mọi bài sức khỏe ("nhu cầu của bé"); chỉ giữ cụm thị trường
+    - 市场需求
+    - 消费需求
+    - 需求增长
+    # 10/11/2026: giá và chi phí dịch vụ
+    - chi phí
+    - giá dịch vụ
+    - triệu đồng
+    - price
+    - prices
+    - cost
+    - costs
+    - 비용
+    - 가격
+    - 費用
+    - 费用
+    - 價格
+    - 价格
+    - 萬元
+    - 万元
   policy_quality:
     - chính sách
     - quy định
@@ -129,6 +163,30 @@ market_signals:
     - 补贴
     - 補助
     - 保険
+    # 10/11/2026: xử phạt, đóng cửa, sự cố chất lượng và ưu đãi chính sách
+    - xử phạt
+    - đóng cửa
+    - sự cố
+    - fined
+    - penalty
+    - lawsuit
+    - closure
+    - 감면
+    - 우대
+    - 과태료
+    - 행정처분
+    - 폐업
+    - 開罰
+    - 罰款
+    - 罚款
+    - 倒閉
+    - 倒闭
+    - 停業
+    - 停业
+    - 違法
+    - 违法
+    - 疏失
+    - 行政処分
 
 story_merge:
   window_days: 30
@@ -136,6 +194,28 @@ story_merge:
   # Bài đăng lại: giống gần nguyên văn với bài đã đếm thì không tính là nguồn độc lập (BRD 3.5).
   repost_jaccard: 0.8
   repost_shingle_chars: 5
+
+# Một tên tiếng Việt cho mỗi thị trường để Sheet 2 đếm đúng theo quốc gia.
+country_aliases:
+  대한민국: Hàn Quốc
+  한국: Hàn Quốc
+  South Korea: Hàn Quốc
+  Korea: Hàn Quốc
+  日本: Nhật Bản
+  Japan: Nhật Bản
+  台灣: Đài Loan
+  台湾: Đài Loan
+  Taiwan: Đài Loan
+  中国: Trung Quốc
+  中國: Trung Quốc
+  China: Trung Quốc
+  Hoa Kỳ: Mỹ
+  United States: Mỹ
+  USA: Mỹ
+  全球: Toàn cầu
+  Global: Toàn cầu
+  Thế giới: Toàn cầu
+  Vietnam: Việt Nam
 
 embedding:
   model: BAAI/bge-m3
@@ -151,11 +231,12 @@ llm:
   timeout_seconds: 60
   max_input_chars: 24000
   max_output_tokens: 2500
-  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 2 scope x 25 x 3 = 150.
-  # 50 lần còn lại cho bước sửa; hết lượt thì tin còn lại hoãn sang lượt sau (quyết định 10/11/2026).
-  max_calls_per_run: 200
+  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 2 scope x 60 x 3 = 360.
+  # 90 lần còn lại cho bước sửa; hết lượt thì tin còn lại hoãn sang lượt sau.
+  # 25 -> 60 tin/scope theo quyết định 10/11/2026 (lượt thật hoãn 82 tin, chi phí ~0,9 USD).
+  max_calls_per_run: 450
   max_cost_usd_per_run: 5
-  max_stories_per_scope: 25
+  max_stories_per_scope: 60
   # Số bài trong cùng một tin gửi cho LLM để phát hiện dữ liệu mâu thuẫn và seeding.
   max_documents_per_story: 3
   # Verifier bác thì cho trích xuất lại 1 lần kèm danh sách claim bị bác, rồi kiểm chứng lại.
@@ -163,12 +244,33 @@ llm:
   # Phân loại ngắn trước khi trích xuất: relevance 0 thì dừng, không tính vào tỷ lệ lỗi gate.
   triage_input_chars: 6000
   triage_max_output_tokens: 300
-  prompt_version: source-review-v9
+  # v11: dimension and topics are restricted to the scope's ids in the response schema.
+  # v12: short summary, one passage per claim; claim text mismatch is repaired once.
+  # v14: unreliable_source limited to BRD 3.5, Vietnamese output, glossary, relevance doubts
+  # lower relevance instead of filling review_reasons.
+  # v15: the Vietnamese rule is repeated after the document (run 4a65a748: 31/107 first
+  # drafts kept the source language).
+  # v16: review_reasons carry a kind and relevance or post-type doubts never flag; 만/万/萬
+  # equal 10,000 and are checked against triệu; Korean names in Revised Romanization; the
+  # glossary also applies to titles (run 81b1bdd7, approved 11/11/2026).
+  prompt_version: source-review-v16
+  # Run b0dd9c93: 23/90 summaries stayed in Korean, Japanese or Chinese. 0,2 still allows an
+  # original term in parentheses inside a Vietnamese sentence.
+  max_foreign_script_ratio: 0.2
   # A single real Responses request to verify credentials, model access and JSON output.
   check_max_output_tokens: 64
   check_prompt: "Return a JSON object with ok set to true."
   check_prompt_version: openai-connection-v1
   check_output_dir: data/openai_checks
+
+# Dịch sang tiếng Việt phần chữ người đọc thấy của tin nước ngoài, sau publish gate.
+# Snapshot đã kiểm chứng giữ nguyên ngôn ngữ gốc; bản dịch là lớp hiển thị có cache
+# cho dashboard, Excel và email. Dùng chung ngân sách lượt chạy của llm.
+translation:
+  enabled: true
+  prompt_version: translate-vi-v1
+  batch_size: 20
+  max_output_tokens: 8000
 
 # Giả định ban đầu cho trang Xu hướng. Chỉ đổi khi có số đo từ thực nghiệm E6.
 trends:
@@ -182,11 +284,13 @@ ranking:
   # D = relevance*R + freshness*F + sources*S - P. Trọng số nằm trong domain pack.
   source_saturation: 5          # S = min(1, log(1+n) / log(1+5))
   missing_date_freshness: 0
+  # 10/11/2026: phạt × 0,7 theo đề xuất E5 (docs/ranking_rationale.md mục 6.2), người dùng duyệt.
   penalties:
-    tier_c: 0.1
-    unreliable_source: 0.3
+    tier_c: 0.07
+    unreliable_source: 0.21
   mmr_lambda: 0.7
-  max_stories_per_dimension: 2
+  # 2 -> 3 (10/11/2026): giới hạn 2 làm chiều ít tin bị lấp bằng tin điểm thấp.
+  max_stories_per_dimension: 3
   top_k: [5, 10]
 
 publish_gate:
@@ -194,6 +298,8 @@ publish_gate:
   max_llm_error_rate: 0.10
   # Đủ cả 4 luồng BRD Mục 3.4 theo quyết định của người dùng ngày 10/11/2026.
   min_source_streams_per_scope: 4
+  # Đếm luồng trên tin đã xác minh của scope đăng trong 42 ngày trước kỳ (quyết định 10/11/2026).
+  source_stream_window_days: 42
 
 dashboard:
   collected_preview_rows: 100

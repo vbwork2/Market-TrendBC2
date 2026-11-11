@@ -30,6 +30,18 @@ topics:
   cong_nghe_femtech: Công nghệ, ứng dụng, femtech
   chinh_sach_bao_hiem: Chính sách, bảo hiểm, chế độ
   dau_tu_thi_truong: Đầu tư và thị trường
+# Cách dịch thống nhất thuật ngữ nguồn sang tiếng Việt. Khối Kinh doanh rà soát.
+glossary:
+  산후조리원: trung tâm ở cữ
+  공공산후조리원: trung tâm ở cữ công lập
+  산모·신생아 건강관리사: nhân viên chăm sóc mẹ và bé tại nhà
+  月子中心: trung tâm ở cữ
+  產後護理之家: trung tâm ở cữ
+  产后护理中心: trung tâm ở cữ
+  坐月子: ở cữ
+  産後ケア施設: cơ sở chăm sóc sau sinh
+  産後ケア: chăm sóc sau sinh
+  doula: doula (người hỗ trợ mẹ trước và sau sinh)
 relevance_rubric: rubrics/cham_soc_sau_sinh_v1.md
 filter_terms:
   vi: ["sau sinh", "hậu sản", "ở cữ", "phục hồi sàn chậu", "cho con bú", "nuôi con bằng sữa mẹ"]
@@ -38,10 +50,11 @@ filter_terms:
   ko: ["산후", "모유수유"]
   ja: ["産後", "授乳", "母乳"]
 ignored_phrases: ["sau sinh nhật"]
-# Giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm E5.
+# Đề xuất E5 (docs/ranking_rationale.md mục 6.2), người dùng duyệt ngày 10/11/2026.
+# Nhãn E5 là llm_proxy; đo lại khi có nhãn của Khối Kinh doanh.
 ranking:
-  relevance: 0.4
-  freshness: 0.3
-  sources: 0.3
+  relevance: 0.7
+  freshness: 0.15
+  sources: 0.15
   half_life_days: 14
 schedule: "0 1 * * 1"

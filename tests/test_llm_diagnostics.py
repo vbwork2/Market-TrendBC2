@@ -23,6 +23,25 @@ def test_diagnose_counts_held_reasons_per_scope(engine, tmp_path) -> None:
     assert write_report(report, tmp_path).is_file()
 
 
+def test_diagnose_lists_repair_problems(engine) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from bc02.db.models import EnrichmentRun
+
+    seed(engine)
+    process(engine, llm=FakeLLMClient())
+    with Session(engine) as session:
+        row = session.scalars(select(EnrichmentRun)).first()
+        assert row is not None
+        audit = [{"stage": "extraction", "failure_code": "claim_text_mismatch", "problems": ["x"]}]
+        row.result = {**row.result, "audit": audit}
+        session.commit()
+        scope = row.domain_id
+    examples = diagnose(engine, load_config())["scopes"][scope]["problem_examples"]
+    assert examples[0]["failure_code"] == "claim_text_mismatch" and examples[0]["problems"] == ["x"]
+
+
 def test_diagnose_separates_triage_from_held(engine) -> None:
     seed(engine)
     run_id = process(engine, llm=TriageLLM(0))

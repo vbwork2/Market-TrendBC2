@@ -234,9 +234,10 @@ def rank(
     flags: list[str],
     domain: DomainPack,
     config: Configuration,
+    as_of: datetime | None = None,
 ) -> float:
     weights = domain.ranking
     r, f, s, p = ranking_features(
-        relevance, published, publishers, tier, flags, domain, config, datetime.now(UTC)
+        relevance, published, publishers, tier, flags, domain, config, as_of or datetime.now(UTC)
     )
     return weights.relevance * r + weights.freshness * f + weights.sources * s - p

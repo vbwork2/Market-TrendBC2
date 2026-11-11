@@ -127,8 +127,13 @@ fine rules. The sidebar pairs an original BC02 logo with the
 
 The source exposes a gold accent `#d2ae6d` in its stylesheet, but it was not visible
 in the inspected screen; it is not promoted into the working palette. No chart
-palette was measured. The BC02 chart palettes start with the primary token of
-each mode and add distinct colors for multi-series comparisons.
+palette was measured. Single-series bars use the primary token of each mode.
+Multi-series charts use `--color-chart-1..7` (light) and `--color-dark-chart-1..7`
+(dark) in fixed order, validated for lightness, chroma and colour-vision separation
+on each surface. Light slots 2-5 sit below 3:1 on ivory, so every multi-series
+chart keeps a table view. `charts.py` draws Altair charts from these tokens.
+- The sidebar is a navy band in both modes (`--color-surface-inverse`, dark
+  `--color-dark-sidebar`) with ivory text; it holds only the logo and navigation.
 
 ## Typography
 
@@ -179,10 +184,10 @@ fit reusable actions; this is an explicit adaptation.
 
 Inputs use an ivory fill, a tinted navy border and a 47px minimum height. Preserve their
 labels and visible red focus outline. Navigation rows retain native radio inputs
-for keyboard use; the selected row has navy fill, ivory text and a red left rule.
-Use 36px minimum navigation rows and align the sidebar collapse control with
-the brand. Give the footer a separate top border and 12px of inner spacing.
-Keep native scrolling available when sidebar filters or a short viewport require it.
+for keyboard use; the selected row has an ivory fill, navy text and a red left rule
+on the navy sidebar. The 232px sidebar uses 34px rows in three labelled groups and
+shows only the logo and navigation; filters and inputs stay on the page.
+Each page has one title (its navigation name) and a one-line caption.
 Place page titles and section headings on the page background. Put each section's
 content in a separate rounded panel with a subtle ink wash and inner padding.
 Use navy metric cards with ivory labels and bold 36px tabular numerals.

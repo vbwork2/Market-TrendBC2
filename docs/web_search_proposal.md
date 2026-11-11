@@ -6,7 +6,7 @@
 
 > Rà soát 06/11/2026: đề xuất Naver ở mục 1 chưa đủ căn cứ để lưu kết quả và xử lý AI theo
 > điều khoản Search hiện tại. Không coi Naver là chỉ còn thiếu key; xem
-> [bản rà soát nguồn cộng đồng](social_source_review_2026-11-06.md). Nội dung ngày 03/11 bên dưới
+> [bản rà soát nguồn cộng đồng](archive/social_source_review_2026-11-06.md). Nội dung ngày 03/11 bên dưới
 > giữ lại để đối chiếu lịch sử, không phải xác nhận quyền sử dụng hiện hành.
 
 ## Vì sao cần

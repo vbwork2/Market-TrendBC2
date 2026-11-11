@@ -43,6 +43,7 @@ def test_migration_has_business_and_frontier_tables(engine) -> None:
         "report_deliveries",
         "crawl_urls",
         "job_locks",
+        "translations",
     }
 
 

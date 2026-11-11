@@ -7,6 +7,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import load_config
+from bc02.dashboard.charts import trend_chart
 from bc02.db.models import CrawlRun, ReportDelivery
 from bc02.pipeline.trends import topic_signals, weekly_topic_counts
 
@@ -56,16 +57,12 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
             )
         st.subheader("Tỷ lệ tuần có cập nhật")
         with st.container(key="section-logs-coverage", border=True):
-            st.dataframe(
-                [
-                    {
-                        "Scope": item["name"],
-                        "Số tuần có cập nhật": item["covered_weeks"],
-                        "Tổng số tuần": item["total_weeks"],
-                    }
-                    for item in periods
-                ]
-            )
+            for column, item in zip(st.columns(len(periods) or 1), periods, strict=False):
+                column.metric(
+                    item["name"],
+                    f"{item['covered_weeks']}/{item['total_weeks']} tuần",
+                    help="Số tuần có cập nhật trên tổng số tuần đã theo dõi.",
+                )
         st.subheader("Email báo cáo hằng tuần")
         with st.container(key="section-logs-deliveries", border=True):
             deliveries = list(
@@ -102,14 +99,20 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]]) -> None:
             )
         st.subheader("Các lần chạy")
         with st.container(key="section-logs-runs", border=True):
-            st.dataframe([{"Kỳ": run.id, "Trạng thái": run.status, **run.metrics} for run in runs])
             st.dataframe(
-                [
-                    {"Kỳ": run.id, "Nguồn": source, **values}
-                    for run in runs
-                    for source, values in run.metrics.get("sources", {}).items()
-                ]
+                [{"Kỳ": run.id, "Trạng thái": run.status} for run in runs],
+                hide_index=True,
+                use_container_width=True,
             )
+            with st.expander("Số liệu thô theo lần chạy và nguồn"):
+                st.dataframe([{"Kỳ": run.id, **run.metrics} for run in runs])
+                st.dataframe(
+                    [
+                        {"Kỳ": run.id, "Nguồn": source, **values}
+                        for run in runs
+                        for source, values in run.metrics.get("sources", {}).items()
+                    ]
+                )
     return
 
 
@@ -129,7 +132,7 @@ def render_trends(rows: list[dict[str, Any]]) -> None:
         with st.container(key=f"section-trend-{pack.domain_id}", border=True):
             series = weekly_topic_counts(rows, pack.domain_id, config)
             if series:
-                st.line_chart(series)
+                trend_chart(series, list(pack.topics.values()))
             st.dataframe(
                 [
                     {
@@ -144,6 +147,8 @@ def render_trends(rows: list[dict[str, Any]]) -> None:
                     }
                     for item in signals
                     if item["domain_id"] == pack.domain_id
-                ]
+                ],
+                hide_index=True,
+                use_container_width=True,
             )
     return

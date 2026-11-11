@@ -34,7 +34,8 @@ class RankingItem(StrictModel):
     sources: float = Field(ge=0, le=1)
     penalty: float = Field(ge=0, allow_inf_nan=False)
     grade: int = Field(strict=True, ge=0, le=3)
-    label_origin: Literal["human", "llm_proxy"]
+    # feedback: implicit dashboard ratings (ranking_feedback.py), position-biased.
+    label_origin: Literal["human", "llm_proxy", "feedback"]
 
 
 class RankingMetrics(StrictModel):

@@ -45,28 +45,6 @@ def apply_theme() -> None:
     st.markdown(design_styles(), unsafe_allow_html=True)
 
 
-@lru_cache(maxsize=1)
-def _brand_logo_url() -> str:
-    logo = (design_assets() / "brand-mark.svg").read_bytes()
-    return f"data:image/svg+xml;base64,{b64encode(logo).decode('ascii')}"
-
-
-def brand() -> None:
-    st.html(
-        '<div class="brand">'
-        f'<img class="brand-logo" src="{_brand_logo_url()}" alt="BC02">'
-        '<div class="brand-title">Market Trends</div></div>'
-    )
-
-
-def hero(title: str, description: str) -> None:
-    st.html(
-        '<div class="workspace-hero">'
-        f'<h1 class="hero-title">{escape(title)}</h1>'
-        f'<div class="hero-description">{escape(description)}</div></div>'
-    )
-
-
 def empty_state(title: str, description: str) -> None:
     st.html(
         f'<div class="empty-state"><strong>{escape(title)}</strong>'

@@ -31,7 +31,7 @@ Ledger có phiên bản luật, hash config và mốc thời gian lọc; EDA đ�
 `discovered` đã lưu và báo thiếu/sai lệch thay vì tự khôi phục lịch sử.
 
 Đã chạy riêng trên kho chính 103 bài và kho kiểm tra crawler 1.228 bài; không gộp kho hoặc
-migration DB thật. [Kết quả và giới hạn](../eda_review_2026-11-06.md). Chưa chạy crawl thật
+migration DB thật. [Kết quả và giới hạn](../archive/eda_review_2026-11-06.md). Chưa chạy crawl thật
 để sinh ledger mới. Chuẩn bị mẫu rà soát cho A1, nhưng A1 chưa hoàn thành vì cần nhãn người,
 event grouping, phân xử bất đồng và split. A2–A5 chưa được coi là hoàn tất qua lần này.
 
@@ -43,7 +43,7 @@ Theo yêu cầu tiếp tục AI Automation, đã có dataset local phiên bản 
 import nhãn người khi có, replay F0/F1/F2 và hai cách gộp; không yêu cầu chấm tay trước
 khi chạy automation. Đã sửa truy vết ngày/tiêu đề và kiểm tra thật RSS CDC/NHK. BGE-M3
 thật còn phụ thuộc Docker/endpoint; nhãn người và metric nghiệm thu vẫn chưa có.
-Chi tiết phần đã làm, giới hạn và lệnh: [05_a1_a3_execution.md](05_a1_a3_execution.md).
+Chi tiết phần đã làm, giới hạn và lệnh: [05_a1_a3_execution.md](../archive/05_a1_a3_execution.md).
 
 - A3-F0: luật cùng đoạn hiện tại, làm baseline.
 - A3-F1: dùng từ khóa và độ tương đồng BGE-M3 với mô tả scope/ví dụ đã chốt từ tập train; kết hợp ứng viên để tăng recall. Runner nghiên cứu ngày 06/11 dùng mô tả/rubric, chưa có few-shot đã gán nhãn; collector runtime vẫn giữ luật cũ.
@@ -64,7 +64,7 @@ Lệnh đã có: `make config`, `make dry-run`, `make crawl`, `make filter`, `ma
 Cập nhật thực thi 06/11: đã bổ sung claim/source/evidence map, verifier từng claim,
 retry/cache cho Article lỗi/hoãn/held và khóa/ledger delivery chung. Có smoke test A4
 bằng OpenAI thật và demo metadata thật; chưa đạt điều kiện hai kỳ A5 thật liên tiếp.
-[Bằng chứng, migration 0007 và giới hạn](06_a4_a5_execution.md).
+[Bằng chứng, migration 0007 và giới hạn](../archive/06_a4_a5_execution.md).
 
 Tính chi phí từ token thực tế cho mọi lần trích xuất, kiểm chứng, retry và thí nghiệm; báo USD/tin hữu ích đã xác nhận và USD/kỳ. Model hiện có giá chuẩn tham khảo 0,75/4,50 USD mỗi triệu input/output token, kiểm tra lại khi chạy. Giữ hạn mức hiện hành trong config; thí nghiệm thêm bước phải có ngân sách riêng, không giả định nằm trong hạn mức hai lời gọi/tin.
 

@@ -83,4 +83,4 @@ số lần từ khóa xuất hiện hoặc mức phổ biến ngoài web. D/E, n
 theo nhãn AI chưa triển khai. EDA kho hiện tại không thay runner chọn cấu hình trên C0:
 không dùng báo cáo toàn kho này để điều chỉnh luật trên hai tuần test đã giữ riêng.
 
-Kết quả chạy hai kho độc lập và bước tiếp theo: [eda_review_2026-11-06.md](eda_review_2026-11-06.md).
+Kết quả chạy hai kho độc lập và bước tiếp theo: [eda_review_2026-11-06.md](archive/eda_review_2026-11-06.md).

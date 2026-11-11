@@ -1,52 +1,40 @@
-# BC02 documentation map — BRD-first, evidence-driven
+# Tài liệu BC02
 
-> Status: **proposed documentation refactor for review (2026-11-09)**. This document is a navigation and change-control guide, not approval to change production behavior. The BRD remains the business requirement; deviations require a recorded decision.
+Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc và thẩm quyền. Sau đó mở tài liệu ứng với công việc.
 
-## Purpose and reading order
+## Tài liệu hiện hành
 
-BC02 is a **weekly market-intelligence/news-curation system** for the "ở cữ" and postpartum-care market. **Confirmed MVP (2026-11-09): two scopes (ở cữ, chăm sóc sau sinh) and internal Streamlit dashboard in addition to Excel/email.** Its contractual output is a Vietnamese Excel workbook (two sheets) sent by email, or a no-news email where applicable. The core BRD is **AI-RPT-BC02 v1.1, 20/10/2026**, `BRD_BC02_requirements.md` (primary copy since 2026-11-10; `BRD_BC02_requirements.pdf` is kept as the archived original). It has Sections 1–5; referenced Sections 7.2 and 11 are **not provided**. Do not fabricate D4 quality thresholds or D5 scheduling/recipient decisions.
+| Tài liệu | Dùng khi | Loại |
+| --- | --- | --- |
+| [BRD_BC02_requirements.md](BRD_BC02_requirements.md) | Tra yêu cầu nghiệp vụ gốc AI-RPT-BC02 v1.1 ([PDF lưu gốc](BRD_BC02_requirements.pdf)). Thiếu mục 7.2 và 11 | Yêu cầu nghiệp vụ |
+| [MVP_spec.md](MVP_spec.md) | Cần bản tóm tắt phạm vi, luồng xử lý, gate và đầu ra của MVP | Tóm tắt nội bộ |
+| [mvp_status.md](mvp_status.md) | Kiểm tra MVP đã đạt tới đâu, bằng chứng chạy thật, việc còn thiếu, đối soát email | Trạng thái |
+| [open_decisions.md](open_decisions.md) | Tra quyết định đã chốt, chỗ MVP khác BRD, phần chờ phê duyệt và giả định | Quyết định |
+| [requirements_traceability.md](requirements_traceability.md) | Nghiệm thu FR-01–07, D1–D6 | Truy vết |
+| [ranking_rationale.md](ranking_rationale.md) | Hiểu công thức xếp hạng, giao thức E5 và đề xuất trọng số | Nghiên cứu |
+| [evaluation_protocol.md](evaluation_protocol.md), [research_plan.md](research_plan.md), [research_evidence.md](research_evidence.md) | Thiết kế thực nghiệm E1–E9, baseline, tài liệu tham khảo | Nghiên cứu, chưa phải yêu cầu đã duyệt |
+| [implementation_instructions.md](implementation_instructions.md), [implementation/](implementation/README.md) | Sửa code theo gói triển khai; hai hướng A (MVP) và B (model local) | Kế hoạch |
+| [eda_plan.md](eda_plan.md), [playwright.md](playwright.md), [web_search_proposal.md](web_search_proposal.md) | EDA chỉ đọc; nguồn `render_js`; đề xuất web search chờ duyệt | Tham chiếu kỹ thuật |
 
-Read in this order, each for a different purpose:
+## Theo công việc
 
-1. `BRD_BC02_requirements.md` — **what the business requested** (primary copy; the PDF is archived). Do not silently revise requirements to match existing code.
-2. `requirements_traceability.md` — exact FR-01…FR-07 acceptance criteria, known gaps, and evidence/status.
-3. `open_decisions.md` — **recorded deviations and approvals**. Proposed deviations are not automatically approved; distinguish requested versus approved.
-4. `research_evidence.md` — evidence, competing methods and their **limits of transfer** to BC02.
-5. `evaluation_protocol.md` — frozen data, human labels, metrics and promotion criteria.
-6. `implementation_instructions.md` — change batches for engineers/AI coding agents, with code paths/tests/stop conditions.
-7. `research_plan.md` — ordered experiments tracking the above.
-8. `design.md` — **historical 02–03/11 architecture snapshot**, useful as code-map, not an independently approved specification.
+| Việc đang làm | Đọc trước | Mở thêm khi cần |
+| --- | --- | --- |
+| Xác định yêu cầu hoặc nghiệm thu | [Truy vết BRD](requirements_traceability.md) | [BRD](BRD_BC02_requirements.md), [quyết định](open_decisions.md) |
+| Sửa crawler, nguồn hoặc chính sách | [Quy tắc thu thập](../AGENTS.md#quy-tắc-bắt-buộc), [bốn luồng nguồn](MVP_spec.md#4-nguồn-và-chính-sách-thu-thập) | [sources.yaml](../config/sources.yaml), [Playwright](playwright.md) |
+| Sửa trích xuất, lọc, gộp hoặc AI | [Luồng xử lý](MVP_spec.md#5-luồng-xử-lý-và-ai) | [Vị trí code](implementation_instructions.md), [giao thức đánh giá](evaluation_protocol.md) |
+| Sửa publish gate, dashboard, Excel/email | [Publish gate](MVP_spec.md#7-publish-gate-và-tính-nhất-quán-đầu-ra), [Excel/email](MVP_spec.md#9-excel-và-email-hằng-tuần) | [Design system](../DESIGN.md), [trạng thái MVP](mvp_status.md) |
+| Nghiên cứu ranking | [Ranking](ranking_rationale.md) | [Kế hoạch](research_plan.md), [bằng chứng](research_evidence.md) |
+| Khởi động, vận hành | [Hướng dẫn chạy](../README.md#chạy-bằng-cmd-trên-windows) | [Lệnh dự án](../README.md#các-lệnh), [trạng thái MVP](mvp_status.md) |
 
-Root `AGENTS.md` remains mandatory for safety, development workflow and repository constraints. When a policy instruction conflicts with a proposed feature, **do not bypass the instruction**: record the conflict and obtain approval. Requirements, implementation choices and research hypotheses must not be conflated.
+Khi tài liệu xung đột với quy tắc bắt buộc, ghi rõ xung đột và xin phê duyệt. Mỗi thay đổi phương pháp cần hồ sơ theo [mẫu thí nghiệm](research_plan.md#6-experiment-card-bắt-buộc). Điểm từ bài nghiên cứu chỉ là tham chiếu.
 
-## Document lifecycle recommendation
+## Lưu trữ
 
-| File | Proposed disposition | Why | Next action |
-|---|---|---|---|
-| `BRD_BC02_requirements.md` (+ archived `.pdf`) | **KEEP — immutable business input; Markdown is primary since 2026-11-10** | Primary request; incomplete appendices | Obtain full signed BRD / decisions D1–D6 when available |
-| `open_decisions.md` | **KEEP — decision log** | Contains past user approvals and unresolved exceptions | Add explicit decision IDs, owner, date, evidence and status after review |
-| `research_plan.md` | **REWORK** | Previously mixed paper claims, unapproved targets and experiments | Use versioned experiment cards plus evaluation protocol |
-| `design.md` | **SUPERSEDE as prospective design; KEEP for history** | 2026-11-02/03 snapshot is not validated research | After approved experiments, replace with a tested `target_design.md` |
-| `web_search_proposal.md` | **PROPOSE ARCHIVE** | Dated provider/pricing/options, not a signed vendor selection | Move to `docs/archive/` only after approver confirms |
-| `handoff.md` | **PROPOSE ARCHIVE** | Handoff-time operational snapshot, may mislead future agents | Archive after latest runbook and migration are validated |
-| `CODEX_START_PROMPT.md` | **PROPOSE RETIRE** | One-shot starting prompt can conflict with current instructions | Replace references with `implementation_instructions.md`, then archive |
-| `AGENTS.md` | **KEEP & align references** | Safety and workflow guardrails | Preserve restrictions, point to evidence/traceability |
-| `README.md` | **KEEP** | User/run instructions | Update after changes are implemented and tested |
-| `docs/README.md`, `requirements_traceability.md`, `research_evidence.md`, `evaluation_protocol.md`, `implementation_instructions.md` | **ADD** | Explicit boundaries between requirements, evidence, evaluation, instructions | Review as one documentation PR |
+[archive/](archive/) giữ nguyên văn tài liệu lịch sử. Không dùng làm đặc tả hiện hành.
 
-**This PR does not delete or move any old file.** Archive/removal is a recommendation for a separate reviewed PR, with incoming-link checks.
-
-## Explicit current deviations from BRD
-
-1. BRD §2.3 pilots **ở cữ**. **MVP scope confirmed by project user on 2026-11-09**: two scopes (`o_cu`, `cham_soc_sau_sinh`) are required; this is a documented MVP expansion, not an open implementation question.
-2. BRD §3.4 identifies **four source streams**, including social/community. Config on 2026-11-09 enables sources in all four streams, but `social_community` is limited to four public community pages under a user trial approval (06/11, terms pending) and Naver/web search API are disabled. Enabled streams are not proof of coverage: the 09/11 real run had verified stories from only two streams per scope. Since 2026-11-10 the publish gate requires verified stories from **all four** streams per scope.
-3. BRD §3.5 bases ranking on `freshness + independent sources - penalty`; code adds relevance as a weighted term. Evaluate both, but **do not change production weights** without D3 approval.
-4. BRD §3.2 makes **Excel/email** the deliverable. **MVP confirmed on 2026-11-09** additionally requires the internal **Streamlit dashboard**; both dashboard and Excel/email must work and use the same approved/published data. Dashboard does not replace email.
-5. BRD §3.5 and §3.6 say suspicious promotion/folk remedies should be **flagged and penalized, not silently removed**; FR-03 separately says “loại seeding”. Maintain a decision/annotation policy that distinguishes hard-excluded spam and reposts from publishable flagged claims.
-6. BRD §2.2 requires 100% source links and publication dates on output; placeholders for unavailable dates are **not the same as known publication dates**. Track actual-date completeness separately.
-
-## Research/change control
-
-Every method change needs a **method decision record** containing: requirement ID, frozen dataset version, paper(s), hypothesis, baseline, metrics, quality slices by source and language, error analysis, resource/cost measurement, outcome (adopt/reject/undecided), approver and timestamp. A paper's reported scores are **not** BC02 acceptance criteria.
-
-Do not add a **third scope**, sources, social scraping, new paid API, ranking formula, publish-gate relaxation, retention policy or SMTP recipients merely because a research document recommends it. No production implementation changes are included in this docs-only PR.
+- [decision_log_2026-11.md](archive/decision_log_2026-11.md): diễn giải đầy đủ từng quyết định theo ngày.
+- [ranking_experiments_2026-11-10.md](archive/ranking_experiments_2026-11-10.md): khảo sát cặp, nhãn LLM pointwise/listwise và các lần rà soát E5.
+- [07_mvp_review.md](archive/07_mvp_review.md), [05_a1_a3_execution.md](archive/05_a1_a3_execution.md), [06_a4_a5_execution.md](archive/06_a4_a5_execution.md): bằng chứng chạy và rà soát 06–10/11.
+- [source_review_2026-11-04.md](archive/source_review_2026-11-04.md), [crawler_review_2026-11-05.md](archive/crawler_review_2026-11-05.md), [eda_review_2026-11-06.md](archive/eda_review_2026-11-06.md), [social_source_review_2026-11-06.md](archive/social_source_review_2026-11-06.md): rà soát nguồn và crawler.
+- [design.md](archive/design.md), [handoff.md](archive/handoff.md): thiết kế 02–03/11 và bối cảnh dựng repo ([prompt khởi tạo](../CODEX_START_PROMPT.md)). [Báo cáo mentor](../report-mentor/) nằm ngoài `docs/`.

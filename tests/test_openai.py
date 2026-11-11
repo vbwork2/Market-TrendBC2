@@ -77,7 +77,7 @@ def responses(*outputs: dict):
                         evidence_ids(item)
 
             evidence_ids(output)
-        if payload["text"]["format"]["name"] == "ClaimVerification":
+        if payload["text"]["format"]["name"] in {"ClaimVerification", "SegmentClaimVerification"}:
             output = {
                 **output,
                 "checks": output.get(
@@ -147,7 +147,8 @@ def test_verification_rejects_unsupported_drafts(openai_env, verdict) -> None:
 def test_topics_outside_domain_pack_are_rejected(openai_env) -> None:
     verdict = {"supported": True, "reason": "ok", "evidence": [EVIDENCE]}
     handler, _ = responses(draft(["invented_topic"]), verdict)
-    with pytest.raises(ValueError, match="Topics"):
+    # The scope-restricted response schema rejects the draft before local checks.
+    with pytest.raises(ValueError, match="held for review"):
         run(handler)
 
 
@@ -212,7 +213,9 @@ def test_connection_check_reports_status_without_response_secrets(openai_env, tm
     audit = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
     report = json.loads(audit)
     assert report["ok"] is False and report["http_status"] == status
-    assert report["cost_usd"] is None and report["reserved_cost_usd"] > 0
+    # Settings errors (key, permission, model) are not billed, so their reservation is released.
+    assert report["cost_usd"] is None
+    assert (report["reserved_cost_usd"] == 0) == (status in {401, 403, 404})
     assert "test-key" not in str(error.value) + audit
     assert "private source text" not in str(error.value) + audit
 

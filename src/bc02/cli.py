@@ -6,15 +6,17 @@ import logging
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from bc02.config import load_config
+from bc02.adapters.clients import Translator, llm_client
+from bc02.config import Configuration, load_config
 from bc02.db.locks import LockBusy
 from bc02.db.models import CrawlRun
 from bc02.db.session import database_url, engine_for, fixture_database_url, migrate
@@ -25,7 +27,8 @@ from bc02.logging import JsonFormatter
 from bc02.pipeline.collect import frontier_status, run_collection
 from bc02.pipeline.filtering import run_filtering
 from bc02.pipeline.process import run_processing
-from bc02.pipeline.runner import run_fixture
+from bc02.pipeline.runner import aware, run_fixture
+from bc02.pipeline.translation import translate_published
 from bc02.policy.gate import live_http_client
 
 logger = logging.getLogger(__name__)
@@ -83,14 +86,59 @@ def print_run(engine: Engine, run_id: str) -> None:
         print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
 
 
-def crawl() -> None:
+def crawl(backfill_days: int | None = None) -> None:
     config = load_config()
     url = database_url()
     migrate(url)
     engine = engine_for(url)
     with live_http_client(config.pipeline.crawler) as http:
-        run_id = run_collection(engine, config, http)
+        run_id = run_collection(engine, config, http, backfill_days=backfill_days)
     print_run(engine, run_id)
+
+
+def period_reference(monday: date, config: Configuration) -> datetime:
+    """Reference time of a weekly period: Monday 01:00 local, when the weekly job runs."""
+    return datetime.combine(monday, time(1), ZoneInfo(config.pipeline.timezone))
+
+
+def backfill_periods(weeks: int) -> None:
+    """Rebuild past weekly periods oldest first. No email: reports are never sent here."""
+    config = load_config()
+    url = database_url()
+    migrate(url)
+    engine = engine_for(url)
+    today = datetime.now(ZoneInfo(config.pipeline.timezone)).date()
+    this_monday = today - timedelta(days=today.weekday())
+    with Session(engine) as session:
+        done = {
+            aware(run.started_at)
+            for run in session.scalars(select(CrawlRun).where(CrawlRun.fixture.is_(False)))
+            # Held or failed periods are rebuilt; only a published period is final.
+            if run.metrics.get("backfill") and run.status == "published"
+        }
+    for offset in range(weeks, 0, -1):
+        monday = this_monday - timedelta(weeks=offset)
+        reference = period_reference(monday, config)
+        if reference in done:
+            logger.info("Period %s already rebuilt; skipped", monday)
+            continue
+        run_id = run_processing(engine, config, as_of=reference)
+        with Session(engine) as session:
+            run = session.get(CrawlRun, run_id)
+            assert run is not None
+            print(
+                json.dumps(
+                    {
+                        "period": monday.isoformat(),
+                        "run_id": run_id,
+                        "status": run.status,
+                        "publication": run.metrics.get("publication"),
+                        "llm_cost": run.metrics.get("llm_cost"),
+                        "gate": run.metrics.get("gate"),
+                    },
+                    ensure_ascii=False,
+                )
+            )
 
 
 def poll() -> None:
@@ -110,13 +158,25 @@ def crawl_status() -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
-def process() -> None:
+def process(as_of: date | None = None) -> None:
     # Unverified (fake) LLM output never publishes, so a live run needs the approved provider.
     config = load_config()
     url = database_url()
     migrate(url)
     engine = engine_for(url)
-    print_run(engine, run_processing(engine, config))
+    reference = period_reference(as_of, config) if as_of else None
+    print_run(engine, run_processing(engine, config, as_of=reference))
+
+
+def translate() -> None:
+    """Translate foreign text of already published periods into Vietnamese; safe to rerun."""
+    if os.getenv("LLM_PROVIDER") != "openai":
+        raise SystemExit("Cần LLM_PROVIDER=openai; bản dịch thật không dùng LLM giả.")
+    config = load_config()
+    url = database_url()
+    migrate(url)
+    summary = translate_published(engine_for(url), config, cast(Translator, llm_client()))
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
 def fixture_job() -> None:
@@ -171,6 +231,7 @@ def main() -> None:
             "crawl-loop",
             "crawl-status",
             "process",
+            "translate",
             "filter",
             "eda",
             "evaluation-prepare",
@@ -186,8 +247,20 @@ def main() -> None:
             "openai-check",
             "embedding-check",
             "llm-diagnose",
+            "backfill-periods",
         ],
     )
+    parser.add_argument(
+        "--backfill-days",
+        type=int,
+        help="crawl only: also fetch links up to this many days old (above max_age_days)",
+    )
+    parser.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        help="process only: rebuild the weekly period of this Monday, frozen at that time",
+    )
+    parser.add_argument("--weeks", type=int, default=12, help="backfill-periods: weeks back")
     parser.add_argument(
         "--preview", action="store_true", help="Preview filtering without DB writes"
     )
@@ -204,6 +277,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.run_id and args.command != "llm-diagnose":
         parser.error("--run-id is only supported by llm-diagnose")
+    if args.backfill_days is not None and args.command != "crawl":
+        parser.error("--backfill-days is only supported by crawl")
+    if args.as_of is not None and (args.command != "process" or args.as_of.weekday() != 0):
+        parser.error("--as-of is only supported by process and must be a Monday")
     if args.preview and args.command != "filter":
         parser.error("--preview is only supported by the filter command")
     if (args.ai or args.semantic or args.split != "diagnostic") and args.command != "evaluate":
@@ -249,13 +326,15 @@ def main() -> None:
     elif args.command == "dry-run":
         dry_run()
     elif args.command == "crawl":
-        crawl()
+        crawl(args.backfill_days)
+    elif args.command == "backfill-periods":
+        backfill_periods(args.weeks)
     elif args.command == "crawl-loop":
         scheduler(weekly=False)
     elif args.command == "crawl-status":
         crawl_status()
     elif args.command == "process":
-        process()
+        process(args.as_of)
     elif args.command == "filter":
         print(json.dumps(run_filtering(engine_for(), load_config(), preview=args.preview)))
     elif args.command == "eda":
@@ -341,6 +420,8 @@ def main() -> None:
                 config, PolicyClient(http, config.pipeline.crawler, os.getenv("CONTACT_EMAIL", ""))
             )
         print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
+    elif args.command == "translate":
+        translate()
     elif args.command == "live":
         crawl()
         process()

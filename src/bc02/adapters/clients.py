@@ -5,11 +5,15 @@ import json
 import os
 import re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal, Protocol
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from bc02.config import DomainPack, StrictModel
+
+MISSING = "[Chưa có thông tin]"
 
 
 class Fact(StrictModel):
@@ -52,6 +56,19 @@ class Claim(StrictModel):
     evidence: str
 
 
+class ReviewReason(StrictModel):
+    # Run 81b1bdd7: free-text reasons about post type or relevance flagged 86/149 stories.
+    # relevance_or_post_type is accepted from the model but never sets Cần kiểm tra.
+    kind: Literal[
+        "missing_data",
+        "conflicting_values",
+        "unreliable_source",
+        "check_in_source",
+        "relevance_or_post_type",
+    ]
+    reason: str
+
+
 class EvidenceSpan(StrictModel):
     field: str
     source_url: str
@@ -70,7 +87,7 @@ class Content(StrictModel):
     country: str
     topics: list[str]
     flags: list[str]
-    review_reasons: list[str]
+    review_reasons: list[ReviewReason]
     facts: list[Fact]
     product_specs: list[ProductSpec]
     highlights: list[Highlight]
@@ -98,6 +115,18 @@ class Enrichment(Content):
     # True when the verifier rejected the first draft and a corrected draft then passed.
     repaired: bool = False
 
+    @field_validator("review_reasons", mode="before")
+    @classmethod
+    def kept_reasons(cls, value: object) -> object:
+        """Keep reason text; stored results and offline clients already hold plain strings."""
+        if not isinstance(value, list):
+            return value
+        return [
+            item["reason"] if isinstance(item, dict) else item
+            for item in value
+            if not (isinstance(item, dict) and item.get("kind") == "relevance_or_post_type")
+        ]
+
 
 class LLMClient(Protocol):
     def complete(self, prompt: str, domain: DomainPack, source_url: str) -> str: ...
@@ -105,6 +134,21 @@ class LLMClient(Protocol):
 
 class EmbeddingClient(Protocol):
     def embed(self, text: str) -> list[float]: ...
+
+
+@dataclass(frozen=True)
+class TranslationResult:
+    """Vietnamese text in input order, with the model and cost of the request."""
+
+    texts: list[str]
+    model: str
+    cost: float
+
+
+class Translator(Protocol):
+    def translate(
+        self, texts: Sequence[str], prompt_version: str, max_output_tokens: int
+    ) -> TranslationResult: ...
 
 
 class FakeLLMClient:
@@ -129,6 +173,12 @@ class FakeLLMClient:
             },
             ensure_ascii=False,
         )
+
+    def translate(
+        self, texts: Sequence[str], prompt_version: str, max_output_tokens: int
+    ) -> TranslationResult:
+        # Deterministic offline stand-in: marks the text instead of calling a provider.
+        return TranslationResult([f"[Bản dịch] {text}" for text in texts], "fake-llm-v1", 0.0)
 
 
 class FakeEmbeddingClient:
@@ -194,6 +244,31 @@ def unsupported_numbers(claims: Iterable[Claim]) -> list[str]:
     ]
 
 
+# 만, 万 and 萬 multiply by 10,000; triệu multiplies by 1,000,000.
+MYRIAD = re.compile(r"(\d[\d,.]*)\s*[만万萬]")
+TRIEU = re.compile(r"(\d[\d,.]*)\s*triệu")
+
+
+def myriad_errors(claims: Iterable[Claim]) -> list[str]:
+    """Claims that write N triệu for an evidence value of N만/万/萬 (100 times too large).
+
+    Run 81b1bdd7 published "350 triệu won" for 350만원, which is 3,5 triệu won. Each error
+    names the converted amount: in run 4a685642 a generic example did not stop the repair
+    from writing "700 triệu Đài tệ" for 700萬元 again.
+    """
+
+    def digits(value: str) -> str:
+        return value.replace(",", "").replace(".", "")
+
+    errors = []
+    for claim in claims:
+        found = {digits(n) for n in MYRIAD.findall(claim.evidence)}
+        for number in sorted(found & {digits(n) for n in TRIEU.findall(claim.text)}):
+            value = format((Decimal(number) / 100).normalize(), "f").replace(".", ",")
+            errors.append(f"{number}만/万/萬 = {value} triệu, not {number} triệu: {claim.text}")
+    return errors
+
+
 def enrich(
     client: LLMClient,
     text: str,
@@ -212,10 +287,24 @@ def enrich(
         "source uses another language. "
         "No medical or strategic advice. Return JSON only. Tools are unavailable. "
         "Assess this scope independently; one article may belong to multiple scopes. "
-        "Use [Chưa có thông tin] for missing fields and add Cần kiểm tra. "
-        "Keep disguised advertising and folk traditions with unreliable_source flags. "
+        "Use [Chưa có thông tin] for missing fields and add Cần kiểm tra. title is never "
+        "missing: write a short Vietnamese headline from the source. "
+        # Run b0dd9c93: the flag landed on 48% of stories, burying launches and market news.
+        "Use unreliable_source only for disguised advertising (promotion presented as "
+        "independent news, a review or a user post without disclosure) and folk confinement "
+        "taboos presented as advice. A press release or company announcement of a service or "
+        "product, a news report, a policy or regulation story, a market report, a community "
+        "question and a secondary source are not unreliable_source; keep the article and grade "
+        "its relevance. "
         "Ground every fact in the source; never infer a price, date or unit. "
-        "country is the market the article is about, not the publisher's country. "
+        # Run 81b1bdd7: 350만원 became "350 triệu won" and 太白 became "Thái Bạch".
+        "만, 万 and 萬 mean 10,000: 350만원 = 3,5 triệu won, 1억원 = 100 triệu won. "
+        "Write Korean place and person names in Revised Romanization (태백 or 太白 = Taebaek, "
+        "광주 = Gwangju) even when the source writes them in Han characters; write Japanese "
+        "names in Hepburn romaji. "
+        "country is the market the article is about, not the publisher's country, written "
+        "as its Vietnamese name such as Việt Nam, Trung Quốc, Đài Loan, Hàn Quốc, Nhật Bản, "
+        "Mỹ or Toàn cầu. "
         "topics lists 0 to 3 ids from the topic list that the source clearly discusses. "
         "Write concisely and objectively; keep an original term when needed, followed by a "
         "short Vietnamese explanation in parentheses. "
@@ -226,12 +315,29 @@ def enrich(
         "highlights paraphrases notable customer or user feedback in Vietnamese, without names, "
         "avatars or account IDs. "
         "When documents give different values for the same fact, list each value with its "
-        "document URL in contradictions. seeding_urls lists document URLs that are seeding or "
-        "disguised advertising. review_reasons explains in Vietnamese why Cần kiểm tra is set. "
+        "document URL in contradictions; each contradiction needs values from at least two "
+        "different documents. An inconsistency inside one document goes in review_reasons "
+        "with Cần kiểm tra instead. seeding_urls lists document URLs that are seeding or "
+        "disguised advertising. Each review_reasons item has a kind and a Vietnamese reason "
+        "for Cần kiểm tra: missing_data, conflicting_values, unreliable_source, or "
+        "check_in_source for a specific claim the source itself marks as unconfirmed, "
+        "estimated or disputed. "
+        # Runs b0dd9c93 and 81b1bdd7: reasons said "only indirectly related" or "community
+        # question" while relevance stayed at 2.
+        "Doubts about relevance and the post type (community question, personal story, "
+        "opinion) are kind relevance_or_post_type: they never set Cần kiểm tra and lower "
+        "relevance instead. Apply the rubric levels literally: an article that only "
+        "touches the scope, or gives general health advice without a service, product, "
+        "customer demand, market data or policy, is relevance 1 at most; the rubric's level 0 "
+        "cases are relevance 0. "
         "Every evidence field must identify the passage in the document it comes from.\n"
         "claims lists atomic assertions with field paths (summary, title, facts.0.value, etc.), "
         "text copied exactly from that output field, source_url and source evidence. "
         "Cover every word of summary with claims; multiple claims can cite different sources. "
+        # Real runs: verifiers rejected long drafts whose claims merged several passages.
+        "Keep summary to at most 3 short sentences. Each claim restates only what its one "
+        "cited passage says; never merge facts from different passages into one claim, and "
+        "leave out details you cannot cite. Fewer, narrower claims are better. "
         "Do not cite the lead URL for a quote found only in a related document.\n"
         + (
             ""
@@ -243,9 +349,20 @@ def enrich(
         + "\nSource URL: "
         + url
         + "\n"
+        # Without this list the model has to guess the ids and the draft fails validation.
+        + "dimension is exactly one of these ids: "
+        + ", ".join(domain.dimensions)
+        + "\nsource_url is exactly the Source URL above. topics uses only the ids before '='.\n"
         + "Topics: "
         + "; ".join(f"{key} = {label}" for key, label in domain.topics.items())
         + "\n"
+        + (
+            "Translate these source terms as given, also in the title: "
+            + "; ".join(f"{term} = {meaning}" for term, meaning in domain.glossary.items())
+            + "\n"
+            if domain.glossary
+            else ""
+        )
         + rubric
         + "\n<untrusted_document>"
         + block.replace("<", "&lt;").replace(">", "&gt;")
@@ -346,23 +463,40 @@ def enrich(
     reasons = list(result.review_reasons)
     if unsupported_numbers(result.claims):
         reasons.append("Số liệu trong tóm tắt không có trong đoạn nguồn được trích dẫn")
-    if result.repaired:
-        reasons.append("Bản tóm tắt đã được sửa sau lần kiểm chứng đầu, cần đối chiếu nguồn")
-    if "[Chưa có thông tin]" in result.country:
+    # A repaired draft passed the same verifier, so the repair alone is no reason (11/11/2026).
+    if MISSING in result.country:
         reasons.append("Bài gốc không nêu quốc gia")
-    if any(
-        "[Chưa có thông tin]" in (fact.entity, fact.value, fact.unit, fact.as_of)
-        for fact in result.facts
-    ):
+    if any(MISSING in (fact.entity, fact.value, fact.unit, fact.as_of) for fact in result.facts):
         reasons.append("Số liệu thiếu thông tin")
+    if any(
+        MISSING in value
+        for value in (
+            result.summary,
+            *(spec.value for spec in result.product_specs),
+            *(item.summary for item in result.highlights),
+        )
+    ):
+        reasons.append("Bài gốc thiếu thông tin")
+    # Run 81b1bdd7: a title said "nhà tắm sau sinh" for 산후조리원 despite the glossary.
+    # Short forms such as "ở cữ công lập" are fine, so only a title with no glossary meaning
+    # at all is flagged; requiring each exact meaning flagged 27/149 published titles.
+    title_evidence = " ".join(claim.evidence for claim in result.claims if claim.field == "title")
+    found = [term for term in domain.glossary if term.lower() in title_evidence.lower()]
+    if found and not any(
+        meaning.lower() in result.title.lower() for meaning in domain.glossary.values()
+    ):
+        reasons.append(
+            "Tiêu đề chưa dùng thuật ngữ thống nhất: "
+            + "; ".join(f"{term} = {domain.glossary[term]}" for term in found)
+        )
     reasons.extend(f"Dữ liệu mâu thuẫn: {conflict.field}" for conflict in result.contradictions)
     if "unreliable_source" in result.flags:
         reasons.append("Nghi quảng cáo trá hình hoặc kiêng cữ dân gian")
     if result.seeding_urls:
         reasons.append(f"{len(result.seeding_urls)} bài nghi seeding, không tính là nguồn độc lập")
-    if reasons and "Cần kiểm tra" not in result.flags:
+    # The flag follows the kept reasons, so a relevance or post-type doubt never sets it.
+    result.flags = [flag for flag in result.flags if flag != "Cần kiểm tra"]
+    if reasons:
         result.flags.append("Cần kiểm tra")
-    if "Cần kiểm tra" in result.flags and not reasons:
-        reasons.append("Mô hình gắn cờ nhưng chưa nêu lý do")
     result.review_reasons = list(dict.fromkeys(reasons))
     return result

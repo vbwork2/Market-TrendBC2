@@ -78,6 +78,16 @@ def filter_documents(
     return result
 
 
+def processing_label(doc: CollectedDocument) -> str:
+    if doc.processed:
+        return "Đã đưa vào xử lý AI"
+    return {
+        "candidate": "Chờ xử lý AI",
+        "review": "Chờ rà soát",
+        "unassessed": "Chưa lọc",
+    }.get(doc.filter_status, "Không đưa vào xử lý AI")
+
+
 def reset_filters() -> None:
     for key in list(st.session_state):
         if isinstance(key, str) and key.startswith("hub_"):
@@ -101,7 +111,7 @@ def render_document(doc: CollectedDocument, names: dict[str, str], timezone: str
                 f"Thu thập: {display_time(doc.collected_at, timezone)}"
             )
         with right:
-            st.caption("Đã đưa vào xử lý AI" if doc.processed else "Chưa xử lý AI")
+            st.caption(processing_label(doc))
             if urlsplit(doc.url).scheme in {"http", "https"}:
                 st.link_button("Mở bài gốc", doc.url, use_container_width=True)
         with st.expander("Chi tiết thu thập", expanded=False):
@@ -141,10 +151,6 @@ def render_hub(data: FlowData, config: Configuration) -> None:
         "Scope và tín hiệu thị trường là kết quả lọc sơ bộ. "
         "Khu vực nguồn không phải thị trường bài viết."
     )
-    with st.container(key="section-hub-actions", border=True):
-        refresh, reset = st.columns([1, 1])
-        refresh.button("Làm mới dữ liệu", key="hub_refresh")
-        reset.button("Xóa bộ lọc", on_click=reset_filters, key="reset_hub_filters")
     if not documents:
         empty_state(
             "Kho bài đang trống", "Mở Thu thập dữ liệu để chạy thu thập thật từ nguồn đã duyệt."
@@ -152,7 +158,12 @@ def render_hub(data: FlowData, config: Configuration) -> None:
         return
     st.subheader("Bộ lọc bài đã cào")
     with st.container(key="section-hub-filters", border=True):
-        query = st.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
+        search, refresh, reset = st.columns([4, 1, 1], vertical_alignment="bottom")
+        query = search.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
+        refresh.button("Làm mới", key="hub_refresh", use_container_width=True)
+        reset.button(
+            "Xóa bộ lọc", on_click=reset_filters, key="reset_hub_filters", use_container_width=True
+        )
         first, second, third, fourth = st.columns(4)
         sources = first.multiselect(
             "Nguồn",
@@ -276,8 +287,16 @@ def render_hub(data: FlowData, config: Configuration) -> None:
                 "Khu vực nguồn": doc.region,
                 "Ngày đăng": doc.published,
                 "Thu thập": local_time(doc.collected_at, timezone),
+                "Gặp gần nhất": local_time(doc.last_seen_at, timezone),
+                "Scope sơ bộ": ", ".join(
+                    names.get(scope, scope)
+                    for scope in (
+                        doc.scopes if doc.filter_status == "unassessed" else doc.relevant_scopes
+                    )
+                ),
                 "Kết quả lọc": FILTER_LABELS.get(doc.filter_status, doc.filter_status),
-                "Đã xử lý AI": doc.processed,
+                "Lý do lọc": "; ".join(REASON_LABELS.get(r, r) for r in doc.filter_reasons),
+                "Xử lý": processing_label(doc),
             }
             for doc in shown
         ]
@@ -285,7 +304,9 @@ def render_hub(data: FlowData, config: Configuration) -> None:
             publication_table(rows, timezone),
             column_config={
                 "Link gốc": st.column_config.LinkColumn(display_text="Mở bài gốc"),
+                "Tiêu đề": st.column_config.TextColumn("Tiêu đề", width="large"),
                 "Thu thập": st.column_config.DatetimeColumn(format=DATETIME_COLUMN_FORMAT),
+                "Gặp gần nhất": st.column_config.DatetimeColumn(format=DATETIME_COLUMN_FORMAT),
             },
             hide_index=True,
             use_container_width=True,

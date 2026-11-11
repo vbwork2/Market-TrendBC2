@@ -308,3 +308,20 @@ def test_llm_budget_defers_extra_stories(engine) -> None:
         run = session.get(CrawlRun, run_id)
         assert run is not None
         assert run.metrics["llm_attempts"] == 2 and run.metrics["deferred"] == 6
+
+
+class ForeignCountryLLM(VerifiedLLM):
+    def complete(self, prompt, domain, source_url):
+        result = json.loads(super().complete(prompt, domain, source_url))
+        return json.dumps({**result, "country": "대한민국"}, ensure_ascii=False)
+
+
+def test_country_aliases_give_one_name_per_market(engine) -> None:
+    # Real run b0dd9c93: 17 spellings such as Hàn Quốc, 대한민국 and 한국 split Sheet 2 counts.
+    seed(engine)
+    run_id = process(engine, ForeignCountryLLM())
+    with Session(engine) as session:
+        countries = set(
+            session.scalars(select(StoryDomain.country).where(StoryDomain.run_id == run_id))
+        )
+    assert countries == {"Hàn Quốc"}

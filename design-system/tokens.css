@@ -25,6 +25,25 @@
   --color-dark-primary: #b9c8ff;
   --color-dark-primary-foreground: #18213b;
   --color-dark-accent: #ff9d9e;
+  --color-dark-sidebar: #0d1322;
+
+  /* BC02 chart series, fixed order. Validated with the dataviz palette checks
+     (lightness, chroma, adjacent CVD >= 8, normal vision >= 15) on each surface.
+     Light slots 2-5 are below 3:1 on ivory, so charts keep a table view. */
+  --color-chart-1: #2a78d6;
+  --color-chart-2: #eb6834;
+  --color-chart-3: #1baf7a;
+  --color-chart-4: #eda100;
+  --color-chart-5: #e87ba4;
+  --color-chart-6: #008300;
+  --color-chart-7: #6250d6;
+  --color-dark-chart-1: #3987e5;
+  --color-dark-chart-2: #d95926;
+  --color-dark-chart-3: #199e70;
+  --color-dark-chart-4: #c98500;
+  --color-dark-chart-5: #d55181;
+  --color-dark-chart-6: #008300;
+  --color-dark-chart-7: #9085e9;
 
   /* Palette: every colour measured on the site, by hue and lightness */
   --color-indigo-800: #35426e;

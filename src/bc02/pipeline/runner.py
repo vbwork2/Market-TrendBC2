@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -166,8 +167,22 @@ def publish_scope(
         )
     if not all(passed for *_, passed in results):
         return False
-    domain.published_run_id = run_id
+    # A backfilled past period passes the gate but must not replace a newer published one.
+    current = session.get(CrawlRun, domain.published_run_id) if domain.published_run_id else None
+    run = session.get(CrawlRun, run_id)
+    if (
+        current is None
+        or current.fixture
+        or run is None
+        or aware(current.started_at) <= aware(run.started_at)
+    ):
+        domain.published_run_id = run_id
     return True
+
+
+def aware(value: datetime) -> datetime:
+    # SQLite returns naive datetimes; stored values are UTC.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def run_fixture(

@@ -1,8 +1,8 @@
 # BC02 – Thiết kế tool thu thập dữ liệu và kiến trúc MVP dashboard
 
-> **HISTORICAL ARCHITECTURE SNAPSHOT — NOT AN APPROVED TARGET DESIGN (as reviewed 09/11/2026).** Tài liệu này phản ánh trạng thái kiến trúc 02–03/11/2026; không coi điểm số, giả định về source coverage/quality hay thứ tự triển khai là đã được research kiểm chứng. Tài liệu chuẩn điều hướng: [docs/README.md](README.md), [requirements traceability](requirements_traceability.md), [research evidence](research_evidence.md), [evaluation protocol](evaluation_protocol.md), [implementation instructions](implementation_instructions.md). Không đổi production behavior chỉ theo bản thiết kế này.
+> **HISTORICAL ARCHITECTURE SNAPSHOT — NOT AN APPROVED TARGET DESIGN (as reviewed 09/11/2026).** Tài liệu này phản ánh trạng thái kiến trúc 02–03/11/2026; không coi điểm số, giả định về source coverage/quality hay thứ tự triển khai là đã được research kiểm chứng. Tài liệu chuẩn điều hướng: [docs/README.md](../README.md), [requirements traceability](../requirements_traceability.md), [research evidence](../research_evidence.md), [evaluation protocol](../evaluation_protocol.md), [implementation instructions](../implementation_instructions.md). Không đổi production behavior chỉ theo bản thiết kế này.
 
-> Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](open_decisions.md).
+> Bản xuất ngày 02/11/2026. Kế hoạch thực nghiệm nằm ở [research_plan.md](../research_plan.md). Quyết định còn mở nằm ở [open_decisions.md](../open_decisions.md).
 
 > Cập nhật demo 03/11/2026: dashboard và job tuần dùng dữ liệu thật, không tự nạp fixture.
 > Trang Thu thập dữ liệu hiển thị metadata bài đã thu để kiểm tra; tóm tắt, Excel và email vẫn qua
@@ -19,13 +19,13 @@
 > người bình luận. Đây là phê duyệt chạy thử của người dùng; chưa có bằng chứng giấy phép nền tảng.
 
 > Phạm vi tổng hợp, trạng thái đã kiểm chứng và thứ tự hoàn thiện công cụ thu thập nằm ở
-> [MVP_spec.md](MVP_spec.md), Mục 3 và 12. Các bảng kiến trúc bên dưới mô tả thiết kế mục tiêu:
+> [MVP_spec.md](../MVP_spec.md), Mục 3 và 12. Các bảng kiến trúc bên dưới mô tả thiết kế mục tiêu:
 > hiện có 22 nguồn RSS bật; Naver/web search chưa tích hợp chạy thật hoàn chỉnh,
 > chưa có nguồn `web_list` bật và chưa có snapshot thật xuất bản.
 
 ## Lộ trình triển khai bổ sung ngày 05/11/2026
 
-Xem [hai hướng triển khai](implementation/README.md): A hoàn thiện kiến trúc hiện tại với BGE-M3 local và OpenAI API; B nghiên cứu bộ lọc local từ nhãn người, sau đó mới cân nhắc SFT/DPO. Tài liệu bước triển khai và độ đo mô tả công việc tương lai; không xác nhận các nhánh mới đã có trong runtime. B không chặn nghiệm thu MVP A.
+Xem [hai hướng triển khai](../implementation/README.md): A hoàn thiện kiến trúc hiện tại với BGE-M3 local và OpenAI API; B nghiên cứu bộ lọc local từ nhãn người, sau đó mới cân nhắc SFT/DPO. Tài liệu bước triển khai và độ đo mô tả công việc tương lai; không xác nhận các nhánh mới đã có trong runtime. B không chặn nghiệm thu MVP A.
 
 ## Tóm tắt
 
@@ -92,7 +92,7 @@ Tool chỉ thu thập văn bản công khai, không cần đăng nhập, từ c�
 | Mạng xã hội & cộng đồng | Xiaohongshu | Tạm hoãn | Nhà cung cấp dữ liệu được phê duyệt | [Được mô tả là không có API công khai và có cơ chế chống bot mạnh](https://dev.to/sami_8858131362756585e4f4/how-to-scrape-rednote-xiaohongshu-data-in-2026-the-complete-guide-25hk); nguồn này do nhà bán scraper viết nên cần xác minh |
 | Mạng xã hội & cộng đồng | Douyin | Tạm hoãn | Chưa chọn | Chủ yếu là video, trong khi BC02 chỉ lấy văn bản |
 
-**Chọn web search API:** Brave không phù hợp vì [điều khoản cấm lưu kết quả thành cơ sở dữ liệu](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026). Tui đề xuất so sánh Exa và Firecrawl bằng 100 truy vấn thật, sau khi DPO đọc điều khoản lưu dữ liệu của cả hai. Connector được thiết kế để đổi nhà cung cấp mà không sửa pipeline. Cập nhật 03/11/2026: đề xuất đổi sang so sánh Tavily và Exa, Firecrawl làm dự phòng; xem [web_search_proposal.md](web_search_proposal.md).
+**Chọn web search API:** Brave không phù hợp vì [điều khoản cấm lưu kết quả thành cơ sở dữ liệu](https://www.beri.net/article/tavily-vs-exa-vs-brave-vs-perplexity-search-api-agent-cost-2026). Tui đề xuất so sánh Exa và Firecrawl bằng 100 truy vấn thật, sau khi DPO đọc điều khoản lưu dữ liệu của cả hai. Connector được thiết kế để đổi nhà cung cấp mà không sửa pipeline. Cập nhật 03/11/2026: đề xuất đổi sang so sánh Tavily và Exa, Firecrawl làm dự phòng; xem [web_search_proposal.md](../web_search_proposal.md).
 
 **Từ khóa khởi tạo:**
 
@@ -145,7 +145,7 @@ class SourceConnector(Protocol):
 ### Xử lý từng trang
 
 1. **Kiểm tra chính sách:** loại URL nếu nằm trong danh sách cấm, bị robots.txt chặn hoặc nguồn đã tắt.
-2. **Tải trang:** dùng HTTP trước. Playwright chỉ dùng cho nguồn `web_list` khai báo `render_js: true` (xem [playwright.md](playwright.md)).
+2. **Tải trang:** dùng HTTP trước. Playwright chỉ dùng cho nguồn `web_list` khai báo `render_js: true` (xem [playwright.md](../playwright.md)).
 3. **Trích xuất:** tiếng Anh dùng Trafilatura, tiếng Trung thử Readability trước; lấy lại ngày đăng từ metadata.
 4. **Chuẩn hóa:** làm sạch URL, nhận diện ngôn ngữ, loại trang quá ngắn. Thiếu ngày đăng thì ghi "[Chưa có thông tin]" và gắn cờ "Cần kiểm tra".
 5. **Loại trùng đơn giản:** so URL chuẩn và hash nội dung. Trùng thì chỉ cập nhật lần thấy gần nhất.
@@ -155,7 +155,7 @@ Chọn extractor theo ngôn ngữ vì [đánh giá tại SIGIR 2025](https://dia
 
 ### Nguồn cần render JavaScript
 
-Nguồn `web_list` khai báo `render_js: true` được mở bằng Chromium headless qua `RenderedWebListConnector`. Mọi yêu cầu của trình duyệt vẫn đi qua policy gate; ảnh, CSS, media và host ngoài nguồn bị chặn. Chi tiết, cách thêm nguồn và kết quả chạy thật ở [playwright.md](playwright.md).
+Nguồn `web_list` khai báo `render_js: true` được mở bằng Chromium headless qua `RenderedWebListConnector`. Mọi yêu cầu của trình duyệt vẫn đi qua policy gate; ảnh, CSS, media và host ngoài nguồn bị chặn. Chi tiết, cách thêm nguồn và kết quả chạy thật ở [playwright.md](../playwright.md).
 
 ### Quy tắc tuân thủ
 
@@ -362,7 +362,7 @@ D = 0.4R + 0.3F + 0.3S - P
 
 Mọi trọng số trên là điểm khởi đầu. Hệ thống phải so sánh V0, V1, V2 và phiên bản có MMR trên cùng bộ nhãn trước khi chốt. Chỉ số chính là NDCG@10, cùng Precision@5 và số tin 0 điểm ở top 5.
 
-[Cơ sở hình thành và giao thức kiểm chứng](ranking_rationale.md) phân biệt yêu cầu
+[Cơ sở hình thành và giao thức kiểm chứng](../ranking_rationale.md) phân biệt yêu cầu
 nghiệp vụ, cơ sở phương pháp và tham số chưa được hiệu chỉnh. D là điểm ưu tiên đọc,
 không phải xác suất tin đúng. Chưa có bằng chứng nội bộ suy ra bộ số 0,4/0,3/0,3;
 R có hệ số lớn nhất cũng không bảo đảm tin liên quan hơn luôn đứng trước. E5 cần
@@ -372,7 +372,7 @@ kiểm tra cả đóng góp từng thành phần, đánh đổi và độ nhạy
 
 Giao diện ngày 06/11/2026 lấy cảm hứng từ phần công khai của `demo.edufun.ai`:
 nền kem `#f5efe0`, chữ xanh mực `#35426e`, nhấn đỏ `#c83538`, Inter Tight và
-Bricolage Grotesque. Chi tiết phép đo và các điều chỉnh cho BC02 ở [DESIGN.md](../DESIGN.md).
+Bricolage Grotesque. Chi tiết phép đo và các điều chỉnh cho BC02 ở [DESIGN.md](../../DESIGN.md).
 Ba đường dẫn nguồn đều chuyển về cùng trang đăng nhập; không coi đó là ba màn hình
 dashboard đã đo. Không sử dụng tài khoản, sao chép logo, nội dung hay texture của nguồn.
 Token, CSS và font OFL được đóng gói cùng wheel; dashboard nạp CSS tin cậy từ package,
@@ -541,4 +541,4 @@ Cập nhật đến ngày 02/11/2026. Giá và điều khoản cần kiểm tra 
 - [BGE M3-Embedding – arXiv](https://web3.arxiv.org/abs/2402.03216v3)
 - [BGE-M3 model details – PromptLayer](https://www.promptlayer.com/models/bge-m3/)
 
-Paper và kế hoạch thử nghiệm: xem [research_plan.md](research_plan.md).
+Paper và kế hoạch thử nghiệm: xem [research_plan.md](../research_plan.md).

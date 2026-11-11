@@ -7,14 +7,17 @@ from uuid import uuid4
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from bc02 import config as configuration
 from bc02.db.models import CrawlRun, Domain, Feedback, StoryDomain
 from bc02.pipeline.report import weekly_updates
+from bc02.pipeline.translation import apply_translations
 from bc02.pipeline.trends import week_start
 
 
 def published_rows(
-    engine: Engine, demo: bool, include_history: bool = False
+    engine: Engine, demo: bool, include_history: bool = False, translated: bool = True
 ) -> list[dict[str, Any]]:
+    """Published snapshots; `translated` applies cached Vietnamese text and country names."""
     with Session(engine) as session:
         rows = session.execute(
             select(StoryDomain, CrawlRun, Domain.published_run_id)
@@ -59,6 +62,10 @@ def published_rows(
                     "week": week_start(run.started_at.date()),
                 }
             )
+        if translated:
+            # Read through the module so tests that replace load_config are respected.
+            aliases = configuration.load_config().pipeline.country_aliases
+            apply_translations(result, session, aliases)
         return result
 
 

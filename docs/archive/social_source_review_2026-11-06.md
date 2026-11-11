@@ -72,7 +72,7 @@ nguồn Việt Nam chưa được thêm. Khi cần xem bảy bài mới, lọc l
 
 ## Kết luận rà soát ban đầu để chọn nguồn
 
-Plan đã có trong [design.md](design.md), bảng nguồn, và [MVP_spec.md](MVP_spec.md),
+Plan đã có trong [design.md](design.md), bảng nguồn, và [MVP_spec.md](../MVP_spec.md),
 Mục 3.3. Người dùng yêu cầu rà soát cả Naver Cafe, Reddit, Xiaohongshu, Mamari QA và Douyin
 trước khi chốt nguồn có thể chạy. Đây là kết quả rà soát, không phải phê duyệt bật nguồn.
 

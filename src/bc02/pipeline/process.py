@@ -2,9 +2,9 @@
 
 import logging
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from sqlalchemy import Engine, select
@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 from bc02.adapters.clients import (
     EmbeddingClient,
     LLMClient,
+    Translator,
     enrich,
     live_clients,
 )
+from bc02.adapters.openai import ProviderConfigError
 from bc02.config import Configuration
 from bc02.db.locks import ensure_lock, job_lock
 from bc02.db.models import (
@@ -38,6 +40,7 @@ from bc02.pipeline.processing_state import (
     triaged_out,
 )
 from bc02.pipeline.runner import assign_story, publish_scope, select_diverse
+from bc02.pipeline.translation import translate_published
 
 logger = logging.getLogger(__name__)
 
@@ -56,14 +59,49 @@ def parse_date(value: Any) -> datetime | None:
 
 def held_reason(audit: list[dict[str, Any]], exc: Exception) -> str:
     """Last provider failure code of a held story, or the local check that rejected it."""
-    codes = [
-        item["failure_code"]
-        for item in audit
-        if item.get("failure_code") and item.get("stage") != "triage"
-    ]
-    if codes:
-        return str(codes[-1])
-    return "budget_exhausted" if "budget exhausted" in str(exc) else "local_validation"
+    if "budget exhausted" in str(exc):
+        return "budget_exhausted"
+    calls = [item for item in audit if item.get("stage") != "triage"]
+    # An earlier attempt's code does not explain a draft that later passed the provider
+    # checks and was then rejected by local validation.
+    if calls and calls[-1].get("failure_code"):
+        return str(calls[-1]["failure_code"])
+    return "local_validation"
+
+
+def window_streams(
+    session: Session, domain_id: str, as_of: datetime, config: Configuration
+) -> set[str]:
+    """Streams of verified stories of a scope published within the gate window before as_of.
+
+    Stories come from any live processing run up to as_of, including held ones: a held run
+    still stored only verified stories. One thin week of community posts then no longer
+    holds the whole scope (user decision 2026-11-10).
+    """
+    oldest = as_of - timedelta(days=config.pipeline.publish_gate.source_stream_window_days)
+    links: set[str] = set()
+    for row, started in session.execute(
+        select(StoryDomain, CrawlRun.started_at)
+        .join(CrawlRun, CrawlRun.id == StoryDomain.run_id)
+        .where(StoryDomain.domain_id == domain_id, CrawlRun.fixture.is_(False))
+    ).all():
+        started = started if started.tzinfo else started.replace(tzinfo=UTC)
+        published = (
+            parse_date(row.published_date[:10]) if row.published_date[:1].isdigit() else None
+        )
+        if started <= as_of and published is not None and oldest <= published <= as_of:
+            links.update(row.links)
+    if not links:
+        return set()
+    return {
+        stream
+        for (stream,) in session.execute(
+            select(SourceRow.stream)
+            .join(RawDocument, RawDocument.source_id == SourceRow.id)
+            .where(RawDocument.canonical_url.in_(links))
+            .distinct()
+        )
+    }
 
 
 def run_processing(
@@ -72,7 +110,9 @@ def run_processing(
     root: Path = Path("config"),
     llm: LLMClient | None = None,
     embedding: EmbeddingClient | None = None,
+    as_of: datetime | None = None,
 ) -> str:
+    """Process pending documents; `as_of` rebuilds a past period frozen at that time."""
     run_id = str(uuid4())
     if llm is None or embedding is None:
         real_llm, real_embedding = live_clients()
@@ -82,7 +122,7 @@ def run_processing(
         engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
     ) as holder:
         try:
-            return process_locked(engine, config, run_id, root, llm, embedding, holder)
+            processed = process_locked(engine, config, run_id, root, llm, embedding, holder, as_of)
         except BaseException:
             with Session(engine) as session:
                 run = session.get(CrawlRun, run_id)
@@ -96,6 +136,27 @@ def run_processing(
                     }
                     session.commit()
             raise
+        translate_after_processing(engine, config, llm, processed)
+        return processed
+
+
+def translate_after_processing(
+    engine: Engine, config: Configuration, llm: LLMClient, run_id: str
+) -> None:
+    """Translate newly published foreign text; the outcome is recorded on the run."""
+    if not hasattr(llm, "translate"):
+        return
+    try:
+        summary = translate_published(engine, config, cast(Translator, llm))
+    except Exception:
+        # Translation only changes the display layer, so it never fails a processed run.
+        logger.exception("Translation after processing failed")
+        summary = {"error": "translation_failed"}
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        if run is not None:
+            run.metrics = {**run.metrics, "translation": summary}
+            session.commit()
 
 
 def process_locked(
@@ -106,7 +167,10 @@ def process_locked(
     llm: LLMClient | None,
     embedding: EmbeddingClient | None,
     holder: str,
+    as_of: datetime | None = None,
 ) -> str:
+    backfill = as_of is not None
+    reference = as_of or utcnow()
     if llm is None or embedding is None:
         real_llm, real_embedding = live_clients()
         llm = llm or real_llm
@@ -122,6 +186,10 @@ def process_locked(
             "embedding_model": getattr(embedding, "model", type(embedding).__name__),
         }
         run = CrawlRun(id=run_id, fixture=False, status="processing", config=snapshot)
+        if backfill:
+            # The dashboard and reports date a period by started_at, so a rebuilt past
+            # period carries its own reference time; the real run time goes in metrics.
+            run.started_at = reference
         session.add(run)
         session.commit()
         metrics: dict[str, Any] = {
@@ -144,6 +212,10 @@ def process_locked(
             "held_by_reason": {},
             # Raw documents entering processing per collection stream (BRD Sheet 2).
             "streams": {},
+            "backfill": backfill,
+            "executed_at": utcnow().isoformat(),
+            # Backfill skips documents published after the period or without a date.
+            "after_period": 0,
         }
         # Live raw documents that have not become articles yet, from any collection run.
         pending = list(
@@ -158,6 +230,11 @@ def process_locked(
         source_streams: dict[str, str] = {}
         vectors: dict[str, list[float]] = {}
         for raw in pending:
+            if backfill:
+                published_at = parse_date(raw.details.get("published"))
+                if published_at is None or published_at > reference:
+                    metrics["after_period"] += 1
+                    continue
             article = session.get(Article, raw.id)
             metrics["pending"] += int(article is None)
             source = session.get(SourceRow, raw.source_id)
@@ -165,8 +242,10 @@ def process_locked(
                 source.stream if source else missing, {"pending": 0, "too_old": 0, "articles": 0}
             )
             funnel["pending"] += int(article is None)
-            assessment = screen_raw(raw, config)
-            raw.details = {**raw.details, "relevance_filter": assessment.model_dump()}
+            assessment = screen_raw(raw, config, reference)
+            if not backfill:
+                # A past-period screen must not overwrite the current filter result.
+                raw.details = {**raw.details, "relevance_filter": assessment.model_dump()}
             if "too_old" in assessment.reasons:
                 metrics["too_old"] += 1
                 funnel["too_old"] += 1
@@ -302,6 +381,8 @@ def process_locked(
                         if callable(triage):
                             try:
                                 verdict = triage(lead.text, pack, rubric)
+                            except ProviderConfigError:
+                                raise
                             except ValueError:
                                 # A failed screen never drops a story; full enrichment decides.
                                 verdict = None
@@ -343,6 +424,10 @@ def process_locked(
                     if not result.verified:
                         metrics["unverified"] += 1
                         raise ValueError("LLM output was not verified against the source")
+                except ProviderConfigError:
+                    # Wrong key, model or permission: stop the run (processing_failed) rather
+                    # than hold every story and record a misleading LLM error rate.
+                    raise
                 except ValueError as exc:
                     errors += 1
                     metrics["llm_errors"] += 1
@@ -436,11 +521,18 @@ def process_locked(
                         dimension=result.dimension,
                         relevance=result.relevance,
                         score=rank(
-                            result.relevance, published, independent, tier, flags, pack, config
+                            result.relevance,
+                            published,
+                            independent,
+                            tier,
+                            flags,
+                            pack,
+                            config,
+                            reference,
                         ),
                         title=result.title,
                         summary=result.summary,
-                        country=result.country,
+                        country=settings.country_aliases.get(result.country, result.country),
                         language=str(lead.details.get("language", missing)),
                         tier=tier,
                         flags=flags,
@@ -454,6 +546,7 @@ def process_locked(
                 )
             session.flush()
             select_diverse(session, domain.id, run_id, vectors, config)
+            streams |= window_streams(session, domain.id, reference, config)
             gate[domain.id] = []
             ensure_lock(session, "processing", holder)
             publication[domain.id] = publish_scope(

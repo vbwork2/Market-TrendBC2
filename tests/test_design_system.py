@@ -2,13 +2,12 @@
 
 import re
 import tomllib
-from base64 import b64decode
 from pathlib import Path
 
 import pytest
 
 from bc02.dashboard import icons, theme
-from bc02.dashboard.app import PAGES
+from bc02.dashboard.app import NAV_GROUPS, PAGES
 
 
 def test_styles_embed_local_fonts_and_resolve_every_custom_property(monkeypatch, tmp_path):
@@ -39,26 +38,24 @@ def test_native_streamlit_palette_matches_the_shared_tokens(mode, prefix):
     }.items():
         assert settings[mode][setting] == theme.design_color(f"{prefix}{token}")
     chart_colors = settings[mode]["chartCategoricalColors"]
-    assert chart_colors[0] == theme.design_color(f"{prefix}primary")
-    assert len(set(chart_colors)) >= 6
+    assert chart_colors == [theme.design_color(f"{prefix}chart-{slot}") for slot in range(1, 8)]
+    assert len(set(chart_colors)) == 7
     with pytest.raises(ValueError, match="Unknown design color"):
         theme.design_color("missing")
 
 
-def test_sidebar_brand_renders_the_local_logo_and_title(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+def test_sidebar_groups_label_the_first_option_of_each_group(monkeypatch):
     rendered = []
-    monkeypatch.setattr(theme.st, "html", rendered.append)
-    theme.brand()
-    (markup,) = rendered
-    match = re.search(
-        r'<img class="brand-logo" src="data:image/svg\+xml;base64,([^"]+)" alt="BC02">',
-        markup,
-    )
-    assert match is not None
-    assert b64decode(match[1]) == (theme.design_assets() / "brand-mark.svg").read_bytes()
-    assert '<div class="brand-title">Market Trends</div>' in markup
-    assert "market intelligence" not in markup.lower()
+    monkeypatch.setattr(icons.st, "html", rendered.append)
+    icons.render_navigation_groups(NAV_GROUPS)
+    (style,) = rendered
+    assert sum(size for _, size in NAV_GROUPS) == len(PAGES)
+    start = 1
+    for index, (label, size) in enumerate(NAV_GROUPS):
+        option = f'[role="radiogroup"] > div:nth-child({start})'
+        assert f'{option}::before {{ content: "{label.upper()}"; }}' in style
+        assert (f"{option} {{ border-top" in style) is (index > 0)
+        start += size
 
 
 def test_sidebar_assigns_a_distinct_icon_to_each_radio_option(monkeypatch):

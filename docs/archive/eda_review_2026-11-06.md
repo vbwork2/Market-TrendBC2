@@ -1,6 +1,6 @@
 # Kết quả A0 ngày 06/11/2026
 
-Thực hiện bước A0 theo [kế hoạch hướng A](implementation/01_hybrid_mvp.md), đồng thời tạo
+Thực hiện bước A0 theo [kế hoạch hướng A](../implementation/01_hybrid_mvp.md), đồng thời tạo
 mẫu rà soát để chuẩn bị A1. Đây là kiểm tra kho local, chưa phải kết quả đánh giá bộ lọc
 bằng nhãn người hoặc xác nhận nghiệm thu MVP.
 
@@ -51,10 +51,10 @@ crawl thật trong phiên này.
 
 Các file này nằm trong `data/` được Git bỏ qua; chỉ tồn tại trên máy đã chạy:
 
-- Kho chính: [report.md](../data/eda/2026-11-06/233946-767036/report.md),
-  [mẫu rà soát](../data/eda/2026-11-06/233946-767036/review_samples.csv).
-- Kho crawler riêng: [report.md](../data/eda/2026-11-06/233947-116892/report.md),
-  [mẫu rà soát](../data/eda/2026-11-06/233947-116892/review_samples.csv).
+- Kho chính: [report.md](../../data/eda/2026-11-06/233946-767036/report.md),
+  [mẫu rà soát](../../data/eda/2026-11-06/233946-767036/review_samples.csv).
+- Kho crawler riêng: [report.md](../../data/eda/2026-11-06/233947-116892/report.md),
+  [mẫu rà soát](../../data/eda/2026-11-06/233947-116892/review_samples.csv).
 
 Mỗi thư mục còn có summary JSON, CSV chất lượng, phễu, frontier và tần suất luật.
 Không xuất toàn văn; trích đoạn từ khóa tối đa 120 ký tự theo config, không trích trọn bài ngắn.

@@ -9,24 +9,14 @@ from bc02.dashboard.theme import design_color
 
 FEATURES = (
     (
-        "Thu thập dữ liệu",
-        "Thu thập văn bản từ nguồn đã duyệt. Xem thống kê nguồn và tra cứu trong Kho bài đã cào.",
-        "Thu thập dữ liệu",
+        "Tổng quan kỳ",
+        "Tin nổi bật đã kiểm chứng, phân bố theo scope và xu hướng chủ đề qua các kỳ.",
+        "Tổng quan kỳ",
     ),
     (
-        "Xử lý AI",
-        "Lọc và gộp tin trùng, tóm tắt bằng tiếng Việt, kiểm chứng với bài gốc và xếp hạng.",
-        "Xử lý AI",
-    ),
-    (
-        "Kiểm tra xuất bản",
-        "Xem vì sao từng phạm vi đạt hoặc bị giữ. Phạm vi bị giữ tiếp tục dùng kỳ cũ nếu có.",
-        "Kiểm tra xuất bản",
-    ),
-    (
-        "Tổng quan kỳ, Danh sách tin và Xu hướng",
-        "Xem tin đã xuất bản, đối chiếu link gốc, gửi phản hồi và theo dõi chủ đề qua các kỳ.",
-        "Xu hướng",
+        "Danh sách tin",
+        "Tìm kiếm tin đã xuất bản, đối chiếu link gốc và gửi phản hồi.",
+        "Danh sách tin",
     ),
     (
         "Báo cáo",
@@ -35,8 +25,18 @@ FEATURES = (
     ),
     (
         "Vận hành",
-        "Chạy toàn bộ pipeline, xem tiến độ, kiểm tra nhật ký và đối soát trạng thái giao báo cáo.",
+        "Chạy toàn bộ pipeline, xem tiến độ, kết quả từng scope và nhật ký giao báo cáo.",
         "Vận hành",
+    ),
+    (
+        "Pipeline chi tiết",
+        "Thu thập, xử lý AI và kiểm tra xuất bản từng bước. Scope bị giữ dùng kỳ cũ nếu có.",
+        "Xử lý AI",
+    ),
+    (
+        "Kho bài đã cào",
+        "Tra cứu metadata mọi bài đã lưu, lọc theo nguồn, luồng, scope và trạng thái.",
+        "Kho bài đã cào",
     ),
 )
 

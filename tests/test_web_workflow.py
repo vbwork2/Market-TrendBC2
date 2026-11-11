@@ -99,7 +99,7 @@ def test_web_button_runs_collection_ai_gate_download_and_feedback(engine, tmp_pa
     offline_workflow(tmp_path, monkeypatch)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.button(key="go-Vận hành").click().run()
+    app.sidebar.radio[0].set_value("Vận hành").run()
     assert not app.button(key="start_workflow").disabled
     app.button(key="start_workflow").click().run()
     assert not app.exception
@@ -141,11 +141,11 @@ def test_workflow_with_one_stream_is_held_and_has_no_report(engine, tmp_path, mo
         published_report(engine, config)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.button(key="go-Vận hành").click().run()
+    app.sidebar.radio[0].set_value("Vận hành").run()
     assert not app.exception
     assert sum("Bị giữ" in item.value for item in app.caption) == 2
     assert sum("Chưa có kỳ thật để hiển thị" in item.value for item in app.markdown) == 2
-    app.button(key="go-Báo cáo").click().run()
+    app.sidebar.radio[0].set_value("Báo cáo").run()
     assert not app.exception and not app.get("download_button")
 
 

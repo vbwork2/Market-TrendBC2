@@ -49,9 +49,11 @@ def render_story(engine: Engine, row: dict[str, Any], config: Configuration, sen
             f"{names.get(row['domain_id'], row['domain_id'])} / "
             f"{labels.get(row['dimension'], row['dimension'])}",
         )
+        original = row.get("original")
         st.caption(
             f"{row['country']} · {row['language']} · Ngày đăng: {row['published_date']} · "
             f"Điểm: {row['score']:.3f}"
+            + (" · Bản dịch máy, xem bản gốc trong phần đối chiếu" if original else "")
         )
         if row["flags"]:
             st.warning("Cần kiểm tra: " + "; ".join(row["flag_reasons"] or row["flags"]))
@@ -61,6 +63,12 @@ def render_story(engine: Engine, row: dict[str, Any], config: Configuration, sen
                 f"Số nguồn độc lập: {row['independent_sources']} | Tầng nguồn: {row['tier']}"
             )
             st.caption(f"Kỳ xử lý: {row['run_id']}")
+            if original:
+                # Source-language text as the verifier checked it; shown as plain text only.
+                st.write("Bản gốc trước khi dịch")
+                st.text(
+                    "\n\n".join([original["title"], original["summary"], *original["highlights"]])
+                )
             if row["product_specs"]:
                 st.write("Thông số sản phẩm")
                 st.table(
@@ -91,7 +99,7 @@ def render_story(engine: Engine, row: dict[str, Any], config: Configuration, sen
         ):
             if column.button(label, key=f"{key}-{value}", use_container_width=True):
                 if not sender.strip():
-                    st.warning("Nhập người phản hồi ở thanh bên trước khi gửi.")
+                    st.warning("Nhập tên ở ô Người phản hồi trước khi gửi.")
                 else:
                     save_feedback(engine, row, value, sender.strip())
                     st.success("Đã ghi nhận phản hồi.")
@@ -99,13 +107,14 @@ def render_story(engine: Engine, row: dict[str, Any], config: Configuration, sen
 
 def render_reader(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:
     with st.container(key="section-reader-search", border=True):
-        search, sort = st.columns([3, 1])
+        search, sort, reviewer = st.columns([3, 1, 1])
         query = search.text_input(
             "Tìm trong tin đã xuất bản",
             key="story_search",
             placeholder="Tiêu đề, tóm tắt, quốc gia…",
         )
         order = sort.selectbox("Sắp xếp", ["Điểm cao nhất", "Mới nhất", "Cần kiểm tra trước"])
+        sender = reviewer.text_input("Người phản hồi", key="reviewer_name")
         filtered = search_stories(rows, query)
         if order == "Mới nhất":
             filtered.sort(key=published_date, reverse=True)
@@ -116,7 +125,8 @@ def render_reader(engine: Engine, rows: list[dict[str, Any]], config: Configurat
         st.caption(f"{len(filtered)} tin phù hợp / {len(rows)} tin trong bộ lọc")
         if not filtered:
             empty_state(
-                "Không tìm thấy tin phù hợp", "Thử từ khóa khác hoặc bỏ bớt bộ lọc ở thanh bên."
+                "Không tìm thấy tin phù hợp",
+                "Thử từ khóa khác hoặc bỏ bớt điều kiện trong Bộ lọc dữ liệu.",
             )
             return
         pages = math.ceil(len(filtered) / config.pipeline.dashboard.stories_per_page)
@@ -127,6 +137,5 @@ def render_reader(engine: Engine, rows: list[dict[str, Any]], config: Configurat
         page_key = sha256(identity.encode()).hexdigest()
         page = st.selectbox("Trang kết quả", range(1, pages + 1), key=f"reader_page-{page_key}")
         start = (page - 1) * config.pipeline.dashboard.stories_per_page
-    sender = st.sidebar.text_input("Người phản hồi", key="reviewer_name")
     for row in filtered[start : start + config.pipeline.dashboard.stories_per_page]:
         render_story(engine, row, config, sender)

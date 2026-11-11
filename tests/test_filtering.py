@@ -254,7 +254,10 @@ def test_filter_button_runs_offline_and_default_view_shows_only_candidates(engin
     app.button(key="filter_collected").click().run()
     assert not app.exception
     assert any("Đã lọc 4 bài" in item.value for item in app.success)
-    assert app.selectbox(key="raw_filter_status").value == "candidate"
+    app.sidebar.radio[0].set_value("Kho bài đã cào").run()
+    app.multiselect(key="hub_statuses").set_value(["candidate"]).run()
+    app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
+    assert not app.exception
     assert any("Ứng viên thị trường" in item.value.to_string() for item in app.dataframe)
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 1

@@ -37,6 +37,28 @@ def test_atom_updated_is_not_mislabeled_publication():
     assert entry_date((2026, 13, 1, 0, 0, 0)) is None
 
 
+def test_feed_title_escaped_twice_is_decoded():
+    config = load_config()
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(
+            200,
+            text=(
+                '<rss version="2.0"><channel><title>News</title><item>'
+                "<title>Chăm s&amp;oacute;c sau sinh</title>"
+                "<link>https://news.invalid/a</link></item></channel></rss>"
+            ),
+            headers={"content-type": "application/rss+xml"},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = PolicyClient(http, config.pipeline.crawler, sleep=lambda _: None)
+        item = list(RssConnector(client).discover(QueryPlan("rss", "https://news.invalid/feed")))[0]
+    assert item.title == "Chăm sóc sau sinh"
+
+
 def test_html_dates_ignore_modified_and_comment_dates():
     html = """<html><head><title>Article title</title>
     <meta property="article:modified_time" content="2026-11-05T08:00:00Z">
