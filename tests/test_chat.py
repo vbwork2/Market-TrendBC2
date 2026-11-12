@@ -190,6 +190,41 @@ def test_router_refusal_skips_the_answer(published) -> None:
     assert model.stages() == ["chat_route"] and "Ở cữ" in reply.text
 
 
+def test_ask_reports_each_model_stage_before_it_runs(published) -> None:
+    seen: list[str] = []
+    model = ScriptedModel()
+    session_id = store.new_session(published, "lan", QUESTION)
+    ask(
+        published,
+        load_config(),
+        model,
+        FakeEmbeddingClient(),
+        "lan",
+        session_id,
+        QUESTION,
+        on_stage=seen.append,
+    )
+    assert seen == model.stages() == ["chat_route", "chat_answer", "chat_verification"]
+
+
+def test_typing_stream_keeps_the_text_and_caps_total_time(monkeypatch) -> None:
+    from bc02.dashboard import chat as page
+
+    pauses: list[float] = []
+    monkeypatch.setattr(page.time, "sleep", pauses.append)
+    text = "Một " * 400 + "hai"
+    assert "".join(page.stream_words(text)).strip() == text
+    assert sum(pauses) <= page.TYPING_MAX_SECONDS + 1e-9
+
+
+def test_router_out_of_scope_with_a_known_scope_still_searches(published) -> None:
+    # The router named a scope but still said out_of_scope: the question is answered.
+    model = ScriptedModel(route={"intent": "out_of_scope", "domain_ids": ["o_cu"]})
+    reply, _ = chat(published, model, "Ở cữ ở Hàn Quốc như thế nào?")
+    assert model.stages() == ["chat_route", "chat_answer", "chat_verification"]
+    assert reply.intent == "article" and "[1]" in reply.text
+
+
 def test_instructions_inside_documents_stay_escaped_data(engine) -> None:
     seed(engine)
     with Session(engine) as session:
@@ -390,8 +425,9 @@ def test_chat_page_shows_history_memory_and_index(published, monkeypatch, openai
     app = open_chat_page(published, monkeypatch)
     app.text_input(key="chat_user").set_value("lan").run()
     assert not app.exception
-    keys = {block.key for block in app.get("flex_container")}
-    assert {"section-chat-index", "section-chat-messages"} <= keys
+    assert "chat-thread" in {block.key for block in app.get("flex_container")}
+    assert any("Chỉ mục" in e.label for e in app.expander)
+    assert any(NOTICE in item.value for item in app.caption)
     app.selectbox(key="chat_session").set_value(session_id).run()
     assert [m.avatar for m in app.chat_message] == ["user", "assistant"]
     assert any("Memory của lan · 1 mục" in e.label for e in app.expander)

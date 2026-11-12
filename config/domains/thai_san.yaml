@@ -41,6 +41,11 @@ glossary:
   無痛分娩: sinh không đau
   產檢: khám thai
   产检: khám thai
+  # Run fe961804: Korean stories on 산후조리원 and 난임 kept the Hangul term and were held as
+  # not_vietnamese. Same meanings as the cham_soc_sau_sinh and ho_tro_sinh_san packs.
+  산후조리원: trung tâm ở cữ
+  공공산후조리원: trung tâm ở cữ công lập
+  난임: hiếm muộn
 relevance_rubric: rubrics/thai_san_v1.md
 # "mang thai" đứng riêng không có trong filter_terms: chỉ tin dịch vụ thai sản mới là ứng viên.
 filter_terms:

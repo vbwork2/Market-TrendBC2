@@ -310,7 +310,7 @@ dashboard:
 # 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
 # lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
 chatbot:
-  prompt_version: chat-v1
+  prompt_version: chat-v2
   chunker_version: paragraph-v1
   # Ký tự tối đa mỗi chunk. Chữ Hàn, Trung, Nhật mang nhiều thông tin hơn mỗi ký tự, nên ngắn hơn.
   # Ước lượng ~300 token BGE-M3; chưa đo bằng tokenizer (E11).

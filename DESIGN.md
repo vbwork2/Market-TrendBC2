@@ -192,6 +192,27 @@ Place page titles and section headings on the page background. Put each section'
 content in a separate rounded panel with a subtle ink wash and inner padding.
 Use navy metric cards with ivory labels and bold 36px tabular numerals.
 
+Tổng quan kỳ shows highlighted stories as compact story cards (BC02 adaptation, not
+measured) in a three-column grid per scope; columns stack on phones. Each card is an
+ivory surface with a 2px navy top rule (red when the story needs review), a rank and
+dimension overline, a 16px display title clamped to two lines (`--card-title-lines`),
+a 14px summary clamped to three lines (`--card-summary-lines`), metadata and a score
+chip. A Nguồn link and a Chi tiết popover hold the source and full verification data.
+Three 36px rating buttons (`--button-height-compact`) with icons and visible labels
+record feedback; the saved choice turns primary and a caption confirms it. Danh sách
+tin keeps the full story view.
+
+The Hỏi đáp page follows a chat layout (BC02 adaptation, not measured). A 760px
+centred thread (`--chat-width`) holds flat assistant answers with the accent avatar
+and right-aligned question bubbles on the ink wash. The composer is a pill
+(`--radius-composer`) pinned to the bottom. Starter questions show only before the
+first message. The conversation picker, user name, index and memory sit in one
+icon-only options popover aligned right above the thread, closed until clicked, and
+the AI notice is a single centred caption under the thread.
+
+Each page's title and caption stay pinned under the 60px Streamlit toolbar
+(`--toolbar-height`) while content scrolls, on the page background with a fine rule.
+
 ## Do's and Don'ts
 
 ### Do
@@ -214,6 +235,12 @@ Use navy metric cards with ivory labels and bold 36px tabular numerals.
 No transitions were measured. Controls respond immediately. The Giới thiệu page
 uses a short, staggered entrance for feature cards, with motion disabled when the
 system requests reduced motion.
+
+Loading uses one BC02 adaptation, not measured: a 1200ms pulse cycle
+(`--motion-loading`). Every Streamlit spinner label gets trailing dots that grow in
+steps. In the Hỏi đáp page the pending answer shows three pulsing accent dots
+(`.loading-dots`) beside the current stage, then the verified answer is typed word
+by word. Both effects are static when the system requests reduced motion.
 
 ## Iconography & Graphics
 

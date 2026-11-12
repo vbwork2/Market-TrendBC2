@@ -349,6 +349,42 @@ sources:
     tier: B
     enabled: true
 
+  # Người dùng duyệt ngày 12/11/2026 để Ở cữ có luồng newsletter trong các kỳ quá khứ, cùng host
+  # đã duyệt (docs/archive/source_review_2026-11-12.md). Feed tổng chỉ giữ khoảng 1 ngày; mỗi
+  # feed chuyên mục giữ 50 bài, lùi tới tháng 8. Bài trùng với feed tổng được gộp theo URL.
+  - id: ibabynews_birth
+    name: 베이비뉴스 · 출산 (sinh nở)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N4.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: ibabynews_pregnancy
+    name: 베이비뉴스 · 임신 (mang thai)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N3.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: ibabynews_theme_columns
+    name: 베이비뉴스 · 테마칼럼 (chuyên đề)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N13.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
   - id: docdocdoc
     name: 청년의사 (Korea Doctors' Weekly)
     connector: rss
@@ -682,6 +718,51 @@ sources:
     enabled: true
     terms_status: pending
 
+  # Người dùng yêu cầu bổ sung nguồn ngày 11/11/2026, ưu tiên 2 scope mới
+  # (docs/archive/source_review_2026-11-11.md). Đã dò robots.txt và sitemap qua PolicyClient cùng
+  # ngày. Tier tạm, chờ người quản lý gán.
+  # BioNews (Progress Educational Trust): sitemap không có tiêu đề; slug khớp IVF/fertility.
+  - id: bionews_sitemap
+    name: BioNews (Progress Educational Trust)
+    connector: sitemap
+    group: femtech_newsletters
+    stream: web_crawl
+    url: https://www.progress.org.uk/sitemap_index.xml
+    sitemap_children: [post-sitemap]
+    discovery_filter: scope_hints
+    languages: [en]
+    region: GB
+    tier: B
+    enabled: true
+    terms_status: pending
+    purpose: Fertility, IVF and reproductive policy news
+
+  - id: giadinh_skds_news_sitemap
+    name: Gia đình & Xã hội (Sức khỏe & Đời sống) news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://giadinh.suckhoedoisong.vn/google-news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+    terms_status: pending
+
+  - id: healthchosun_news_sitemap
+    name: 헬스조선 (Health Chosun) news sitemap
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://health.chosun.com/googleNews_utf8.xml
+    discovery_filter: scope_hints
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+    terms_status: pending
+
   # Bing News RSS keeps the broad queries and adds market-specific searches on the same feeds.
   # Link kết quả là link click của Bing; tham số url chứa bài gốc. Google News bị robots chặn.
   # Bing zh-CN chuyển về trang chủ nên tiếng Trung dùng zh-hant/TW.
@@ -852,11 +933,14 @@ sources:
     allowed_hosts: [qa.mamari.jp]
     page_url: https://qa.mamari.jp/category/1?page={page}
     max_pages: 5
+    # Backfill only (12/11/2026): ~30 questions per page; page 100 reached 19/10/2026 and the
+    # list ended before page 120, so the board keeps about four weeks.
+    backfill_max_pages: 100
     discovery_filter: scope_hints
     terms_status: pending
     terms_url: https://qa.mamari.jp/terms
     purpose: Public question text only; no answers or commenter identities
-    community:
+    community: &mamari_questions
       mode: html
       article_path_pattern: '/question/[0-9]+/?'
       links_xpath: '//a[contains(concat(" ", normalize-space(@class), " "), " q-list-link ")]'
@@ -992,3 +1076,46 @@ sources:
       date_xpath: 'substring(substring-after(normalize-space(//div[contains(@class,"readRight")]), "작성일 : "), 1, 19)'
       date_format: '%Y-%m-%d %H:%M:%S'
       date_timezone: Asia/Seoul
+
+  # Người dùng yêu cầu bổ sung nguồn ngày 11/11/2026 cho 2 scope mới, cùng host đã duyệt
+  # (docs/archive/source_review_2026-11-11.md). Danh mục 6 của Mamari là 妊活 (chuẩn bị mang
+  # thai, hiếm muộn); lúc dò, 1 trang có 9 câu khớp ho_tro_sinh_san và 12 câu khớp thai_san.
+  - id: mamari_ttc_questions
+    name: Mamari QA · Chuẩn bị mang thai (妊活)
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [ja]
+    region: JP
+    tier: C
+    enabled: true
+    url: https://qa.mamari.jp/category/6
+    allowed_hosts: [qa.mamari.jp]
+    page_url: https://qa.mamari.jp/category/6?page={page}
+    max_pages: 5
+    # Backfill only (12/11/2026): page 30 reached 01/10/2026 and page 40 reached 21/09/2026;
+    # 60 pages cover the 84-day backfill window.
+    backfill_max_pages: 60
+    discovery_filter: scope_hints
+    terms_status: pending
+    terms_url: https://qa.mamari.jp/terms
+    purpose: Public question text only; no answers or commenter identities
+    community: *mamari_questions
+
+  - id: hellobacsi_community_pregnancy
+    name: Hello Bacsi · Cộng đồng mang thai
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+    url: https://hellobacsi.com/community/mang-thai/
+    allowed_hosts: [hellobacsi.com]
+    page_url: https://hellobacsi.com/community/mang-thai/?page={page}
+    max_pages: 5
+    discovery_filter: scope_hints
+    terms_status: pending
+    purpose: Public pregnancy posts; no profiles or comments
+    community: *public_parent_posts

@@ -43,6 +43,10 @@ glossary:
   试管婴儿: thụ tinh ống nghiệm (IVF)
   辅助生殖: hỗ trợ sinh sản
   人工生殖: hỗ trợ sinh sản
+  # Runs 58568a5a and fe961804: Seoul stories kept 안심산후조리원 in Hangul (not_vietnamese).
+  # Same meanings as the cham_soc_sau_sinh pack.
+  산후조리원: trung tâm ở cữ
+  공공산후조리원: trung tâm ở cữ công lập
 relevance_rubric: rubrics/ho_tro_sinh_san_v1.md
 filter_terms:
   vi: ["hiếm muộn", "vô sinh", "thụ tinh ống nghiệm", "ivf", "hỗ trợ sinh sản", "trữ đông trứng", "chuyển phôi"]

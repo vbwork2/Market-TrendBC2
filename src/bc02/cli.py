@@ -136,7 +136,7 @@ def backfill_periods(weeks: int) -> None:
                         "llm_cost": run.metrics.get("llm_cost"),
                         "gate": run.metrics.get("gate"),
                     },
-                    ensure_ascii=False,
+                    # ASCII output: a redirected Windows console (cp1252) cannot encode Vietnamese.
                 )
             )
 
@@ -507,6 +507,9 @@ def main() -> None:
                 str(app),
                 "--server.address",
                 address,
+                # A fixed port fails loudly when busy instead of opening a new link.
+                "--server.port",
+                "8501",
                 "--server.headless",
                 "true",
             ],

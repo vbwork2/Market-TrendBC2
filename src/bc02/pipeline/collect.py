@@ -514,6 +514,13 @@ def run_collection(
         config = config.model_copy(deep=True)
         config.pipeline.prefilter["max_age_days"] = backfill_days
         reopen_since = datetime.now(UTC) - timedelta(days=backfill_days)
+        # Deeper list pages for this run only; the copy above leaves regular polls unchanged.
+        config.sources.sources = [
+            source.model_copy(update={"max_pages": source.backfill_max_pages})
+            if source.backfill_max_pages
+            else source
+            for source in config.sources.sources
+        ]
     crawler = config.pipeline.crawler
     client = PolicyClient(http, crawler, os.getenv("CONTACT_EMAIL", ""), sleep=sleep)
     sources = [source for source in config.sources.sources if source.enabled]

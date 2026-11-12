@@ -5,7 +5,7 @@ import os
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -53,6 +53,7 @@ class ClaimVerification(Verification):
 
 
 SEGMENT_ID = r"^s[0-9]+\.p[0-9]+$"
+LEAD_SEGMENT_ID = r"^s0\.p[0-9]+$"
 
 
 class SegmentClaimVerification(ClaimVerification):
@@ -124,6 +125,9 @@ class SegmentContent(Content):
                     constrain(child)
 
         constrain(schema)
+        # The story evidence belongs to the lead document, which is always source s0.
+        # Run 9e339513: 3 drafts took another document's ID here and spent their one repair.
+        schema["properties"]["evidence"]["pattern"] = LEAD_SEGMENT_ID
         return schema
 
 
@@ -191,6 +195,7 @@ def scoped_content(base: type[Content], domain: DomainPack, urls: list[str]) -> 
             schema["enum"] = [schema.pop("const")]
 
     url: Any = (Literal[tuple(urls)], Field(json_schema_extra=as_enum))
+    input_url: Any = Annotated[Literal[tuple(urls)], Field(json_schema_extra=as_enum)]
     lead: Any = Literal[urls[0]]
     claim: Any = create_model(
         "Claim", __base__=Claim, field=(str, Field(pattern=CLAIM_FIELD)), source_url=url
@@ -203,6 +208,8 @@ def scoped_content(base: type[Content], domain: DomainPack, urls: list[str]) -> 
         source_url=(lead, Field(json_schema_extra=as_enum)),
         claims=(list[claim], ...),
         contradictions=(list[conflict], ...),
+        # Run 9e339513: a seeding URL outside the inputs held the story without a repair.
+        seeding_urls=(list[input_url], ...),
         dimension=(dimension, ...),
         topics=(list[topic], ...),
         # Real runs also returned ad-hoc flags such as quang_cao_tra_hinh.
@@ -573,6 +580,19 @@ class OpenAIClient:
 
         if segments is not None:
             wrong_ids: list[str] = []
+            corrected = 0
+
+            def cite_owner(item: dict[str, Any]) -> None:
+                # Runs 58568a5a and fe961804: a valid ID with another document's URL spent the
+                # one repair. Each ID names one passage of one document, so cite that document;
+                # the verifier still checks the claim against that passage.
+                nonlocal corrected
+                if item["evidence"] in segments:
+                    owner, quote = segments[item["evidence"]]
+                    cited = (documents or {}).get(item["source_url"], "")
+                    if owner != item["source_url"] and quote not in cited:
+                        item["source_url"] = owner
+                        corrected += 1
 
             def resolve(value: str, cited: str | None = None) -> str:
                 if value not in segments:
@@ -594,13 +614,17 @@ class OpenAIClient:
 
             draft["evidence"] = resolve(draft["evidence"], source_url)
             for claim in draft["claims"]:
+                cite_owner(claim)
                 claim["evidence"] = resolve(claim["evidence"], claim["source_url"])
             for key in ("facts", "product_specs", "highlights"):
                 for item in draft[key]:
                     item["evidence"] = resolve(item["evidence"])
             for conflict in draft["contradictions"]:
                 for item in conflict["values"]:
+                    cite_owner(item)
                     item["evidence"] = resolve(item["evidence"], item["source_url"])
+            if corrected:
+                extraction["corrected_sources"] = corrected
             if wrong_ids:
                 reject(
                     "invalid_evidence_id_or_source",

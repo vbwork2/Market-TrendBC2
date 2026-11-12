@@ -166,6 +166,39 @@ dữ liệu thật). Áp các luật code mới lên kỳ đang xuất bản (ch
   sau vẫn dùng lại nó, trừ khi đổi `prompt_version`.
 - 0 tiêu đề "nhà tắm sau sinh" sai. "Nhà tắm cũ ở Ehime" là đúng.
 
+## Lỗi LLM ở 2 scope mới, sửa ngày 12/11/2026
+
+Lượt `58568a5a`: Hỗ trợ sinh sản 13,7%. Lượt `fe961804`: Thai sản 11,5% (10/87). Cả hai đều vượt
+`max_llm_error_rate` < 0,1. Ngưỡng và prompt `source-review-v16` giữ nguyên.
+
+| Lỗi | Ảnh hưởng | Sửa | Test |
+| --- | --- | --- | --- |
+| `myriad_unit` đọc "3,73 triệu" (dấu phẩy thập phân) thành 373 | Tin `816b5a8a` (373万) đúng nhưng bị giữ | Dấu `.`/`,` trước đúng 3 chữ số là phân tách hàng nghìn, còn lại là thập phân | `test_llm_repair.py` |
+| Claim có ID đoạn hợp lệ nhưng ghi URL của tài liệu khác | 3 tin bị giữ, 4 tin tốn lượt sửa duy nhất | Ứng dụng gán URL sở hữu ID cho claim và giá trị mâu thuẫn, ghi `corrected_sources` vào audit. Verifier vẫn kiểm claim với đoạn đó. `evidence` chính vẫn phải thuộc bài đầu | `test_llm_repair.py` |
+| `glossary` của Thai sản, Hỗ trợ sinh sản thiếu `산후조리원` | Tin Hàn giữ chữ Hangul, bị `not_vietnamese` | Chép nghĩa đã dùng ở pack Ở cữ/Chăm sóc sau sinh; thêm `난임` cho Thai sản. Khối Kinh doanh rà soát | `bc02.cli config` |
+
+- Đổi `glossary` làm đổi `input_signature`, nên lượt sau xử lý lại toàn bộ tin của 2 scope này. Hai
+  thay đổi code chỉ khiến tin đang bị giữ chạy lại.
+
+**Lượt `9e339513` (12/11/2026, 2,36 USD) sau 3 sửa trên:** Thai sản vẫn bị giữ, lỗi 21,2% (11/52).
+Hỗ trợ sinh sản vẫn bị giữ, lỗi 13% (7/54). 4 tin từng bị giữ nay hợp lệ. 7 tin được gán lại URL.
+Lỗi còn lại và cách sửa thêm (chưa chạy thật):
+
+| Lỗi | Ảnh hưởng | Sửa | Test |
+| --- | --- | --- | --- |
+| `evidence` chính lấy ID của tài liệu khác | 3 tin tốn lượt sửa, 1 tin bị giữ | Schema chỉ nhận ID `s0.p*` (bài đầu) | `test_llm_repair.py` |
+| `seeding_urls` có URL ngoài đầu vào | 1 tin bị giữ không sửa | Schema chỉ nhận các URL đầu vào | `test_llm_repair.py` |
+
+- Nhóm lớn nhất vẫn là verifier bác tin: 7/11 tin Thai sản, 3/7 tin Hỗ trợ sinh sản. Có hai kiểu. Kiểu
+  1: verifier bác vì bài ngoài phạm vi (bảo hiểm xã hội, thuế, plugin AI của báo). Prompt lại ghi
+  độ liên quan thấp không phải lý do bác. Kiểu 2: với câu hỏi cộng đồng Nhật, verifier ghi "mọi claim
+  khớp nguồn" nhưng vẫn đánh dấu claim không được hỗ trợ.
+- 3 tin `not_vietnamese` giữ tên riêng Hàn ghép (`서울형 안심산후조리원`, `서울형 키즈카페`) dù đã có
+  `glossary`.
+- Chưa sửa: verifier bác 6/10 tin Thai sản vì bài ngoài phạm vi (lương hưu, tiết kiệm thanh niên,
+  phúc lợi chung). Chúng lọt qua vì `filter_terms` ko có `출산`, vốn rất rộng trong tin Hàn. Muốn sửa
+  phải đổi `filter_terms` hoặc prompt verifier, và cần người dùng duyệt.
+
 ## Việc còn thiếu
 
 | Ưu tiên | Việc | Ai quyết |

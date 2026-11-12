@@ -18,6 +18,10 @@
     --text-metric: 36px;
     --control-height: 47px;
     --button-height: 51px;
+    /* Compact controls and clamps for overview story cards (BC02 adaptation). */
+    --button-height-compact: 36px;
+    --card-title-lines: 2;
+    --card-summary-lines: 3;
     --sidebar-width: 232px;
     --sidebar-item-height: 34px;
     --sidebar-item-gap: 2px;
@@ -32,6 +36,12 @@
     --ui-sidebar-active-text: light-dark(var(--color-text), var(--color-dark-primary-foreground));
     --nav-group-rule: var(--border-width) solid color-mix(in srgb, var(--ui-sidebar-text) 18%, var(--ui-sidebar));
     --content-width: 960px;
+    --chat-width: 760px;
+    --toolbar-height: 60px;
+    --radius-composer: 24px;
+    /* Loading motion is a BC02 adaptation: one pulse cycle for dots and spinner labels. */
+    --motion-loading: 1200ms;
+    --size-loading-dot: 6px;
     --color-wash: color-mix(in srgb, var(--ui-text) 5%, var(--ui-background));
     --color-subtle-border: color-mix(in srgb, var(--ui-border) 24%, var(--ui-background));
     --color-focus-ring: color-mix(in srgb, var(--ui-focus) 55%, transparent);
@@ -43,6 +53,15 @@
     font-family: var(--font-sans);
 }
 .stApp { font-size: var(--text-body); -webkit-font-smoothing: antialiased; }
+/* Each page title and its caption stay pinned under the Streamlit toolbar while content scrolls. */
+/* Sticky must sit on the layout wrapper: it is the direct child of the page's tall block. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-page-header) {
+    position: sticky; top: var(--toolbar-height); z-index: 10; background: var(--ui-background);
+}
+.st-key-page-header {
+    padding-bottom: var(--space-2);
+    border-bottom: var(--border-width) solid var(--color-subtle-border);
+}
 .block-container {
     max-width: var(--container-page);
     padding: var(--space-12) var(--space-8) var(--space-12);
@@ -234,6 +253,104 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .story-title { font-family: var(--font-display); font-size: var(--text-h2); font-weight: var(--text-h2--font-weight);
     line-height: var(--text-h2--line-height); margin: var(--space-2) 0 var(--space-4); }
 .story-summary { color: var(--ui-text); line-height: var(--text-body--line-height); white-space: pre-wrap; }
+/* Overview story cards (BC02 adaptation): a compact grid with clamped text, a score chip,
+   a flag badge and small rating buttons. Full text and sources stay in the Chi tiết popover. */
+[class*="st-key-story-card-"] {
+    background: var(--ui-surface); border-radius: var(--radius-panel);
+    border-color: var(--color-subtle-border); border-top: var(--rule-strong) solid var(--ui-border);
+    padding: var(--space-4); gap: var(--space-2);
+}
+[class*="st-key-story-card-"]:has(.story-card-flag) { border-top-color: var(--ui-accent); }
+.story-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.story-card-flag {
+    flex: none; padding: 0 var(--space-2); border: var(--border-width) solid var(--ui-accent);
+    border-radius: var(--radius-sm); color: var(--ui-accent); font-size: var(--text-overline);
+    font-weight: var(--text-overline--font-weight); line-height: var(--text-overline--line-height);
+}
+.story-card-title, .story-card-summary {
+    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.story-card-title {
+    -webkit-line-clamp: var(--card-title-lines); margin: var(--space-1) 0 var(--space-2);
+    font-family: var(--font-display); font-size: var(--text-body-lg); font-weight: var(--text-h2--font-weight);
+    line-height: var(--text-h2--line-height); letter-spacing: var(--text-h2--letter-spacing);
+}
+.story-card-summary {
+    -webkit-line-clamp: var(--card-summary-lines); font-size: var(--text-label);
+    line-height: var(--text-body--line-height);
+}
+.story-card-meta {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
+    margin-top: var(--space-3); color: var(--ui-text-muted); font-size: var(--text-overline);
+}
+.story-card-score {
+    padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-wash);
+    font-weight: var(--text-label--font-weight); font-variant-numeric: tabular-nums;
+}
+[class*="st-key-story-links-"] .stLinkButton > a, [class*="st-key-story-links-"] [data-testid="stPopover"] button,
+[class*="st-key-story-rating-"] .stButton > button {
+    min-height: var(--button-height-compact); padding: var(--space-1) var(--space-3);
+    font-size: var(--text-label);
+}
+/* Chatbot page: a centred thread, flat answers, right-aligned question bubbles, pill composer. */
+.st-key-chat-thread, .st-key-chat-bar { max-width: var(--chat-width); margin: 0 auto; }
+.st-key-chat-thread { margin-bottom: var(--space-8); }
+.st-key-chat-bar { margin-bottom: var(--space-4); }
+.st-key-chat-bar [data-testid="stPopover"] button { min-height: var(--control-height);
+    min-width: var(--control-height); padding: 0 var(--space-3); }
+/* Popover bodies render outside .stApp, so light-dark() needs the scheme restated there. */
+@media (prefers-color-scheme: dark) {
+    [data-testid="stPopoverBody"] { color-scheme: dark; }
+}
+.st-key-chat-notice { padding-top: var(--space-4); }
+.st-key-chat-notice [data-testid="stCaptionContainer"] { justify-content: center; text-align: center; }
+.chat-welcome { text-align: center; padding: var(--space-8) 0 var(--space-6); }
+.chat-welcome strong { display: block; font-family: var(--font-display); font-size: var(--text-h2);
+    font-weight: var(--text-h2--font-weight); line-height: var(--text-h2--line-height);
+    letter-spacing: var(--text-h2--letter-spacing); margin-bottom: var(--space-3); }
+.chat-welcome p { margin: 0; color: var(--ui-text-muted); }
+.st-key-chat-thread .stButton > button { min-height: var(--control-height); justify-content: flex-start;
+    text-align: left; border-color: var(--color-subtle-border); background: var(--ui-surface); }
+[data-testid="stChatMessage"] { background: transparent; padding: var(--space-3) 0; gap: var(--space-3); width: 100%; }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    flex-direction: row-reverse; justify-content: flex-start; }
+[data-testid="stChatMessageAvatarUser"] { display: none; }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {
+    flex: 0 1 auto; max-width: 85%; margin: 0 0 0 auto; background: var(--color-wash);
+    border-radius: var(--radius-panel); padding: var(--space-3) var(--space-4); }
+[data-testid="stChatMessageAvatarAssistant"] { background: var(--ui-accent); color: var(--ui-text-inverse); }
+[data-testid="stBottom"] > div, [data-testid="stBottomBlockContainer"] { background: var(--ui-background); }
+[data-testid="stChatInput"] { max-width: var(--chat-width); margin: 0 auto;
+    border-radius: var(--radius-composer); border: var(--border-width) solid var(--color-subtle-border);
+    background: var(--ui-surface); }
+[data-testid="stChatInput"] > div, [data-testid="stChatInput"] [data-baseweb], [data-testid="stChatInput"] textarea {
+    background: transparent; border: 0; box-shadow: none; }
+[data-testid="stChatInput"]:focus-within { border-color: var(--ui-focus); }
+/* Loading: three pulsing dots in the chat, and animated trailing dots on every Streamlit spinner. */
+.loading-state { display: flex; align-items: center; gap: var(--space-3); color: var(--ui-text-muted); }
+.loading-dots { display: inline-flex; gap: var(--space-1); }
+.loading-dots span { width: var(--size-loading-dot); height: var(--size-loading-dot); border-radius: 50%;
+    background: var(--ui-accent); opacity: .35; }
+[data-testid="stSpinner"]::after { content: "..."; display: inline-block; width: 0; overflow: hidden;
+    vertical-align: bottom; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+    .loading-dots span { animation: loading-pulse var(--motion-loading) var(--motion-ease-out) infinite; }
+    .loading-dots span:nth-child(2) { animation-delay: calc(4 * var(--motion-stagger)); }
+    .loading-dots span:nth-child(3) { animation-delay: calc(8 * var(--motion-stagger)); }
+    [data-testid="stSpinner"]::after { animation: loading-trail var(--motion-loading) steps(4, end) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .loading-dots span { opacity: 1; }
+    [data-testid="stSpinner"]::after { width: 1.2em; }
+}
+@keyframes loading-pulse {
+    0%, 70%, 100% { opacity: .35; transform: translateY(0); }
+    35% { opacity: 1; transform: translateY(calc(-1 * var(--space-1))); }
+}
+@keyframes loading-trail {
+    from { width: 0; }
+    to { width: 1.2em; }
+}
 @media (max-width: 760px) {
     .about-facts, .about-features { grid-template-columns: minmax(0, 1fr); }
     .block-container { padding: var(--space-16) var(--space-4) var(--space-8); }

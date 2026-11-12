@@ -52,6 +52,14 @@ def empty_state(title: str, description: str) -> None:
     )
 
 
+def loading_html(label: str) -> str:
+    """Pulsing dots beside a status label, shown while an answer is being prepared."""
+    return (
+        '<div class="loading-state" role="status"><span class="loading-dots" aria-hidden="true">'
+        f"<span></span><span></span><span></span></span>{escape(label)}</div>"
+    )
+
+
 def step_cards(states: list[tuple[str, str, str]]) -> None:
     cards = "".join(
         f'<div class="step-card" data-state="{escape(state, quote=True)}">'
@@ -61,6 +69,20 @@ def step_cards(states: list[tuple[str, str, str]]) -> None:
         for number, (label, state, note) in enumerate(states, start=1)
     )
     st.html(f'<div class="pipeline-grid">{cards}</div>')
+
+
+def story_card(title: str, summary: str, kicker: str, meta: str, score: str, flag: str) -> None:
+    """Compact overview card text; long title and summary are clamped by dashboard.css."""
+    # Article and model output must never be interpreted as HTML.
+    badge = f'<span class="story-card-flag">{escape(flag)}</span>' if flag else ""
+    st.html(
+        f'<div class="story-card-head">'
+        f'<span class="story-kicker">{escape(kicker)}</span>{badge}</div>'
+        f'<div class="story-card-title" title="{escape(title, quote=True)}">{escape(title)}</div>'
+        f'<div class="story-card-summary">{escape(summary)}</div>'
+        f'<div class="story-card-meta"><span>{escape(meta)}</span>'
+        f'<span class="story-card-score">{escape(score)}</span></div>'
+    )
 
 
 def story_content(title: str, summary: str, kicker: str) -> None:

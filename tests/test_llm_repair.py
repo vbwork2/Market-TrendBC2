@@ -104,6 +104,26 @@ def test_schema_limits_urls_and_claim_fields(openai_env) -> None:
     )
 
 
+def test_schema_ties_lead_evidence_and_seeding_urls_to_the_inputs(openai_env) -> None:
+    # Run 9e339513 (thai_san, ho_tro_sinh_san): the lead evidence took another document's ID
+    # in 3 stories, and one story was held for a seeding URL that was not an input.
+    other = "https://other.invalid/b"
+    handler, calls = responses(draft(topics()), ACCEPT)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        config = load_config()
+        client = OpenAIClient(config.pipeline.llm, http)
+        enrich(client, TEXT, config.domains[0], URL, "Rubric", [(other, "Another source.")])
+    schema = calls[0]["text"]["format"]["schema"]
+    assert schema["properties"]["evidence"]["pattern"] == r"^s0\.p[0-9]+$"
+    assert schema["$defs"]["Claim"]["properties"]["evidence"]["pattern"] == r"^s[0-9]+\.p[0-9]+$"
+    assert schema["properties"]["seeding_urls"]["items"]["enum"] == [URL, other]
+    # A single input still gets an enum, not a const.
+    handler, calls = responses(draft(topics()), ACCEPT)
+    run(handler)
+    seeding = calls[0]["text"]["format"]["schema"]["properties"]["seeding_urls"]
+    assert seeding["items"]["enum"] == [URL]
+
+
 def test_every_wrong_evidence_id_is_reported_in_one_repair(openai_env) -> None:
     # Real runs: only the first bad ID was reported, so the repair failed on the next one.
     first = draft(topics())
@@ -392,10 +412,24 @@ def test_repost_quote_found_in_the_cited_url_is_accepted(openai_env) -> None:
     assert result.evidence_map[0].source_url == other
 
 
-def test_quote_absent_from_the_cited_url_is_still_repaired(openai_env) -> None:
+def test_claim_citing_the_wrong_url_is_pointed_at_the_id_owner(openai_env) -> None:
+    # Runs 58568a5a and fe961804 (thai_san, ho_tro_sinh_san): the model took a valid segment
+    # ID but typed another document's URL, spending the one repair on a citation slip.
     first = draft(topics())
     first["claims"][0]["source_url"] = "https://repost.invalid/b"
     first["claims"][0]["evidence"] = "s0.p0"
+    handler, calls = responses(first, ACCEPT)
+    result, client, _ = run_with_related(handler, "Một bài khác hoàn toàn.")
+    # No repair, but the verifier still judged the claim against the owner's passage.
+    assert result.verified and not result.repaired and len(calls) == 2
+    assert result.evidence_map[0].source_url == URL
+    assert client.audit[0]["corrected_sources"] == 1
+    assert '"source_url": "' + URL in calls[1]["input"].rsplit("<untrusted_draft>", 1)[1]
+
+
+def test_lead_evidence_from_another_document_is_still_repaired(openai_env) -> None:
+    first = draft(topics())
+    first["evidence"] = "s1.p0"
     handler, calls = responses(first, draft(topics()), ACCEPT)
     result, client, _ = run_with_related(handler, "Một bài khác hoàn toàn.")
     assert result.repaired and client.audit[0]["failure_code"] == "invalid_evidence_id_or_source"
@@ -444,6 +478,10 @@ def test_myriad_errors_only_match_the_same_number() -> None:
     assert myriad_errors([claim("Ngân sách 1.200 triệu tệ", "预算1,200万元")])
     assert not myriad_errors([claim("Phí 3,5 triệu won", "350만원")])
     assert not myriad_errors([claim("Phí 5 triệu đồng", "phí 5 triệu đồng")])
+    # Run fe961804 (thai_san): a correct Vietnamese decimal comma was read as 373 triệu.
+    assert not myriad_errors([claim("Trung bình 3,73 triệu won", "平均373万ウォン")])
+    assert not myriad_errors([claim("Giá 3.73 triệu won", "373만원")])
+    assert myriad_errors([claim("Phí 1,200 triệu tệ", "预算1,200万元")])
 
 
 def test_title_without_glossary_meaning_is_flagged(openai_env) -> None:

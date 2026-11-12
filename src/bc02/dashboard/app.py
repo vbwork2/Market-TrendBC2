@@ -35,7 +35,7 @@ from bc02.dashboard.icons import render_navigation_groups, render_navigation_ico
 from bc02.dashboard.presentation import render_system
 from bc02.dashboard.reports import published_report
 from bc02.dashboard.repository import period_status, published_rows
-from bc02.dashboard.stories import render_reader, render_story
+from bc02.dashboard.stories import render_reader, render_story_card
 from bc02.dashboard.theme import apply_theme, design_assets, empty_state
 from bc02.dashboard.views import render_operations, render_trends
 from bc02.db.session import engine_for
@@ -43,6 +43,8 @@ from bc02.delivery.excel import NOTICE
 
 # Pages that show AI summaries carry the same reminder as the Excel/email report.
 AI_SUMMARY_PAGES = ("Tổng quan kỳ", "Danh sách tin")
+# Highlighted stories in the overview are laid out as a grid of compact cards.
+CARDS_PER_ROW = 3
 logger = logging.getLogger(__name__)
 
 # Navigation order. Each page has one heading (its name) and one short description.
@@ -97,6 +99,25 @@ def field_labels(config: Configuration, field: str) -> dict[str, str]:
     return config.pipeline.dimension_labels if field == "dimension" else {}
 
 
+def filter_options(rows: list[dict[str, Any]], config: Configuration, field: str) -> list[str]:
+    """Values present in the rows; every information dimension is listed even without stories."""
+    values = {str(row[field]) for row in rows}
+    if field != "dimension":
+        return sorted(values)
+    configured = list(config.pipeline.dimension_labels)
+    return [*configured, *sorted(values - set(configured))]
+
+
+def field_counts(rows: list[dict[str, Any]], config: Configuration, field: str) -> Counter[str]:
+    """Stories per label; a dimension without stories shows 0 instead of disappearing."""
+    labels = field_labels(config, field)
+    counts: Counter[str] = Counter()
+    if field == "dimension":
+        counts.update({label: 0 for label in labels.values()})
+    counts.update(labels.get(str(row[field]), str(row[field])) for row in rows)
+    return counts
+
+
 def filter_rows(
     rows: list[dict[str, Any]], config: Configuration, page: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -105,7 +126,7 @@ def filter_rows(
     with st.expander("Bộ lọc dữ liệu"):
         columns = st.columns(3)
         for index, (field, label) in enumerate(FILTER_FIELDS):
-            options = sorted({str(row[field]) for row in rows})
+            options = filter_options(rows, config, field)
             default = (
                 sorted({str(row[field]) for row in rows if row["current"]})
                 if field == "run_id"
@@ -129,8 +150,10 @@ def filter_rows(
 
 
 def render_header(page: str) -> None:
-    st.header(page)
-    st.caption(PAGES[page])
+    # The keyed container is pinned below the Streamlit toolbar by dashboard.css.
+    with st.container(key="page-header"):
+        st.header(page)
+        st.caption(PAGES[page])
 
 
 def render_sidebar() -> str:
@@ -184,25 +207,31 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
         ):
             with column:
                 st.markdown(f"**{label}**")
-                labels = field_labels(config, field)
-                bar_chart(
-                    Counter(labels.get(str(row[field]), str(row[field])) for row in rows),
-                    "Số tin",
-                    limit=8,
-                )
+                bar_chart(field_counts(rows, config, field), "Số tin", limit=8)
     st.subheader("Tin nổi bật của kỳ")
     with st.container(key="section-overview-stories", border=True):
         note, reviewer = st.columns([3, 1], vertical_alignment="bottom")
-        note.caption("Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope.")
+        note.caption(
+            "Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope. "
+            "Đánh giá ngay trên thẻ; mở Chi tiết để đối chiếu nguồn."
+        )
         sender = reviewer.text_input("Người phản hồi", key="overview_reviewer")
         for pack in config.domains:
             selected = [
                 row for row in rows if row["domain_id"] == pack.domain_id and row["selected"]
             ][:5]
-            if selected:
-                st.markdown(f"#### {pack.name}")
-                for row in selected:
-                    render_story(engine, row, config, sender)
+            if not selected:
+                continue
+            flagged = sum(bool(row["flags"]) for row in selected)
+            st.markdown(
+                f"#### {pack.name} · {len(selected)} tin"
+                + (f" · {flagged} cần kiểm tra" if flagged else "")
+            )
+            for start in range(0, len(selected), CARDS_PER_ROW):
+                columns = st.columns(CARDS_PER_ROW)
+                for offset, row in enumerate(selected[start : start + CARDS_PER_ROW]):
+                    with columns[offset]:
+                        render_story_card(engine, row, config, sender, start + offset + 1)
 
 
 def render_report(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:

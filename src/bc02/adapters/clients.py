@@ -6,7 +6,7 @@ import os
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal, Protocol
 
 from pydantic import Field, field_validator
@@ -101,7 +101,9 @@ class Enrichment(Content):
     claims: list[Claim] = Field(default_factory=list)
     evidence_map: list[EvidenceSpan] = Field(default_factory=list)
     topics: list[str] = Field(default_factory=list)
-    review_reasons: list[str] = Field(default_factory=list)
+    # Stored form: kept_reasons turns the model's ReviewReason objects into plain text, so the
+    # narrower parent type is overridden on purpose.
+    review_reasons: list[str] = Field(default_factory=list)  # type: ignore[assignment]
     facts: list[Fact] = Field(default_factory=list)
     product_specs: list[ProductSpec] = Field(default_factory=list)
     highlights: list[Highlight] = Field(default_factory=list)
@@ -257,15 +259,25 @@ def myriad_errors(claims: Iterable[Claim]) -> list[str]:
     from writing "700 triệu Đài tệ" for 700萬元 again.
     """
 
-    def digits(value: str) -> str:
-        return value.replace(",", "").replace(".", "")
+    def amount(value: str) -> Decimal | None:
+        # A separator before exactly three digits groups thousands (1.200, 1,200); any other
+        # is a decimal mark. Run fe961804 flagged a correct "3,73 triệu" for 373万 as 373.
+        grouped = re.sub(r"[.,](?=\d{3}(?!\d))", "", value.rstrip(".,")).replace(",", ".")
+        try:
+            return Decimal(grouped)
+        except InvalidOperation:
+            return None
 
     errors = []
     for claim in claims:
-        found = {digits(n) for n in MYRIAD.findall(claim.evidence)}
-        for number in sorted(found & {digits(n) for n in TRIEU.findall(claim.text)}):
-            value = format((Decimal(number) / 100).normalize(), "f").replace(".", ",")
-            errors.append(f"{number}만/万/萬 = {value} triệu, not {number} triệu: {claim.text}")
+        found = {
+            parsed for n in MYRIAD.findall(claim.evidence) if (parsed := amount(n)) is not None
+        }
+        written = {amount(n) for n in TRIEU.findall(claim.text)}
+        for number in sorted(found.intersection(written)):
+            value = format((number / 100).normalize(), "f").replace(".", ",")
+            count = format(number.normalize(), "f")
+            errors.append(f"{count}만/万/萬 = {value} triệu, not {count} triệu: {claim.text}")
     return errors
 
 

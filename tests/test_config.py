@@ -72,6 +72,15 @@ def test_publish_gate_requires_all_four_streams(tmp_path: Path) -> None:
     [
         ({"max_pages": 3}, "page_url"),
         ({"page_url": "https://example.invalid/page/2", "max_pages": 2}, "placeholder"),
+        ({"backfill_max_pages": 10}, "backfill_max_pages"),
+        (
+            {
+                "page_url": "https://example.invalid/p/{page}",
+                "max_pages": 5,
+                "backfill_max_pages": 3,
+            },
+            "backfill_max_pages",
+        ),
     ],
 )
 def test_list_pagination_needs_page_template(tmp_path: Path, extra: dict, message: str) -> None:

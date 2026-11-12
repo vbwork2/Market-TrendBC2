@@ -786,6 +786,51 @@ def test_list_pages_are_followed_up_to_max_pages(engine, tmp_path: Path) -> None
         assert all(not raw.details["from_query_feed"] for raw in documents)
 
 
+def test_only_a_backfill_crawl_reads_backfill_max_pages(engine, tmp_path: Path) -> None:
+    requested: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        requested.append(path)
+        if path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        if path.startswith("/tag"):
+            return httpx.Response(
+                200,
+                text=f'<a href="/story{path[-1]}">Chăm sóc sau sinh {path}</a>',
+                headers={"content-type": "text/html"},
+            )
+        return html(BODY + path)
+
+    root = setup(
+        tmp_path,
+        connector="web_list",
+        stream="web_crawl",
+        url="https://news.example.invalid/tag/1",
+        page_url="https://news.example.invalid/tag/page/{page}",
+        max_pages=2,
+        backfill_max_pages=4,
+    )
+    collect(engine, root, tmp_path, handle)
+    pages = {path for path in requested if path.startswith("/tag")}
+    assert pages == {"/tag/1", "/tag/page/2"}
+    requested.clear()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        run_collection(
+            engine,
+            load_config(root),
+            http,
+            root,
+            tmp_path / "out",
+            sleep=lambda _: None,
+            backfill_days=84,
+        )
+    pages = {path for path in requested if path.startswith("/tag")}
+    assert pages == {"/tag/1", "/tag/page/2", "/tag/page/3", "/tag/page/4"}
+    # The deeper pages are a per-run override; the loaded configuration is not changed.
+    assert load_config(root).sources.sources[-1].max_pages == 2
+
+
 @pytest.mark.parametrize("same_poll", [True, False])
 def test_discovery_miss_does_not_block_a_query_feed(engine, tmp_path: Path, same_poll):
     url = "https://news.example.invalid/story"

@@ -331,7 +331,7 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make index` | Tạo chỉ mục chatbot (BGE-M3 thật) cho tin đã publish và đoạn bài gốc của các tin đó; chạy lại an toàn. Chạy sau mỗi kỳ xuất bản mới, hoặc bấm "Cập nhật chỉ mục" ở trang Hỏi đáp |
 | `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; lưu vào lịch sử của người dùng đó |
 | `make live` | `crawl` rồi `process` trong một lệnh |
-| `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này |
+| `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này. Nguồn có `backfill_max_pages` đọc tới số trang đó thay cho `max_pages` |
 | `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |
 | `make ranking-feedback` | Đọc phản hồi dashboard của tin đã publish thành `data/evaluation/feedback/items.jsonl` cho E5 |
 | `make ranking-benchmark` | Chấm các phương án trọng số khai báo trước trên nhãn và khảo sát (minimax regret) |

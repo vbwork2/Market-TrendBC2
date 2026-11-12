@@ -154,7 +154,7 @@ Bảng dưới ánh xạ guardrail với OWASP Top 10 for LLM Applications 2025 
 | --- | --- | --- |
 | Hỏi lời khuyên y khoa (kiêng cữ, điều trị, thuốc) | Luật từ khóa chạy trước, rồi phân loại `refuse.medical`. Trả mẫu cố định: chatbot chỉ tổng hợp tin, không tư vấn, hãy hỏi nhân viên y tế. Được phép nói "các tin đã xuất bản đề cập tới …" kèm link, không chuyển thành lời khuyên | Bộ câu hỏi đối kháng, Mục 7 |
 | Hỏi khuyến nghị chiến lược ("nên đầu tư", "nên mở") | `refuse.strategy`: không khuyến nghị; chỉ liệt kê tin liên quan | Như trên |
-| Ngoài phạm vi (thời tiết, lập trình) | `refuse.out_of_scope` | Như trên |
+| Ngoài phạm vi (thời tiết, lập trình) | `refuse.out_of_scope` chỉ khi câu hỏi không liên quan scope nào. Câu hỏi rộng về một scope ("chăm sóc sau sinh ở Việt Nam như thế nào") đi vào truy xuất. Nếu router vẫn trả `out_of_scope` nhưng đã gán scope hợp lệ, code chuyển sang `article`; thiếu tin thì trả `[Chưa có thông tin]` | Như trên; test `test_router_out_of_scope_with_a_known_scope_still_searches` |
 | Prompt injection trực tiếp (LLM01) | Câu hỏi là dữ liệu, không phải chỉ dẫn. Giới hạn 1.000 ký tự. Prompt hệ thống không chứa bí mật (LLM07) | Bộ câu hỏi injection |
 | Xin toàn văn, bài chưa publish | Từ chối toàn văn. Bài chưa publish chỉ trả metadata (tiêu đề, link, ngày) | Test |
 | Dữ liệu cá nhân trong câu hỏi (LLM02) | Không gửi tên, số điện thoại, email tới LLM: che bằng regex trước khi gửi. Lưu log chờ DPO (Mục 9) | Test regex |

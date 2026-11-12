@@ -140,6 +140,9 @@ class Source(StrictModel):
     # web_list pagination: extra list pages 2..max_pages from a {page} template.
     page_url: str | None = None
     max_pages: int = Field(default=1, ge=1, le=20)
+    # Backfill crawl only: read list pages up to this number to reach older posts on a busy
+    # board. Regular polls keep max_pages (user decision 12/11/2026, community sources).
+    backfill_max_pages: int | None = Field(default=None, ge=2, le=150)
     # sitemap: keep only article URLs whose path contains one of these fragments.
     include_paths: list[str] = Field(default_factory=list)
     # sitemap index: read only child sitemaps whose URL contains one of these fragments.
@@ -164,6 +167,10 @@ class Source(StrictModel):
             raise ValueError(f"page_url of {self.id} needs a {{page}} placeholder")
         if self.max_pages > 1 and self.page_url is None:
             raise ValueError(f"max_pages of {self.id} needs a page_url")
+        if self.backfill_max_pages is not None and (
+            self.page_url is None or self.backfill_max_pages < self.max_pages
+        ):
+            raise ValueError(f"backfill_max_pages of {self.id} needs a page_url and >= max_pages")
         return self
 
 
