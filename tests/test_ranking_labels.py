@@ -175,6 +175,92 @@ def test_pool_freezes_features_at_report_date_and_skips_fixtures(tmp_path):
     assert by_id["s1"].documents[0].url == "https://a.example/s1"
 
 
+def pool_db(tmp_path, runs, snapshots, documents):
+    """Minimal read-only schema used by build_pool, filled with the given rows."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'pool.db'}")
+    with engine.begin() as connection:
+        connection.execute(text("create table crawl_runs (id text, started_at text, fixture int)"))
+        connection.execute(
+            text(
+                "create table story_domains (story_id text, domain_id text, run_id text, "
+                "relevance int, published_date text, independent_sources int, tier text, "
+                "flags text)"
+            )
+        )
+        connection.execute(
+            text("create table articles (id text, story_id text, title text, published_at text)")
+        )
+        connection.execute(
+            text(
+                "create table raw_documents (id text, source_id text, canonical_url text, "
+                "text text)"
+            )
+        )
+        for run in runs:
+            connection.execute(
+                text("insert into crawl_runs values (:a, :b, 0)"), dict(zip("ab", run, strict=True))
+            )
+        for row in snapshots:
+            connection.execute(
+                text("insert into story_domains values (:a, :b, :c, :d, :e, 1, 'B', '[]')"),
+                dict(zip("abcde", row, strict=True)),
+            )
+        for doc_id, story, published in documents:
+            connection.execute(
+                text("insert into articles values (:id, :story, 'T', :published)"),
+                {"id": doc_id, "story": story, "published": published},
+            )
+            connection.execute(
+                text("insert into raw_documents values (:id, 'src', :url, 'body')"),
+                {"id": doc_id, "url": f"https://a.example/{doc_id}"},
+            )
+    return engine
+
+
+def test_pool_gives_each_event_one_week_and_hides_later_articles(tmp_path):
+    # Each scope dates a story by its own eligible articles: o_cu also saw a follow-up on 11-03.
+    engine = pool_db(
+        tmp_path,
+        [("r1", "2026-11-05")],
+        [
+            ("e1", "cham_soc_sau_sinh", "r1", 2, "2026-10-28"),
+            ("e1", "o_cu", "r1", 2, "2026-11-03"),
+        ],
+        [("d1", "e1", "2026-10-28 09:00:00+00:00"), ("d2", "e1", "2026-11-03 09:00:00+00:00")],
+    )
+    pool, skipped = build_pool(engine, load_config(), [WEEK, WEEK + timedelta(weeks=1)])
+    assert [(item.story_id, item.scope, item.week) for item in pool] == [
+        ("e1", "cham_soc_sau_sinh", WEEK)
+    ]
+    # The o_cu snapshot holds an article from after the 11-02 report date, so it is left out.
+    assert skipped == {"published_after_as_of": 1}
+    assert [doc.url for doc in pool[0].documents] == ["https://a.example/d1"]
+
+
+def test_pool_leaves_out_late_sunday_utc_articles_published_after_local_report_date(tmp_path):
+    # 2026-11-01 18:00 UTC is 2026-11-02 01:00 in Asia/Ho_Chi_Minh, after the report date.
+    engine = pool_db(
+        tmp_path,
+        [("r1", "2026-11-05")],
+        [("e1", "o_cu", "r1", 2, "2026-11-01")],
+        [("d1", "e1", "2026-11-01 18:00:00+00:00")],
+    )
+    pool, skipped = build_pool(engine, load_config(), [WEEK])
+    assert pool == [] and skipped == {"published_after_as_of": 1}
+
+
+def test_pool_breaks_started_at_ties_by_run_id(tmp_path):
+    # Two backfill runs of one period share started_at; the choice must not follow row order.
+    engine = pool_db(
+        tmp_path,
+        [("run-a", "2026-11-05"), ("run-b", "2026-11-05")],
+        [("e1", "o_cu", "run-a", 1, "2026-10-28"), ("e1", "o_cu", "run-b", 3, "2026-10-28")],
+        [("d1", "e1", "2026-10-28")],
+    )
+    pool, _ = build_pool(engine, load_config(), [WEEK])
+    assert pool[0].features[0] == 1  # relevance 3 / 3 from run-b
+
+
 class FakeListClient(FakeClient):
     """Listwise replies keyed by story body, so a shuffled order must still map back correctly."""
 

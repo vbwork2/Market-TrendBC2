@@ -74,9 +74,13 @@ def build_pool(
 ) -> tuple[list[Candidate], Counter[str]]:
     """Latest non-fixture snapshot of every story and scope, assigned to one replay week.
 
-    An event belongs to its publication week. Events published before the first week join the
-    first week while still within prefilter.max_age_days of that report date; later or older
-    events are left out. Features are frozen at the report date, the Monday after the week.
+    A scope snapshot belongs to its publication week. Snapshots published before the first week
+    join the first week while still within prefilter.max_age_days of that report date; later or
+    older ones are left out. Each scope dates a story by its own eligible articles, so one event
+    can carry different dates; the event takes the earliest week of its scopes (the first period
+    it is eligible, ranking_rationale.md 6.1), and a scope snapshot dated after that report date
+    is left out because it holds articles that did not exist yet. Features are frozen at the
+    report date, the Monday after the week, and raters see only articles published before it.
     """
     zone = ZoneInfo(config.pipeline.timezone)
     packs = {pack.domain_id: pack for pack in config.domains if pack.status == "active"}
@@ -85,7 +89,7 @@ def build_pool(
     with engine.connect() as connection:
         rows = connection.execute(
             text(
-                "select sd.story_id, sd.domain_id, sd.relevance, sd.published_date, "
+                "select sd.story_id, sd.domain_id, sd.run_id, sd.relevance, sd.published_date, "
                 "sd.independent_sources, sd.tier, sd.flags, r.started_at "
                 "from story_domains sd join crawl_runs r on r.id = sd.run_id "
                 "where r.fixture = false"
@@ -97,12 +101,16 @@ def build_pool(
                 "d.text from articles a join raw_documents d on d.id = a.id"
             )
         ).all()
+
+    def recency(row: Any) -> tuple[str, str]:
+        # Backfill runs of one period share started_at; run_id breaks the tie so that a
+        # rebuild always picks the same snapshot.
+        return str(row.started_at), str(row.run_id)
+
     latest: dict[tuple[str, str], Any] = {}
     for row in rows:
         key = (row.story_id, row.domain_id)
-        if row.domain_id in packs and (
-            key not in latest or str(row.started_at) > str(latest[key].started_at)
-        ):
+        if row.domain_id in packs and (key not in latest or recency(row) > recency(latest[key])):
             latest[key] = row
     by_story: dict[str, list[Document]] = defaultdict(list)
     for doc in sorted(documents, key=lambda d: (str(d.published_at or "9999"), d.canonical_url)):
@@ -116,25 +124,43 @@ def build_pool(
             )
         )
     first = min(weeks)
-    pool: list[Candidate] = []
-    for (story_id, scope), row in sorted(latest.items()):
+
+    def replay_week(published: date) -> date | None:
+        monday = published - timedelta(days=published.weekday())
+        if monday in weeks:
+            return monday
+        if monday < first and (first + timedelta(days=7) - published).days <= max_age:
+            return first
+        return None
+
+    placed: dict[tuple[str, str], tuple[date, date]] = {}
+    for key, row in sorted(latest.items()):
         try:
             published = date.fromisoformat(str(row.published_date)[:10])
         except ValueError:
             skipped["missing_date"] += 1
             continue
-        monday = published - timedelta(days=published.weekday())
-        if monday in weeks:
-            week = monday
-        elif monday < first and (first + timedelta(days=7) - published).days <= max_age:
-            week = first
-        else:
+        if (own_week := replay_week(published)) is None:
             skipped["outside_replay"] += 1
             continue
+        placed[key] = (published, own_week)
+    event_week: dict[str, date] = {}
+    for (story_id, _), (_, own_week) in placed.items():
+        event_week[story_id] = min(own_week, event_week.get(story_id, own_week))
+    pool: list[Candidate] = []
+    for (story_id, scope), (published, _) in placed.items():
+        row = latest[story_id, scope]
+        week = event_week[story_id]
+        as_of = datetime.combine(week + timedelta(days=7), time(), zone)
         if not by_story.get(story_id):
             skipped["no_documents"] += 1
             continue
-        as_of = datetime.combine(week + timedelta(days=7), time(), zone)
+        available = [doc for doc in by_story[story_id] if before(doc.published, as_of)]
+        # published_date is a UTC date while the report date is local midnight, so an article
+        # from late Sunday UTC can pass the date check yet appear after the report date.
+        if published >= as_of.date() or not available:
+            skipped["published_after_as_of"] += 1
+            continue
         features = ranking_features(
             int(row.relevance),
             datetime.combine(published, time(), zone),
@@ -145,8 +171,20 @@ def build_pool(
             config,
             as_of,
         )
-        pool.append(Candidate(week, scope, story_id, published, features, by_story[story_id]))
+        pool.append(Candidate(week, scope, story_id, published, features, available))
     return pool, skipped
+
+
+def before(published: str, as_of: datetime) -> bool:
+    """True when an article existed at the report date. Undated articles stay: the story is
+    already flagged for its missing date, and dropping them would hide the source."""
+    try:
+        moment = datetime.fromisoformat(published)
+    except ValueError:
+        return True
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment < as_of
 
 
 def documents_for(candidate: Candidate, chars: int, config: Configuration) -> list[dict[str, str]]:

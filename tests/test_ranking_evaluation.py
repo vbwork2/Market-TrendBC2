@@ -1,6 +1,7 @@
 import math
 from datetime import date, timedelta
 from functools import partial
+from itertools import permutations, product
 
 import pytest
 from pydantic import ValidationError
@@ -9,6 +10,7 @@ from bc02.pipeline.ranking_evaluation import (
     RankingItem,
     measure,
     measure_rrf,
+    metrics,
     one_standard_error,
     parse_candidates,
 )
@@ -41,6 +43,41 @@ def sample(weeks: int, reverse_holdout: bool = False) -> list[RankingItem]:
         for scope in sorted(SCOPES)
         for i in range(10)
     ]
+
+
+def plain_err(grades: list[int]) -> float:
+    """ERR@10 of one fixed order, written directly from Chapelle et al. (CIKM 2009)."""
+    total, reach = 0.0, 1.0
+    for rank, grade in enumerate(grades[:10], start=1):
+        stop = (2**grade - 1) / 2**3
+        total += reach * stop / rank
+        reach *= 1 - stop
+    return total
+
+
+def graded(grades: list[int]) -> list[RankingItem]:
+    rows = sample(2)[: len(grades)]
+    return [row.model_copy(update={"grade": g}) for row, g in zip(rows, grades, strict=True)]
+
+
+def test_err_matches_hand_values_for_strict_orders():
+    items = graded([3, 0])
+    assert metrics(items, [2, 1]).err_at_10 == pytest.approx(7 / 8)
+    assert metrics(items, [1, 2]).err_at_10 == pytest.approx(7 / 16)
+    assert metrics(graded([0, 0]), [2, 1]).err_at_10 == 0
+
+
+def test_err_is_the_exact_mean_over_every_order_of_tied_scores():
+    # Blocks of 4, 5 and 3 tied items; the middle block straddles the cutoff at rank 10.
+    grades = [3, 1, 0, 1, 2, 3, 0, 2, 1, 3, 2, 0]
+    scores = [3.0] * 4 + [2.0] * 5 + [1.0] * 3
+    blocks = [grades[:4], grades[4:9], grades[9:]]
+    orders = [
+        [grade for block in choice for grade in block]
+        for choice in product(*(permutations(block) for block in blocks))
+    ]
+    expected = sum(plain_err(order) for order in orders) / len(orders)
+    assert metrics(graded(grades), scores).err_at_10 == pytest.approx(expected, abs=1e-12)
 
 
 def test_metrics_distinguish_high_grades_and_zero_gain():

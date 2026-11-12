@@ -43,6 +43,48 @@ class RankingMetrics(StrictModel):
     precision_at_5: float
     # Expected count under random order within tied scores, so it can be fractional.
     zero_grade_at_5: float
+    err_at_10: float
+
+
+# ERR (Chapelle, Metzler, Zhang & Grinspan, CIKM 2009): a reader scans down the list and stops
+# at an item with probability (2^grade - 1) / 2^max_grade; ERR is the expected 1/rank of the stop.
+ERR_MAX_GRADE = 3
+ERR_DEPTH = 10
+
+
+def stop_probability(grade: int) -> float:
+    return ((1 << grade) - 1) / (1 << ERR_MAX_GRADE)
+
+
+def elementary(values: list[float], depth: int) -> list[float]:
+    """e_0..e_depth: e_j is the sum of products over every j-element subset of values."""
+    sums = [1.0] + [0.0] * depth
+    for value in values:
+        for size in range(depth, 0, -1):
+            sums[size] += sums[size - 1] * value
+    return sums
+
+
+def tied_block_err(grades: list[int], start: int) -> float:
+    """Expected ERR contribution of a tied block at positions start.., given the reader reached it.
+
+    In a uniform random order, the item at slot j is any item x with probability 1/n, and the j
+    items before it are a uniform j-subset of the others. The chance of passing that subset is
+    e_j(continue probabilities of the others) / C(n - 1, j), so the expectation is exact.
+    """
+    count = len(grades)
+    slots = min(count, ERR_DEPTH - start)
+    if slots <= 0:
+        return 0.0
+    total = 0.0
+    for grade, copies in Counter(grades).items():
+        others = list(grades)
+        others.remove(grade)
+        passing = elementary([1 - stop_probability(other) for other in others], slots - 1)
+        for slot in range(slots):
+            reach = passing[slot] / math.comb(count - 1, slot)
+            total += copies / count * stop_probability(grade) * reach / (start + slot + 1)
+    return total
 
 
 def metrics(items: list[RankingItem], scores: list[float]) -> RankingMetrics:
@@ -59,7 +101,8 @@ def metrics(items: list[RankingItem], scores: list[float]) -> RankingMetrics:
     blocks: dict[float, list[int]] = defaultdict(list)
     for item, score in zip(items, scores, strict=True):
         blocks[round(score, 9)].append(item.grade)
-    dcg = useful = zero = 0.0
+    dcg = useful = zero = err = 0.0
+    reach = 1.0  # Chance the reader passes every earlier block without stopping
     position = 0
     for score in sorted(blocks, reverse=True):
         grades = blocks[score]
@@ -68,6 +111,9 @@ def metrics(items: list[RankingItem], scores: list[float]) -> RankingMetrics:
         top = sum(at < 5 for at in span)
         useful += sum(grade >= 2 for grade in grades) / len(grades) * top
         zero += grades.count(0) / len(grades) * top
+        # Passing a whole block does not depend on its inner order, so blocks chain exactly.
+        err += reach * tied_block_err(grades, position)
+        reach *= math.prod(1 - stop_probability(grade) for grade in grades)
         position += len(grades)
     ideal = sum(
         ((1 << grade) - 1) * discount(at)
@@ -77,6 +123,7 @@ def metrics(items: list[RankingItem], scores: list[float]) -> RankingMetrics:
         ndcg_at_10=dcg / ideal if ideal else None,
         precision_at_5=useful / 5,
         zero_grade_at_5=zero,
+        err_at_10=err,
     )
 
 
@@ -201,6 +248,7 @@ def summarize(metrics: dict[Group, RankingMetrics]) -> dict[str, Any]:
         "ndcg_at_10": mean(ndcg) if ndcg else None,
         "precision_at_5": mean(row.precision_at_5 for row in metrics.values()),
         "zero_grade_at_5": sum(row.zero_grade_at_5 for row in metrics.values()),
+        "err_at_10": mean(row.err_at_10 for row in metrics.values()),
     }
 
 

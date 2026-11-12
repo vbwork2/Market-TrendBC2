@@ -11,7 +11,7 @@ Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc 
 | [mvp_status.md](mvp_status.md) | Kiểm tra MVP đã đạt tới đâu, bằng chứng chạy thật, việc còn thiếu, đối soát email | Trạng thái |
 | [open_decisions.md](open_decisions.md) | Tra quyết định đã chốt, chỗ MVP khác BRD, phần chờ phê duyệt và giả định | Quyết định |
 | [requirements_traceability.md](requirements_traceability.md) | Nghiệm thu FR-01–07, D1–D6 | Truy vết |
-| [ranking_rationale.md](ranking_rationale.md) | Hiểu công thức xếp hạng, giao thức E5 và đề xuất trọng số | Nghiên cứu |
+| [ranking_rationale.md](ranking_rationale.md) | Hiểu công thức xếp hạng, giao thức E5, độ đo (NDCG@10, P@5, ERR@10) và kết quả benchmark trọng số | Nghiên cứu |
 | [evaluation_protocol.md](evaluation_protocol.md), [research_plan.md](research_plan.md), [research_evidence.md](research_evidence.md) | Thiết kế thực nghiệm E1–E9, baseline, tài liệu tham khảo | Nghiên cứu, chưa phải yêu cầu đã duyệt |
 | [implementation_instructions.md](implementation_instructions.md), [implementation/](implementation/README.md) | Sửa code theo gói triển khai; hai hướng A (MVP) và B (model local) | Kế hoạch |
 | [eda_plan.md](eda_plan.md), [playwright.md](playwright.md), [web_search_proposal.md](web_search_proposal.md) | EDA chỉ đọc; nguồn `render_js`; đề xuất web search chờ duyệt | Tham chiếu kỹ thuật |

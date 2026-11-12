@@ -247,7 +247,8 @@ của hạng đó tại cấu hình baseline.
 | --- | --- |
 | NDCG@10 | Dùng nhãn người 0–3, gain là `2^grade − 1`, chiết khấu theo vị trí và chuẩn hóa theo thứ tự lý tưởng. Kỳ không có gain dương được ghi N/A. |
 | Precision@5 | Số tin có nhãn người từ 2 trở lên chia 5. |
-| Tin 0 điểm trong top 5 | Đếm tin nhãn 0 theo từng scope để thấy ngay trường hợp tin lệch xuất hiện ở vị trí đọc trước. |
+| ERR@10 (từ 12/11/2026) | [Chapelle, Metzler, Zhang & Grinspan, CIKM 2009](https://doi.org/10.1145/1645953.1646033). Người đọc đi từ trên xuống, dừng ở tin hạng r với xác suất Rᵣ = (2^grade − 1)/2³; ERR = Σᵣ≤₁₀ (1/r)·Rᵣ·Πᵢ<ᵣ(1 − Rᵢ). Tin tệ ở đầu bị phạt nặng. Đồng hạng lấy kỳ vọng chính xác trên mọi thứ tự trong khối (đa thức đối xứng sơ cấp), không lấy mẫu. Trung bình trên mọi danh sách, kể cả danh sách không có gain. |
+| Tin 0 điểm trong top 5 | Chẩn đoán nội bộ, không có nguồn paper và không dùng làm độ đo báo cáo. Đếm tin nhãn 0 theo từng scope để thấy ngay trường hợp tin lệch xuất hiện ở vị trí đọc trước; vẫn là điều kiện chặn trong `ranking-evaluate`. |
 | Krippendorff’s α thứ bậc | Đo đồng thuận giữa hai người trên các tin chấm chung trước phân xử. Dùng để kiểm tra độ nhất quán của nhãn, tính riêng từ phiếu chấm gốc. |
 | ΔNDCG@10 và độ bất định | Ghép cặp trên cùng danh sách tuần × scope, gộp hai scope trong từng tuần khi tính CI 95% bằng bootstrap và p bằng randomization test đổi dấu theo tuần. |
 
@@ -334,15 +335,30 @@ Mỗi nguồn quy về **độ hối tiếc**: phương án kém phương án t�
 chuẩn bootstrap. Chọn phương án có độ hối tiếc **lớn nhất** nhỏ nhất (minimax regret, Savage 1951),
 tức phương án không bị nguồn nào chê nặng. Đồng điểm thì giữ baseline.
 
-| Phương án (R/F/S, hệ số phạt) | Listwise mới | Listwise cũ | Pointwise | Khảo sát cặp | Hối tiếc tối đa |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| **0,70/0,15/0,15, phạt × 0,7** | **0,744** | **0,799** | 0,952 | 0,843 | **1,15** |
-| 0,60/0,20/0,20, phạt × 0,7 | 0,734 | 0,791 | 0,945 | **0,856** | 1,53 |
-| 0,70/0,15/0,15 | 0,735 | 0,793 | 0,946 | 0,833 | 1,60 |
-| Chỉ R | **0,747** | 0,788 | **0,975** | 0,789 | 4,65 |
-| Baseline 0,40/0,30/0,30 | 0,695 | 0,772 | 0,926 | 0,769 | 6,09 |
-| Chia đều 1/3 | 0,690 | 0,752 | 0,922 | 0,769 | 6,09 |
-| BRD V1, không có R | 0,614 | 0,680 | 0,878 | 0,528 | 22,76 |
+Ba độ đo trên pool listwise mới (80 tin), cột còn lại là NDCG@10 và tỷ lệ đoán đúng khảo sát.
+P@5 là trung bình 4 danh sách; "Tin 0 top 5" là tổng kỳ vọng trên 4 danh sách (từ 12/11/2026
+runner xuất thêm `zero_grade_at_5`). Bảng dưới rút gọn; lệnh tái lập cuối mục cho đủ 12 phương án.
+
+| Phương án (R/F/S, hệ số phạt) | NDCG@10 | P@5 | Tin 0 top 5 | Listwise cũ | Pointwise | Khảo sát cặp | Hối tiếc tối đa |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **0,70/0,15/0,15, phạt × 0,7** | **0,744** | **0,84** | **0** | **0,799** | 0,952 | 0,843 | **1,15** |
+| 0,60/0,20/0,20, phạt × 0,7 | 0,734 | **0,84** | **0** | 0,791 | 0,945 | **0,856** | 1,53 |
+| 0,70/0,15/0,15 | 0,735 | **0,84** | **0** | 0,793 | 0,946 | 0,833 | 1,60 |
+| Chỉ R | **0,747** | 0,80 | **0** | 0,788 | **0,975** | 0,789 | 4,65 |
+| Baseline 0,40/0,30/0,30 | 0,695 | 0,77 | 1 | 0,772 | 0,926 | 0,769 | 6,09 |
+| Chia đều 1/3 | 0,690 | 0,77 | 1 | 0,752 | 0,922 | 0,769 | 6,09 |
+| BRD V1, không có R | 0,614 | 0,58 | 1 | 0,680 | 0,878 | 0,528 | 22,76 |
+
+P@5 và số tin 0 trong top 5 bão hòa ở mọi phương án có R ≥ 0,5 (pool mới chỉ có 2 tin nhãn 0),
+nên hai độ đo này chỉ loại được baseline, chia đều và BRD V1; NDCG@10 và khảo sát mới phân biệt
+các phương án còn lại. ERR@10 (thêm 12/11/2026) trên pool mới là 0,586 cho mọi phương án có
+R ≥ 0,5, 0,581 cho baseline, 0,599 cho chỉ R và 0,459 cho BRD V1: ERR dồn trọng số vào một hai
+vị trí đầu, mà ở đó các phương án này đều đặt tin nhãn 2–3, nên cũng chưa phân biệt được.
+
+Khảo sát cặp quy cờ `unreliable_source` thành P = 0,3, cùng thang P đã đóng băng trong ba bộ nhãn
+(trước khi runtime đổi sang 0,07/0,21). Từ 12/11/2026 giá trị này là tham số
+`--survey-unreliable-penalty` (mặc định 0,3) thay vì đọc config runtime; nếu đọc 0,21 từ runtime,
+"phạt × 0,7" của khảo sát thành 0,147 và lệch thang với các bộ nhãn.
 
 Phương án đề xuất hơn baseline ở cả bốn nguồn. Khoảng 90% bootstrap của chênh lệch so với baseline
 đều dương, ví dụ listwise mới +0,049 [+0,011; +0,091]; khảo sát +0,074 [+0,035; +0,109]. Top 5 có
@@ -379,6 +395,65 @@ Lệnh tái lập:
 
 ```powershell
 make ranking-benchmark EVALUATION_ARGS="--labels listwise_new=data/evaluation/e5_llm/listwise_20261110_062502/items.jsonl --labels listwise_old=data/evaluation/e5_llm/listwise_20261110_042836/items.jsonl --labels pointwise_old=data/evaluation/e5_llm/run_20261110_041330/items.jsonl --survey survey_llm=data/evaluation/survey/llm_20261110_033735/responses.csv"
+```
+
+### 6.3. Chạy lại trên 11 tuần, 4 scope (12/11/2026)
+
+Lượt chấm đầu `listwise_20261112_064105` (768 tin, $1,40, α = 0,58) dừng ở bước dò lưới vì
+3/608 sự kiện có ngày đăng khác nhau giữa các scope.
+
+Nguyên nhân và cách sửa: mỗi scope chỉ đưa vào LLM các bài của cụm đủ điều kiện với scope đó,
+và `published_date` là ngày đăng mới nhất trong các bài ấy (`src/bc02/pipeline/process.py`), nên
+cùng sự kiện có thể có ngày khác nhau giữa các scope. `build_pool` từng xếp tuần theo ngày của
+từng scope. Nay mỗi sự kiện nhận tuần sớm nhất trong các scope; snapshot scope ghi ngày sau mốc
+chốt kỳ đó, hoặc chỉ có bài đăng sau mốc chốt, bị loại (`skipped.published_after_as_of`); người
+chấm chỉ thấy bài đăng trước mốc chốt; lượt chạy cùng `started_at` (backfill) được chọn theo
+`run_id` để dựng lại pool luôn cho cùng dataset. `published_date` là ngày UTC còn mốc chốt là
+0 giờ thứ Hai giờ Việt Nam, nên bài đăng từ 17 giờ UTC Chủ nhật bị loại khỏi kỳ trước thay vì
+chuyển sang kỳ sau.
+
+Kết quả hiện hành dùng lượt chấm lại `listwise_20261112_071752` trên pool đã sửa: 861 ứng viên
+(DB có thêm lượt xử lý trong ngày), 9 snapshot loại vì đăng sau mốc chốt, 7 thiếu ngày; danh
+sách 31/08 × `ho_tro_sinh_san` (18 tin) bị loại vì câu trả lời LLM thiếu tin. Còn 843 tin,
+43 danh sách, 31/08–09/11 (tuần 09/11 chưa kết thúc). `gpt-5.4-mini`, prompt `e5-grade-list-v1`,
+77 lượt gọi, $1,12. Nhãn 0/1/2/3 = 128/363/298/54. Krippendorff's α thứ bậc giữa hai vai chấm
+= 0,64, dưới mức 0,667 mà Krippendorff (2004) coi là tối thiểu để rút kết luận tạm. P đóng băng
+theo runtime 0,07/0,21 nên benchmark chạy với `--label-penalty-scale 1.4285714285714286` để quay
+về thang 0,1/0,3 của 12 phương án. Dò lưới của `ranking-llm-label` dừng vì nhiều danh sách có
+dưới 10 tin; benchmark không cần điều kiện này.
+
+| Phương án (R/F/S, phạt) | NDCG@10 | P@5 | ERR@10 | Khảo sát cặp | Hối tiếc tối đa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0,60/0,20/0,20, × 0,7 | 0,854 | 0,750 | 0,657 | **0,856** | **0,01** |
+| **0,70/0,15/0,15, × 0,7 (runtime)** | **0,855** | 0,750 | 0,657 | 0,843 | 0,98 |
+| 0,60/0,15/0,25, × 0,7 | **0,855** | 0,750 | 0,657 | 0,843 | 0,98 |
+| 0,70/0,15/0,15 | **0,855** | 0,750 | 0,657 | 0,833 | 1,64 |
+| Chỉ R | 0,853 | **0,760** | **0,658** | 0,789 | 4,76 |
+| Baseline 0,40/0,30/0,30 | 0,842 | 0,738 | 0,644 | 0,769 | 6,23 |
+| BRD V1, không có R | 0,723 | 0,584 | 0,563 | 0,528 | 23,29 |
+
+Khoảng 95% bootstrap theo danh sách, phân tầng theo scope (Sakai, SIGIR 2006), của phương án
+runtime so với baseline: ΔNDCG@10 [+0,004; +0,023], ΔP@5 [0; +0,026], ΔERR@10 [0; +0,031].
+
+Kết luận:
+
+1. **Ba độ đo không phân biệt được các phương án có R ≥ 0,6.** Phương án runtime cho cùng thứ
+   tự với 0,60/0,20/0,20 × 0,7 ở 39/43 danh sách và với 0,80/0,10/0,10 ở 41/43. R chỉ có bốn mức;
+   khi wR/3 lớn hơn phần F, S và P có thể bù trong một danh sách, thứ tự gần như theo R trước,
+   F/S chỉ phá đồng hạng. Hạng trên bảng đến từ khảo sát cặp, vẫn là dữ liệu cũ ngày 10/11.
+2. **Không đổi trọng số.** Phương án runtime cao nhất về NDCG@10 trên nhãn mới và chỉ kém khảo
+   sát cặp 0,98 sai số chuẩn, trong một sai số chuẩn ở cả hai nguồn. Theo quy tắc một sai số
+   chuẩn (mục 6.1) thì giữ cấu hình đang chạy.
+3. **Phải có R.** BRD V1 kém ở cả ba độ đo, khoảng tin cậy không chứa 0 (ΔNDCG@10
+   [−0,152; −0,087]).
+4. **Hơn baseline 0,40/0,30/0,30 nhưng ít.** ΔNDCG@10 dương có khoảng không chứa 0; ΔP@5 và
+   ΔERR@10 có cận dưới bằng 0. Mức chênh khoảng 0,01 NDCG; chưa có mức cải thiện có ý nghĩa
+   nghiệp vụ được chốt để đánh giá.
+
+Lệnh tái lập:
+
+```powershell
+make ranking-benchmark EVALUATION_ARGS="--labels listwise_2m=data/evaluation/e5_llm/listwise_20261112_071752/items.jsonl --label-penalty-scale 1.4285714285714286 --survey survey_llm=data/evaluation/survey/llm_20261110_033735/responses.csv"
 ```
 
 ## 7. Đoạn giải thích có thể dùng trong báo cáo

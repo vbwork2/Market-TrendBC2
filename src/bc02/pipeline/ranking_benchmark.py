@@ -37,6 +37,10 @@ CANDIDATES: dict[str, Candidate] = {
     "r60_15_25_penalty_70": (0.6, 0.15, 0.25, 0.7),
     "r70_15_15_penalty_70": (0.7, 0.15, 0.15, 0.7),
 }
+# The E5 label sets froze P with the penalties before 10/11/2026 (tier C 0.1, unreliable 0.3).
+# Survey choices must use the same base, otherwise a penalty scale such as 0.7 would mean a
+# different absolute penalty on the survey than on the graded lists.
+LABEL_UNRELIABLE_PENALTY = 0.3
 Lists = dict[tuple[str, str], list[RankingItem]]
 Choice = tuple[list[float], list[float], bool]
 
@@ -45,8 +49,9 @@ def score(candidate: Candidate, r: float, f: float, s: float, p: float) -> float
     return candidate[0] * r + candidate[1] * f + candidate[2] * s - candidate[3] * p
 
 
-def list_score(lists: Lists, candidate: Candidate) -> tuple[float, float]:
-    """Mean tie-aware NDCG@10 and precision@5 over lists with at least one positive grade."""
+def list_score(lists: Lists, candidate: Candidate) -> tuple[float, float, float, float]:
+    """Mean tie-aware NDCG@10 over lists with a positive grade, mean P@5, mean ERR@10 and the
+    total zero grades expected in the top 5 of all lists."""
     rows = [
         metrics(
             group,
@@ -58,7 +63,12 @@ def list_score(lists: Lists, candidate: Candidate) -> tuple[float, float]:
         for group in lists.values()
     ]
     ndcg = [row.ndcg_at_10 for row in rows if row.ndcg_at_10 is not None]
-    return (mean(ndcg) if ndcg else 0.0), mean(row.precision_at_5 for row in rows)
+    return (
+        (mean(ndcg) if ndcg else 0.0),
+        mean(row.precision_at_5 for row in rows),
+        mean(row.err_at_10 for row in rows),
+        sum(row.zero_grade_at_5 for row in rows),
+    )
 
 
 def choice_score(choices: list[Choice], candidate: Candidate) -> float:
@@ -80,7 +90,8 @@ def benchmark(
     rng = random.Random(seed)
     sources: dict[str, dict[str, Any]] = {}
     for name, lists in label_sets.items():
-        point = {key: list_score(lists, value)[0] for key, value in CANDIDATES.items()}
+        full = {key: list_score(lists, value) for key, value in CANDIDATES.items()}
+        point = {key: value[0] for key, value in full.items()}
         draws = []
         for _ in range(samples):
             sample = {key: rng.choices(group, k=len(group)) for key, group in lists.items()}
@@ -89,9 +100,10 @@ def benchmark(
             "metric": "ndcg_at_10",
             "units": sum(len(group) for group in lists.values()),
             "scores": point,
-            "precision_at_5": {
-                key: list_score(lists, value)[1] for key, value in CANDIDATES.items()
-            },
+            "precision_at_5": {key: value[1] for key, value in full.items()},
+            "err_at_10": {key: value[2] for key, value in full.items()},
+            # Diagnostic only, not a published measure: expected grade-0 items in the top 5.
+            "zero_grade_at_5": {key: value[3] for key, value in full.items()},
             "draws": draws,
         }
     for name, by_respondent in surveys.items():
@@ -144,30 +156,37 @@ def benchmark(
     }
 
 
-def read_lists(path: Path) -> Lists:
+def read_lists(path: Path, penalty_scale: float = 1.0) -> Lists:
+    """Graded lists by week and scope. penalty_scale rescales frozen P to the candidates' base:
+    a label set frozen with runtime 0.07/0.21 needs 1/0.7 to return to 0.1/0.3."""
     adapter = TypeAdapter(RankingItem)
     lists: Lists = defaultdict(list)
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             item = adapter.validate_json(line)
+            item = item.model_copy(update={"penalty": item.penalty * penalty_scale})
             lists[item.week.isoformat(), item.scope].append(item)
     return dict(lists)
 
 
-def read_survey(tasks_path: Path, responses_path: Path) -> dict[str, list[Choice]]:
-    """Survey choices as runtime signals, using the production half-life, saturation and P."""
+def read_survey(
+    tasks_path: Path,
+    responses_path: Path,
+    unreliable_penalty: float = LABEL_UNRELIABLE_PENALTY,
+) -> dict[str, list[Choice]]:
+    """Survey choices as signals, with the production half-life and saturation. The penalty
+    base is explicit, not the runtime one, so it matches the P frozen in the label sets."""
     config = load_config()
     half_lives = {pack.ranking.half_life_days for pack in config.domains if pack.status == "active"}
     if len(half_lives) != 1:
         raise ValueError("The benchmark needs one common half-life across active scopes")
     ranking = config.pipeline.ranking
-    unreliable = float(ranking["penalties"]["unreliable_source"])
     tasks = read_tasks(tasks_path)
     by_respondent: dict[str, list[Choice]] = defaultdict(list)
 
     def signals(profile: Any) -> list[float]:
         r, f, s, flag = features(profile, half_lives.copy().pop(), ranking["source_saturation"])
-        return [r, f, s, flag * unreliable]
+        return [r, f, s, flag * unreliable_penalty]
 
     for row in read_responses(responses_path, tasks):
         task = tasks[row["key"]]
@@ -189,15 +208,30 @@ def main() -> None:
     parser.add_argument(
         "--survey-tasks", type=Path, default=Path("data/evaluation/survey/tasks.csv")
     )
+    parser.add_argument(
+        "--survey-unreliable-penalty",
+        type=float,
+        default=LABEL_UNRELIABLE_PENALTY,
+        help="Unreliable-source penalty for survey profiles; keep equal to the label sets' base",
+    )
+    parser.add_argument(
+        "--label-penalty-scale",
+        type=float,
+        default=1.0,
+        help="Multiply every label set's frozen P, e.g. 1.4286 for sets frozen with 0.07/0.21",
+    )
     args = parser.parse_args()
     try:
         if not args.labels and not args.survey:
             raise ValueError("Give at least one --labels or --survey source")
         settings = load_config().pipeline.evaluation
         result = benchmark(
-            {name: read_lists(path) for name, path in named(args.labels).items()},
             {
-                name: read_survey(args.survey_tasks, path)
+                name: read_lists(path, args.label_penalty_scale)
+                for name, path in named(args.labels).items()
+            },
+            {
+                name: read_survey(args.survey_tasks, path, args.survey_unreliable_penalty)
                 for name, path in named(args.survey).items()
             },
             seed=settings.random_seed,

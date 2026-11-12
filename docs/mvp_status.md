@@ -172,9 +172,10 @@ dữ liệu thật). Áp các luật code mới lên kỳ đang xuất bản (ch
 | --- | --- | --- |
 | P0 | Nguồn cộng đồng đúng chủ đề ở cữ, hoặc xem lại điều kiện 4 luồng | Người dùng |
 | P0 | Hai kỳ thật liên tiếp qua gate | Chăm sóc sau sinh: 1/2; Ở cữ: sau P0 trên |
-| P1 | Đổi trọng số ranking theo [đề xuất](ranking_rationale.md#62-kết-quả-đến-10112026-và-đề-xuất-trọng-số) | Người dùng / BO (D3) |
+| P1 | Xác nhận D3 cho trọng số ranking đang chạy (0,7/0,15/0,15, phạt 0,07/0,21). Benchmark 12/11 trên 2 tháng, nhãn LLM: giữ cấu hình, ba độ đo không tách được các phương án R ≥ 0,6 ([kết quả](ranking_rationale.md#63-chạy-lại-trên-11-tuần-4-scope-12112026)) | BO (D3), cần nhãn người |
 | P1 | `prefilter.min_chars` 200 ký tự đếm như nhau cho mọi ngôn ngữ; bài tiếng Trung/Nhật/Hàn ngắn hơn bài tiếng Việt cùng nội dung nên dễ bị loại | Cần số đo trước khi đổi |
 | P1 | SMTP, danh sách người nhận, mẫu cột (D2, D5) | BO, IT |
+| P1 | `published_date` lưu ngày UTC (`process.py`) trong khi kỳ chốt 0 giờ thứ Hai giờ Việt Nam: bài đăng 0–7 giờ sáng hiện lùi một ngày | Người dùng (đổi luồng xử lý) |
 | P2 | Nhãn người để đo lọc, gộp, ranking; điều khoản nguồn cộng đồng; FR-04 | Khối Kinh doanh, DPO |
 
 ## Quy trình đối soát email

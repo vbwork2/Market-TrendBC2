@@ -437,7 +437,8 @@ ranking_labels:
   excerpt_chars: 2500            # Ký tự mỗi bài gửi người chấm
   max_documents: 3               # Số bài tối đa của một tin
   max_output_tokens: 800
-  max_cost_usd: 1
+  # 1 -> 2 (12/11/2026, người dùng duyệt): chấm listwise 11 tuần × 4 scope, ước tính ~$1,5.
+  max_cost_usd: 2
   prompt_version: e5-grade-v1
   # --mode listwise: mỗi lượt gọi chấm cả danh sách tuần × scope, thứ tự xáo riêng cho từng vai.
   listwise_excerpt_chars: 700
