@@ -241,7 +241,7 @@ def test_report_keeps_published_period_when_latest_is_held_and_does_not_send(eng
     bundle = published_report(engine, load_config())
     assert bundle.periods == first.periods and set(bundle.periods.values()) == {published}
     book = load_workbook(BytesIO(bundle.workbook))
-    assert book.sheetnames == ["Danh sách tin", "Tổng hợp kỳ", "Số liệu thị trường"]
+    assert book.sheetnames == ["Danh sách tin", "Tổng hợp kỳ", "Số liệu thị trường", "Thực thể"]
     assert book.worksheets[0].max_row == bundle.stories + 2
     message = BytesParser(policy=policy.default).parsebytes(bundle.email)
     assert not message.get("To")

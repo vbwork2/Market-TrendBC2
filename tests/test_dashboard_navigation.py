@@ -18,7 +18,10 @@ pytestmark = pytest.mark.usefixtures("legacy_dashboard")
 
 def open_app(engine, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    # The default start page is Tổng quan nhanh since 19/11/2026; start these checks at Giới thiệu.
+    app.query_params["page"] = "Giới thiệu"
+    return app.run()
 
 
 def test_each_page_has_one_title_and_the_sidebar_only_navigates(engine, monkeypatch):

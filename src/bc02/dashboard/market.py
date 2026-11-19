@@ -6,17 +6,24 @@ from typing import Any
 import streamlit as st
 from sqlalchemy import Engine
 
+from bc02.assistant.digest import Digest, absence_digest, aware, record_visit
+from bc02.assistant.profile import Profile
+from bc02.assistant.watch import pending
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
 from bc02.dashboard.briefs import select_item
 from bc02.dashboard.chat import hand_off
-from bc02.dashboard.profile import configure_filters, reader_profile
+from bc02.dashboard.profile import configure_filters, current_user, reader_profile
 from bc02.dashboard.stories import normalized
+from bc02.dashboard.time_display import display_time
+from bc02.db.models import utcnow
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.entities import load_entities
 from bc02.pipeline.insights import (
     FACT_KINDS,
     SIGNAL_NOTE,
     coverage,
+    evidence_text,
     fact_changes,
     fact_rows,
     report_signals,
@@ -25,6 +32,7 @@ from bc02.pipeline.topic_profiles import Row, story_version
 from bc02.pipeline.trends import week_range
 
 Navigate = Callable[[str], None]
+StoryActions = Callable[[Row, str], None]
 SOURCE_NOTE = (
     "Số liệu do AI trích từ bài gốc, đã qua bước kiểm chứng của từng tin. Hệ thống không quy "
     "đổi tiền tệ và không gộp các đơn vị hoặc thời điểm khác nhau."
@@ -45,11 +53,12 @@ def ask_fact(fact: Row, row: Row, navigate: Navigate) -> None:
     navigate("Hỏi đáp")
 
 
-def table_rows(facts: list[Row]) -> list[dict[str, Any]]:
+def table_rows(facts: list[Row], *, show_entities: bool = True) -> list[dict[str, Any]]:
     return [
         {
             "Loại": fact["kind_label"],
             "Thực thể": fact["entity"],
+            **({"Thực thể chuẩn": fact.get("entity_name", "")} if show_entities else {}),
             "Giá trị": fact["value"],
             "Đơn vị": fact["unit"],
             "Thời điểm áp dụng": fact["as_of"],
@@ -59,6 +68,7 @@ def table_rows(facts: list[Row]) -> list[dict[str, Any]]:
             "Kỳ": week_range(fact["week"]),
             "Nguồn": fact["url"],
             "Cần kiểm tra": "Có" if fact["flagged"] or fact["incomplete"] else "",
+            "Mức bằng chứng": fact["evidence"],
         }
         for fact in facts
     ]
@@ -80,14 +90,53 @@ def change_rows(changes: list[Row]) -> list[dict[str, Any]]:
             "Đơn vị": change["unit"],
             "Chiều": change["direction"] or "Không so sánh số",
             "Nguồn mới": change["row"]["links"][0] if change["row"]["links"] else "",
+            "Mức bằng chứng": evidence_text(change["row"]),
+            "Cần kiểm tra": "Có" if change["row"]["flags"] else "",
         }
         for change in changes
     ]
 
 
-def render_signals(rows: list[Row], config: Configuration, assistant: Engine | None = None) -> None:
+def signal_card(
+    item: Row,
+    key: str,
+    names: dict[str, str],
+    row: Row,
+    assistant: Engine | None,
+    actions: StoryActions | None,
+) -> None:
+    """One notable item with its certainty, evidence level, gaps and source links."""
+    with st.container(key=key, border=True):
+        st.caption(
+            f"{item['kind']} · {names.get(item['domain_id'], item['domain_id'])} · "
+            f"{item['country']} · Tuần {week_range(item['week'])}"
+        )
+        st.text(item["headline"])
+        details = [f"Độ chắc: {item['certainty']}", f"Mức bằng chứng: {item['evidence']}"]
+        if item["roles"]:
+            details.append("Nhóm nguồn: " + ", ".join(item["roles"]))
+        if item["gap"]:
+            details.append(f"Còn thiếu: {item['gap']}")
+        st.caption(" · ".join(details))
+        with st.container(horizontal=True):
+            for number, url in enumerate(item["links"][:3], 1):
+                st.link_button(f"Mở nguồn {number}", url)
+            if actions is not None:
+                actions(row, key)
+            if st.button("Thêm vào bản tổng hợp", key=f"{key}-add"):
+                select_item(row, item["kind"], assistant)
+                st.success("Đã thêm vào bản nháp.")
+
+
+def render_signals(
+    rows: list[Row],
+    config: Configuration,
+    assistant: Engine | None = None,
+    *,
+    actions: StoryActions | None = None,
+) -> None:
     """Rule-based notable items of the latest week; the same list goes to Excel and email."""
-    signals = report_signals(rows, config)
+    signals = report_signals(rows, config, entities=load_entities(config))
     names = {pack.domain_id: pack.name for pack in config.domains}
     versions = {story_version(row): row for row in rows}
     st.subheader("Điều đáng chú ý")
@@ -96,24 +145,75 @@ def render_signals(rows: list[Row], config: Configuration, assistant: Engine | N
         st.info("Kỳ mới nhất của các scope chưa có mục nào đạt các quy tắc trên.")
         return
     for index, item in enumerate(signals):
-        with st.container(key=f"signal-{index}", border=True):
+        signal_card(item, f"signal-{index}", names, versions[item["version"]], assistant, actions)
+
+
+def mark_digest_seen(user: str) -> None:
+    st.session_state[f"digest-seen-{user}"] = True
+
+
+def absence_text(digest: Digest, timezone: str, answered: int) -> str:
+    hours = int(digest.absence.total_seconds() // 3600)
+    away = f"{hours // 24} ngày" if hours >= 24 else f"{hours} giờ"
+    return (
+        f"Bạn vắng {away}. Từ {display_time(digest.since.isoformat(), timezone)}: "
+        f"{digest.stories} tin mới, {digest.changes} số liệu thay đổi, "
+        f"{answered} câu hỏi đã có câu trả lời."
+    )
+
+
+def render_digest(
+    rows: list[Row],
+    config: Configuration,
+    assistant: Engine | None,
+    profile: Profile | None,
+    *,
+    title: str = "Có gì mới cho bạn",
+    actions: StoryActions | None = None,
+) -> None:
+    """A2 "Có gì mới cho bạn": shown once per absence, above the notable items."""
+    user = current_user()
+    if assistant is None or not user or st.session_state.get(f"digest-seen-{user}"):
+        return
+    visit = f"visit-{user}"
+    if visit not in st.session_state:
+        # A rerun in the same session must not move the stored visit again.
+        at = utcnow()
+        st.session_state[visit] = (record_visit(assistant, user, at), at)
+    all_key = f"digest-all-{user}"
+    show_all = st.session_state.get(all_key, False)
+    since, at = st.session_state[visit]
+    digest = absence_digest(rows, config, None if show_all else profile, since, at)
+    if digest is None:
+        return
+    names = {pack.domain_id: pack.name for pack in config.domains}
+    versions = {story_version(row): row for row in rows}
+    count = sum(
+        (answered := aware(item.answered_at)) is not None and digest.since < answered <= at
+        for item in pending(assistant, user)
+    )
+    with st.container(key="section-digest", border=True):
+        st.subheader(title)
+        st.text(absence_text(digest, config.pipeline.timezone, count))
+        if digest.by_week:
             st.caption(
-                f"{item['kind']} · {names.get(item['domain_id'], item['domain_id'])} · "
-                f"{item['country']} · Tuần {week_range(item['week'])}"
+                "Theo tuần kỳ: một số kỳ chưa ghi giờ xuất bản thực tế nên được so theo tuần."
             )
-            st.text(item["headline"])
-            details = [f"Độ chắc: {item['certainty']}"]
-            if item["roles"]:
-                details.append("Nhóm nguồn: " + ", ".join(item["roles"]))
-            if item["gap"]:
-                details.append(f"Còn thiếu: {item['gap']}")
-            st.caption(" · ".join(details))
-            with st.container(horizontal=True):
-                for number, url in enumerate(item["links"][:3], 1):
-                    st.link_button(f"Mở nguồn {number}", url)
-                if st.button("Thêm vào bản tổng hợp", key=f"signal-add-{index}"):
-                    select_item(versions[item["version"]], item["kind"], assistant)
-                    st.success("Đã thêm vào bản nháp.")
+        if digest.filtered_out:
+            st.info("Không có thay đổi trong phần bạn quan tâm.")
+            st.button(
+                "Xem tất cả cập nhật",
+                key="digest-show-all",
+                on_click=st.session_state.__setitem__,
+                args=(all_key, True),
+            )
+        elif not digest.items:
+            st.caption("Các kỳ mới chưa có mục nào đạt quy tắc của Điều đáng chú ý.")
+        for index, item in enumerate(digest.items):
+            signal_card(
+                item, f"digest-{index}", names, versions[item["version"]], assistant, actions
+            )
+        st.button("Đã xem", key="digest-seen", on_click=mark_digest_seen, args=(user,))
 
 
 def render_market(
@@ -138,7 +238,8 @@ def render_market(
         )
     current_only = st.toggle("Chỉ kỳ đang hiển thị của mỗi scope", key="market_current")
     scoped = [row for row in rows if row["current"]] if current_only else rows
-    facts = fact_rows(scoped, names)
+    entities = load_entities(config)
+    facts = fact_rows(scoped, names, entities)
     if not facts:
         st.info(
             "Chưa có số liệu đã kiểm chứng trong các kỳ đã xuất bản. Số liệu xuất hiện khi tin "
@@ -155,6 +256,18 @@ def render_market(
             sorted({fact["country"] for fact in facts} | set(profile.countries if profile else [])),
             key="market_country",
         )
+        entity_names = {entity.id: entity.name for entity in entities.entities}
+        chosen_entities = (
+            st.multiselect(
+                "Thực thể",
+                list(entity_names),
+                format_func=entity_names.__getitem__,
+                key="market_entity",
+                placeholder="Tất cả",
+            )
+            if entity_names
+            else []
+        )
     query = st.text_input("Tìm theo thực thể, giá trị hoặc tiêu đề tin", key="market_query")
     terms = normalized(query).split()
     shown = [
@@ -163,8 +276,12 @@ def render_market(
         if (not scope or fact["domain_id"] in scope)
         and (not kinds or fact["kind_label"] in kinds)
         and (not countries or fact["country"] in countries)
+        and (not chosen_entities or fact.get("entity_id") in chosen_entities)
         and all(
-            term in normalized(f"{fact['entity']} {fact['value']} {fact['title']}")
+            term
+            in normalized(
+                f"{fact['entity']} {fact.get('entity_name', '')} {fact['value']} {fact['title']}"
+            )
             for term in terms
         )
     ]
@@ -187,10 +304,11 @@ def render_market(
     st.dataframe(matrix, hide_index=True, key="market-coverage")
     changed = [
         change
-        for change in fact_changes(rows, names)
+        for change in fact_changes(rows, names, entities=entities)
         if (not scope or change["domain_id"] in scope)
         and (not kinds or change["kind_label"] in kinds)
         and (not countries or change["country"] in countries)
+        and (not chosen_entities or change.get("entity_id") in chosen_entities)
     ]
     st.subheader("Số liệu thay đổi giữa các kỳ")
     st.caption(
@@ -211,7 +329,7 @@ def render_market(
     st.subheader("Bảng số liệu")
     st.caption("Chọn một dòng để thêm tin vào bản tổng hợp hoặc hỏi tiếp.")
     event = st.dataframe(
-        table_rows(shown),
+        table_rows(shown, show_entities=bool(entities.entities)),
         hide_index=True,
         column_config={"Nguồn": st.column_config.LinkColumn("Nguồn", display_text="Mở nguồn")},
         on_select="rerun",

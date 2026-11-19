@@ -1,12 +1,21 @@
 """Session-only context and deterministic interpretation of explicit time references."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from bc02.pipeline.topic_profiles import StoryVersion
 from bc02.pipeline.trends import week_start
+
+DATE_TEXT = r"\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}/\d{4}"
+REPORT_DATE = rf"(?:{DATE_TEXT}|\d{{1,2}}/\d{{1,2}})"
+REPORT_WEEK = r"(?:tuần|kỳ|kì)(?: bắt đầu)?"
+REPORT_DATES = re.compile(
+    rf"\b{REPORT_WEEK} ({REPORT_DATE}"
+    rf"(?:\s*(?:,|và|đến|tới)\s*(?:{REPORT_WEEK} )?{REPORT_DATE})*)\b"
+)
 
 
 @dataclass(frozen=True)
@@ -24,11 +33,19 @@ class ChatContext:
 
 def calendar_period(question: str, today: date) -> tuple[str, tuple[str, ...]]:
     text = question.casefold()
-    if re.search(r"\b(?:tuần|kỳ|kì) trước\b", text) and re.search(r"\b(?:tuần|kỳ|kì) này\b", text):
+    previous = re.search(r"\b(?:tuần|kỳ|kì) trước\b", text)
+    current = re.search(r"\b(?:tuần|kỳ|kì) này\b", text)
+    if previous and current:
         return "calendar", (week_start(today - timedelta(days=7)), week_start(today))
-    if re.search(r"\b(?:tuần|kỳ|kì) trước\b", text):
+    if previous:
         return "calendar", (week_start(today - timedelta(days=7)),)
-    if re.search(r"\b(?:tuần|kỳ|kì) này\b", text):
+    if current:
+        if match := re.search(rf"\b(?:tuần|kỳ|kì) bắt đầu ({DATE_TEXT})\b", text):
+            try:
+                start = _parse_date(match[1])
+            except ValueError:
+                return "", ()
+            return ("calendar", (start.isoformat(),)) if start.weekday() == 0 else ("", ())
         return "calendar", (week_start(today),)
     if match := re.search(r"\b(\d{1,2}) tuần (?:qua|gần đây|gần nhất)\b", text):
         return "calendar", tuple(
@@ -39,19 +56,47 @@ def calendar_period(question: str, today: date) -> tuple[str, tuple[str, ...]]:
     return "", ()
 
 
+def _parse_date(value: str) -> date:
+    if "/" in value:
+        return datetime.strptime(value, "%d/%m/%Y").date()
+    return date.fromisoformat(value)
+
+
+def explicit_report_weeks(
+    question: str, today: date, available_weeks: Iterable[str]
+) -> tuple[str, ...]:
+    """Read Monday dates attached to report periods, with no expansion outside known weeks."""
+    weeks: set[str] = set()
+    for match in REPORT_DATES.finditer(question.casefold()):
+        date_texts = re.findall(REPORT_DATE, match[1])
+        full_dates = [value for value in date_texts if value.count("/") != 1]
+        try:
+            year = _parse_date(full_dates[-1]).year if full_dates else today.year
+            dates = [
+                _parse_date(f"{value}/{year}" if value.count("/") == 1 else value)
+                for value in date_texts
+            ]
+        except ValueError:
+            continue
+        if any(value.weekday() != 0 for value in dates):
+            continue
+        selected = [value.isoformat() for value in dates]
+        weeks.update(selected)
+        if re.search(r"\b(?:đến|tới)\b", match[1]) and len(selected) == 2:
+            start, end = selected
+            weeks.update(week for week in available_weeks if start < week < end)
+    return tuple(sorted(weeks))
+
+
 def historical_cutoff(question: str, timezone: str) -> datetime | None:
     match = re.search(
-        r"(?:đã biết|tại thời điểm|tính đến).*?\b(\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}/\d{4})\b",
+        rf"(?:đã biết|tại thời điểm|tính đến).*?\b({DATE_TEXT})\b",
         question.casefold(),
     )
     if not match:
         return None
     try:
-        value = (
-            datetime.strptime(match[1], "%d/%m/%Y").date()
-            if "/" in match[1]
-            else date.fromisoformat(match[1])
-        )
+        value = _parse_date(match[1])
     except ValueError:
         return None
     return datetime.combine(value, time.max, ZoneInfo(timezone))

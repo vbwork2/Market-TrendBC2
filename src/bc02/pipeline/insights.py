@@ -5,17 +5,24 @@ calls a model, and nothing reads article text. Flow views describe the observed 
 order of a story's sources; they never claim that one source caused or copied another.
 """
 
+from __future__ import annotations
+
 import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from datetime import date
-from typing import Any
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from bc02.config import Configuration
 from bc02.pipeline.discourse import load_codebook
 from bc02.pipeline.topic_profiles import Row, catalogue, day, story_version, timeline_date
 from bc02.pipeline.trends import unique_rows, week_range, week_start
+
+if TYPE_CHECKING:
+    from bc02.pipeline.entities import EntityCatalog
 
 # Labels for the Fact.kind values allowed by the enrichment schema in adapters/clients.py.
 FACT_KINDS = {
@@ -34,10 +41,67 @@ SIGNAL_NOTE = (
     "giá hoặc chính sách mới, chủ đề có nhiều tin mới. Không phải đánh giá tác động hay "
     "khuyến nghị."
 )
+# Kind of sources behind a story, assigned by code from source roles and flags (19/11/2026).
+# A level describes the sources, not whether the content is true.
+EVIDENCE_LEVELS = {
+    "E0": "Cần thận trọng",
+    "E1": "Một nguồn",
+    "E2": "Nhiều nguồn",
+    "E3": "Chính thức",
+    "E4": "Nghiên cứu",
+}
 
 
 def trail_of(row: Row) -> list[Row]:
     return list(row.get("trail", []))
+
+
+@dataclass(frozen=True)
+class EvidenceLevel:
+    code: str
+    label: str
+    reason: str
+
+
+def evidence_level(row: Row) -> EvidenceLevel:
+    """Classify the published sources using roles assigned by the codebook."""
+    trail = trail_of(row)
+    source_roles = {step["role"] for step in trail}
+    sources = int(row.get("independent_sources", 0))
+    if "unreliable_source" in row.get("flags", []):
+        code, reason = "E0", "Nghi quảng cáo trá hình hoặc kiêng cữ dân gian"
+    elif source_roles == {"community"} and len(trail) == len(row.get("links", [])):
+        code, reason = "E0", "Chỉ có bài cộng đồng công khai"
+    elif "official" in source_roles:
+        code, reason = "E3", "Có nguồn từ cơ quan công quyền"
+    elif "peer_reviewed" in source_roles:
+        code, reason = "E4", "Có nguồn nghiên cứu đã qua phản biện"
+    elif "research" in source_roles:
+        code, reason = "E4", "Có nguồn nghiên cứu hoặc báo cáo thị trường"
+    elif sources > 1:
+        code, reason = "E2", f"{sources} nguồn độc lập"
+    else:
+        code = "E1"
+        reason = (
+            "Có một nguồn độc lập"
+            if source_roles - {"unclear"} and sources == 1
+            else "Thiếu thông tin nguồn"
+        )
+    return EvidenceLevel(code, EVIDENCE_LEVELS[code], reason)
+
+
+def evidence_text(row: Row) -> str:
+    level = evidence_level(row)
+    return f"{level.code} {level.label} ({level.reason})"
+
+
+def published_after(row: Row, since: datetime) -> bool:
+    """Snapshot published after `since`; snapshots without a publication time compare by week."""
+    published = row.get("snapshot_published_at")
+    if not published:
+        return str(row["week"]) > week_start(since.date())
+    moment = datetime.fromisoformat(published)
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)) > since
 
 
 def latest_versions(rows: Iterable[Row]) -> list[Row]:
@@ -54,11 +118,14 @@ def latest_versions(rows: Iterable[Row]) -> list[Row]:
     return list(latest.values())
 
 
-def fact_rows(rows: Iterable[Row], scope_names: Mapping[str, str]) -> list[Row]:
+def fact_rows(
+    rows: Iterable[Row], scope_names: Mapping[str, str], entities: EntityCatalog | None = None
+) -> list[Row]:
     """Flatten verified facts of the latest version of each story into table rows."""
     result = []
     for row in latest_versions(rows):
         for fact in row.get("facts", []):
+            entity = entities.canonical(fact["entity"], row["country"]) if entities else None
             result.append(
                 {
                     "kind": fact["kind"],
@@ -76,7 +143,9 @@ def fact_rows(rows: Iterable[Row], scope_names: Mapping[str, str]) -> list[Row]:
                     "published_date": row["published_date"],
                     "incomplete": MISSING in (fact["unit"], fact["as_of"], fact["value"]),
                     "flagged": bool(row["flags"]),
+                    "evidence": evidence_text(row),
                     "version": story_version(row),
+                    **({"entity_id": entity.id, "entity_name": entity.name} if entity else {}),
                 }
             )
     return sorted(result, key=lambda item: (item["kind_label"], item["country"], item["entity"]))
@@ -221,12 +290,52 @@ def numeric(value: str) -> int | None:
     return None
 
 
-def fact_changes(rows: Iterable[Row], scope_names: Mapping[str, str]) -> list[Row]:
+def fact_key(row: Row, fact: Row, entities: EntityCatalog | None = None) -> tuple[str, ...]:
+    entity = entities.canonical(fact["entity"], row["country"]) if entities else None
+    return (
+        row["domain_id"],
+        row["country"],
+        fact["kind"],
+        f"id:{entity.id}" if entity else plain(fact["entity"]),
+        plain(fact["unit"]),
+    )
+
+
+def new_fact_count(
+    rows: list[Row],
+    current: list[Row],
+    entities: EntityCatalog | None = None,
+) -> int:
+    """Count verified fact keys first seen in each scope's currently published week."""
+    weeks = {row["domain_id"]: row["week"] for row in current}
+    prior = {
+        fact_key(row, fact, entities)
+        for row in unique_rows(rows)
+        if row["domain_id"] in weeks and row["week"] < weeks[row["domain_id"]]
+        for fact in row.get("facts", [])
+        if fact["value"] != MISSING
+    }
+    present = {
+        fact_key(row, fact, entities)
+        for row in current
+        for fact in row.get("facts", [])
+        if fact["value"] != MISSING
+    }
+    return len(present - prior)
+
+
+def fact_changes(
+    rows: Iterable[Row],
+    scope_names: Mapping[str, str],
+    since: datetime | None = None,
+    *,
+    entities: EntityCatalog | None = None,
+) -> list[Row]:
     """Facts whose value differs from the previous published week of the same scope.
 
     A fact matches another when scope, country, kind, entity and unit are the same after
-    normalization. Only keys seen in the latest week of their scope are reported, and a
-    direction is given only when both sides are single whole numbers in the same unit.
+    normalization. Report the latest week per scope by default, or all weeks published
+    after `since`. Give a direction only for two single whole numbers in the same unit.
     """
     snapshots = unique_rows(list(rows))
     latest_week: dict[str, str] = {}
@@ -237,21 +346,20 @@ def fact_changes(rows: Iterable[Row], scope_names: Mapping[str, str]) -> list[Ro
         for fact in row.get("facts", []):
             if fact["value"] == MISSING:
                 continue
-            key: tuple[str, ...] = (
-                row["domain_id"],
-                row["country"],
-                fact["kind"],
-                plain(fact["entity"]),
-                plain(fact["unit"]),
-            )
+            key = fact_key(row, fact, entities)
             observed.setdefault(key, {}).setdefault(row["week"], []).append((fact, row))
-    result = []
+    comparisons = []
     for key, weeks in observed.items():
-        last = max(weeks)
-        earlier = [week for week in weeks if week < last]
-        if last != latest_week[key[0]] or not earlier:
-            continue
-        previous = max(earlier)
+        ordered = sorted(weeks)
+        for previous, last in zip(ordered, ordered[1:], strict=False):
+            if since is None:
+                include = last == latest_week[key[0]]
+            else:
+                include = published_after(weeks[last][0][1], since)
+            if include:
+                comparisons.append((weeks, previous, last))
+    result = []
+    for weeks, previous, last in comparisons:
         after = sorted({fact["value"] for fact, _ in weeks[last]})
         before = sorted({fact["value"] for fact, _ in weeks[previous]})
         if after == before:
@@ -263,11 +371,13 @@ def fact_changes(rows: Iterable[Row], scope_names: Mapping[str, str]) -> list[Ro
                 direction = "tăng" if new > old else "giảm"
         fact, row = weeks[last][0]
         prior_fact, prior = weeks[previous][0]
+        entity = entities.canonical(fact["entity"], row["country"]) if entities else None
         result.append(
             {
                 "kind": fact["kind"],
                 "kind_label": FACT_KINDS.get(fact["kind"], fact["kind"]),
-                "entity": fact["entity"],
+                "entity": entity.name if entity else fact["entity"],
+                **({"entity_id": entity.id} if entity else {}),
                 "unit": fact["unit"],
                 "country": row["country"],
                 "domain_id": row["domain_id"],
@@ -303,26 +413,30 @@ def signal(kind: str, headline: str, row: Row, roles: Mapping[str, str], gap: st
         "country": row["country"],
         "week": row["week"],
         "certainty": certainty(row),
+        "evidence": evidence_text(row),
         "roles": sorted({roles.get(step["role"], step["role"]) for step in trail_of(row)}),
         "gap": gap,
         "version": story_version(row),
     }
 
 
-def weekly_signals(
-    rows: list[Row],
-    scope_names: Mapping[str, str],
-    topic_names: Mapping[str, str],
-    roles: Mapping[str, str],
-    limit: int,
-) -> list[Row]:
-    """Rule-based notable items of the latest published week of each scope.
+def latest_new(rows: list[Row], since: datetime | None = None) -> list[Row]:
+    """Stories first seen in the latest published week of their scope, best score first.
 
-    Order: changed facts, new stories carried by several source groups or independent
-    sources, new price or policy facts, then the topic with the most new stories. Each story
-    appears at most once. Nothing is inferred beyond the published fields.
+    With `since`, include first appearances from every week published after that moment.
     """
     snapshots = unique_rows(rows)
+    if since is not None:
+        known = {
+            (row["domain_id"], row["story_id"]) for row in rows if not published_after(row, since)
+        }
+        new = []
+        for row in sorted(snapshots, key=lambda item: item["week"]):
+            key = (row["domain_id"], row["story_id"])
+            if key not in known and published_after(row, since):
+                new.append(row)
+                known.add(key)
+        return sorted(new, key=lambda row: -float(row.get("score", 0)))
     latest: dict[str, str] = {}
     for row in snapshots:
         latest[row["domain_id"]] = max(latest.get(row["domain_id"], ""), row["week"])
@@ -332,12 +446,33 @@ def weekly_signals(
         for row in snapshots
         if row["week"] < latest[row["domain_id"]]
     }
-    new = sorted(
+    return sorted(
         [row for row in current if (row["domain_id"], row["story_id"]) not in earlier],
         key=lambda row: -float(row.get("score", 0)),
     )
+
+
+def weekly_signals(
+    rows: list[Row],
+    scope_names: Mapping[str, str],
+    topic_names: Mapping[str, str],
+    roles: Mapping[str, str],
+    limit: int,
+    since: datetime | None = None,
+    *,
+    entities: EntityCatalog | None = None,
+) -> list[Row]:
+    """Rule-based notable items of the latest published week of each scope.
+
+    Order: changed facts, new stories carried by several source groups or independent
+    sources, new price or policy facts, then the topic with the most new stories. Each story
+    appears at most once. Nothing is inferred beyond the published fields. With `since`, only
+    snapshots published after that moment are used, which is how the absence digest (A2)
+    reuses the same rules; outputs that omit it keep their previous result.
+    """
+    new = latest_new(rows, since)
     found: list[Row] = []
-    for change in fact_changes(rows, scope_names):
+    for change in fact_changes(rows, scope_names, since, entities=entities):
         trend = f" ({change['direction']})" if change["direction"] else ""
         dated = MISSING not in (change["before_as_of"], change["after_as_of"])
         found.append(
@@ -380,12 +515,12 @@ def weekly_signals(
                 )
             )
     counts = Counter(
-        f"{row['domain_id']}/{code}"
+        (row["week"] if since is not None else "", f"{row['domain_id']}/{code}")
         for row in new
         for code in row["topics"]
         if f"{row['domain_id']}/{code}" in topic_names
     )
-    for topic, count in counts.most_common(1):
+    for (week, topic), count in counts.most_common(1):
         if count > 1:
             scope, code = topic.split("/", 1)
             used = {item["version"] for item in found}
@@ -396,6 +531,7 @@ def weekly_signals(
                     if row["domain_id"] == scope
                     and code in row["topics"]
                     and story_version(row) not in used
+                    and (not week or row["week"] == week)
                 ),
                 None,
             )
@@ -408,12 +544,55 @@ def weekly_signals(
     return list(unique.values())[:limit]
 
 
-def report_signals(rows: list[Row], config: Configuration) -> list[Row]:
+def report_signals(
+    rows: list[Row],
+    config: Configuration,
+    since: datetime | None = None,
+    limit: int | None = None,
+    *,
+    entities: EntityCatalog | None = None,
+) -> list[Row]:
     """Notable items with configured names, roles and limit; shared by every output."""
     return weekly_signals(
         rows,
         {pack.domain_id: pack.name for pack in config.domains},
         {topic.id: topic.name for topic in catalogue(config).values()},
         load_codebook().source_roles,
-        config.pipeline.delivery.signals_in_report,
+        config.pipeline.delivery.signals_in_report if limit is None else limit,
+        since,
+        entities=entities,
     )
+
+
+def hot_stories(rows: list[Row], days: int, limit: int, timezone: str = "UTC") -> list[Row]:
+    """Stories of the displayed periods dated within `days` before the latest period.
+
+    Ordered by distinct source roles, then independent sources, then newest date. This is a
+    display order only; it never changes the ranking score. The window ends at the latest
+    period rather than today, so a stale store still shows its most recent stories.
+    """
+    current = latest_versions(row for row in rows if row["current"])
+    if not current:
+        return []
+    zone = ZoneInfo(timezone)
+    end = max(datetime.fromisoformat(row["period_at"]).astimezone(zone).date() for row in current)
+    start = end - timedelta(days=days - 1)
+    dated = [
+        (row, published)
+        for row in current
+        if (published := day(row["published_date"])) and start <= published <= end
+    ]
+    dated.sort(
+        key=lambda item: (
+            -len({step["role"] for step in trail_of(item[0])}),
+            -int(item[0].get("independent_sources", 0)),
+            -item[1].toordinal(),
+        )
+    )
+    result: list[Row] = []
+    seen: set[str] = set()
+    for row, _ in dated:
+        if row["story_id"] not in seen:
+            seen.add(row["story_id"])
+            result.append(row)
+    return result[:limit]

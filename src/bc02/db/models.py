@@ -330,6 +330,21 @@ class SummaryRead(Base):
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class MarketSummary(Base):
+    __tablename__ = "market_summaries"
+    __table_args__ = (UniqueConstraint("week", "signature"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    week: Mapped[str]
+    signature: Mapped[str]
+    run_ids: Mapped[dict[str, str]] = mapped_column(JSON)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    model: Mapped[str]
+    prompt_version: Mapped[str]
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class JobLock(Base):
     """Cross-process lock so the scheduler, CLI and dashboard never crawl at the same time."""
 

@@ -13,6 +13,7 @@ from bc02.db.locks import ensure_lock, job_lock
 from bc02.db.models import CrawlRun, CrawlUrl, ReportDelivery, utcnow
 from bc02.delivery.excel import build_workbook
 from bc02.delivery.mail import MailTransport, compose
+from bc02.delivery.sections import report_sections
 from bc02.pipeline.insights import report_signals
 from bc02.pipeline.report import frontier_totals
 from bc02.pipeline.trends import week_start
@@ -155,6 +156,7 @@ def deliver_locked(
         scopes = {row["domain_id"] for row in included}
         earlier = [row for row in history if row["domain_id"] in scopes]
         signals = report_signals(earlier, config)
+        sections = report_sections(engine, included, earlier, config, signals)
         path = build_workbook(
             included,
             streams,
@@ -163,8 +165,9 @@ def deliver_locked(
             settings.output_dir / f"BC02_xu_huong_{key}.xlsx",
             history=earlier,
             signals=signals,
+            sections=sections,
         )
-        message = compose("file", included, week, config, to, path, monthly, signals)
+        message = compose("file", included, week, config, to, path, monthly, signals, sections)
         kind, run_ids, file_name = "file", current if monthly else fresh, path.name
     else:
         # Quiet week: say so and carry new stories into the next period (BRD 2.3).

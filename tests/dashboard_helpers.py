@@ -3,7 +3,17 @@ from streamlit.testing.v1 import AppTest
 
 
 def choose_page(app: AppTest, page: str) -> AppTest:
-    return app.sidebar.radio(key="navigation").set_value(page).run()
+    """Open a page; in the workspace an older page name is a view inside its new page."""
+    from bc02.dashboard.workspace import PARENT
+
+    radio = app.sidebar.radio(key="navigation")
+    if page in radio.options:
+        return radio.set_value(page).run()
+    if radio.value != PARENT[page]:
+        radio.set_value(PARENT[page]).run()
+    if active_view(app) != page:
+        app.segmented_control(key=f"views-{active_view(app)}").set_value(page).run()
+    return app
 
 
 def active_view(app: AppTest) -> str:

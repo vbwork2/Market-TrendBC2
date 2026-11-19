@@ -101,6 +101,9 @@ def render_operations(engine: Engine, periods: list[dict[str, Any]], timezone: s
                             "Thời điểm (giờ Việt Nam)": display_time(run.started_at, timezone),
                             "Trạng thái": RUN_LABELS.get(run.status, run.status),
                             "Lỗi LLM": run.metrics.get("llm_errors"),
+                            "Lỗi tóm tắt thị trường": run.metrics.get("report_summaries", {})
+                            .get("market", {})
+                            .get("error"),
                             "Mã lượt": run.id,
                         }
                         for run in shown
@@ -217,9 +220,11 @@ def render_trends(rows: list[dict[str, Any]]) -> None:
     config = load_config()
     settings = config.pipeline.trends
     st.caption(
-        f"Đếm tin đã qua publish gate theo tuần và chủ đề. Nhãn Tăng/Giảm chỉ hiện khi scope "
-        f"có ít nhất {settings.min_observed_weeks} kỳ; kỳ mới nhất so với trung bình "
-        f"{settings.baseline_weeks} kỳ trước. Đây là số đếm, không phải dự báo."
+        f"Đếm tin đã qua publish gate theo tuần và chủ đề. Nhãn Tăng/Giảm so tỷ trọng (% tin "
+        f"của scope có nhắc chủ đề) ở kỳ mới nhất với tỷ trọng gộp {settings.baseline_weeks} kỳ "
+        f"trước, lệch từ {settings.share_change_points:g} điểm % trở lên. Cần ít nhất "
+        f"{settings.min_observed_weeks} kỳ và {settings.min_week_stories} tin mỗi phía. "
+        "Đây là mô tả, không phải dự báo."
     )
     signals = topic_signals(rows, config)
     for pack in config.domains:
@@ -237,6 +242,9 @@ def render_trends(rows: list[dict[str, Any]]) -> None:
                         "Trạng thái": item["status"],
                         "Kỳ mới nhất": week_range(item["latest_week"]),
                         "Số tin kỳ mới nhất": item["latest"],
+                        "Tỷ trọng kỳ mới nhất (%)": item["share"],
+                        "Tỷ trọng nền (%)": item["baseline_share"],
+                        "Thay đổi (điểm %)": item["change_points"],
                         "Trung bình nền": item["baseline"],
                         "Số kỳ quan sát": item["observed_weeks"],
                         "Quốc gia": ", ".join(f"{k}: {v}" for k, v in item["countries"].items()),

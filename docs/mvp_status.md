@@ -1,5 +1,29 @@
 # Trạng thái MVP
 
+## Vận hành ngày 19/11/2026
+
+- Service `pipeline` (thu thập 2 giờ/lần, xử lý và báo cáo tuần) đã tắt từ sau lượt thu thập `held` lúc 12/11/2026 15:34 UTC. Chỉ `dashboard`, `postgres`, `bge-m3` còn chạy. Người dùng duyệt bật lại; đã bật ngày 19/11, bộ lập lịch chạy lượt thu thập đầu ngay khi khởi động.
+- Đã kiểm tra chỉ đọc trên Docker và PostgreSQL. `pipeline` đang chạy với `EMAIL_PROVIDER=outbox`. Lượt thật `7e531932` lúc 11:50 và `5a07a112` lúc 12:54 (UTC+7) đều đã thu thập xong.
+- `make build` đã dựng được image với hai tag `project-dashboard:latest` và `project-pipeline:latest` bằng `docker build`. `make up` và `make up-full` gọi Compose với `--no-build` để tránh lỗi bake trên Compose 5.5.1. Xem [cách chạy Docker](../README.md#docker-và-database).
+- Phân bố tin hợp lệ đã xử lý theo quốc gia (gộp tên gốc như 대한민국, 日本): Nhật khoảng 524 (phần lớn câu hỏi Mamari), Hàn khoảng 193, Việt Nam 53, Đài Loan 47, Mỹ 22, Trung Quốc 11. Bổ sung nguồn theo [instruction đợt 3](intelligence_implementation_instructions.md#310-i9-nguồn-mới).
+
+### Theo dõi hai kỳ pilot
+
+Scheduler chạy lúc 01:00 thứ Hai (UTC+7). Ghi ID lượt xử lý, kết quả từng scope và tổng chi phí USD từ trang **Xử lý AI** và **Kiểm tra xuất bản**. Đối chiếu trạng thái outbox bằng `make report-status`. Không cần chạy lại pipeline chỉ để đọc trạng thái.
+
+| Kỳ | Lượt xử lý | Ở cữ | Chăm sóc sau sinh | Thai sản | Hỗ trợ sinh sản | Chi phí USD | Giao báo cáo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 23/11/2026 | Chờ lịch | Chờ | Chờ | Chờ | Chờ | Chờ | Chờ outbox |
+| 30/11/2026 | Chờ lịch | Chờ | Chờ | Chờ | Chờ | Chờ | Chờ outbox |
+
+Mẫu nhật ký tự ghi theo tuần nằm tại `data/pilot/journal_template.md`.
+
+Lượt kiểm chứng TODO ngày 19/11 chưa kết nối được Docker Engine và PostgreSQL từ Windows. Hai kỳ vẫn chưa tới giờ chạy. Giữ các ô chờ đến khi có lượt thật và kiểm tra được gate/chi phí. Các connector I9 đã qua fixture, hiện chờ điều khoản, robots và phê duyệt riêng. [Rà soát nguồn](source_review_2026-11-19.md), [kiểm chứng TODO](product_workspace.md#kiểm-chứng-todo-ngày-19112026).
+
+## Câu hỏi chờ và Chuẩn bị nhanh ngày 19/11/2026
+
+Giai đoạn 4–5 thêm kiểm tra câu hỏi sau khi chỉ mục sẵn sàng, bảng số đếm trong Vận hành, bảng thực thể và Chuẩn bị nhanh cho bản Markdown. Mức độ phù hợp của gợi ý thực thể và hiệu quả pilot sẽ được đo trên kỳ vận hành thật. [Cách dùng và kiểm chứng](product_workspace.md#giai-đoạn-45-câu-hỏi-chờ-thực-thể-và-chuẩn-bị-nhanh).
+
 ## Trợ lý thông tin cá nhân ngày 18/11/2026
 
 Phase 0–1 triển khai migration `0010`, hồ sơ A1 và gợi ý từ các hành động trong workspace. Cờ `dashboard.personal_assistant` mặc định tắt. A1 dùng snapshot đã xuất bản và điểm xếp hạng sẵn có. Kết quả kiểm chứng hiện dùng fixture, SQLite, PostgreSQL 16/pgvector test và client giả. [Cách dùng và rollback](product_workspace.md#hồ-sơ-của-tôi-a1)
@@ -32,7 +56,8 @@ Tại lượt `cb4db932` ngày 10/11:
 | Xử lý AI: JSON schema, kiểm chứng claim, cờ `Cần kiểm tra` | Đạt sau sửa | Lỗi LLM giảm từ 47,6%/52% còn 3,1%/2,5% |
 | Publish gate theo scope | **Một phần** | Chăm sóc sau sinh đạt; Ở cữ thiếu 1 luồng, xem bảng dưới |
 | Dashboard Streamlit chỉ đọc kỳ đã qua gate | Đạt về code | Chăm sóc sau sinh đã có kỳ thật để hiển thị |
-| Excel 2 sheet + email tuần, outbox khi chưa duyệt SMTP | Đạt về code | `make dry-run` đạt; sổ giao báo cáo thật còn trống |
+| Excel 4 sheet và email tuần qua outbox pilot | Đạt với fixture | `make dry-run` chạy SQLite và PostgreSQL 16 test; sổ giao báo cáo thật còn trống |
+| Tình hình chủ đề, tóm tắt thị trường và chatbot agent chỉ đọc | Đạt với client giả | A3 tắt mặc định theo spec. Agent chờ đánh giá golden set và 30 câu đã che PII. Code giai đoạn 6–7 chưa áp dụng cho container pilot đang chạy. |
 | Hai kỳ vận hành thật liên tiếp | **Chưa có** | Phụ thuộc gate |
 | SMTP thật, danh sách người nhận (D2, D5) | Chờ duyệt | Không gửi |
 

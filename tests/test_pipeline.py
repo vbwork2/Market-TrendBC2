@@ -55,6 +55,7 @@ def test_migration_has_business_and_frontier_tables(engine) -> None:
         "watched_questions",
         "topic_summaries",
         "summary_reads",
+        "market_summaries",
     }
 
 

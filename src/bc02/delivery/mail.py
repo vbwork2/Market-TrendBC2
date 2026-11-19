@@ -7,8 +7,10 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Protocol
 
+from bc02.assistant.market_summary import MARKET_HEADING
 from bc02.config import Configuration
 from bc02.delivery.excel import NOTICE
+from bc02.delivery.sections import ReportSections
 from bc02.pipeline.insights import SIGNAL_NOTE
 from bc02.pipeline.trends import week_range
 
@@ -68,7 +70,7 @@ def recipients(demo: bool, *, required: bool = True) -> list[str]:
 
 def mail_transport(demo: bool, config: Configuration) -> MailTransport:
     """SMTP only for live data with EMAIL_PROVIDER=smtp; everything else goes to the outbox."""
-    if demo:
+    if demo or config.pipeline.delivery.outbox_only:
         return OutboxTransport(config.pipeline.delivery.outbox_dir)
     provider = os.getenv("EMAIL_PROVIDER", "outbox")
     if provider == "outbox":
@@ -76,6 +78,21 @@ def mail_transport(demo: bool, config: Configuration) -> MailTransport:
     if provider != "smtp":
         raise ValueError("Use the outbox for fixtures or the approved smtp provider")
     return SmtpTransport()
+
+
+def report_lines(items: list[dict[str, Any]]) -> list[str]:
+    return [
+        f"- {item['text']}" + (" · " + " · ".join(item["links"]) if item["links"] else "")
+        for item in items
+    ]
+
+
+def section_lines(section: str, groups: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
+    lines = ["", section]
+    for heading, items in groups:
+        if items:
+            lines.extend([heading, *report_lines(items)])
+    return lines
 
 
 def compose(
@@ -87,6 +104,7 @@ def compose(
     attachment: Path | None = None,
     monthly_minimum: bool = False,
     signals: list[dict[str, Any]] | None = None,
+    sections: ReportSections | None = None,
 ) -> EmailMessage:
     settings = config.pipeline.delivery
     names = {pack.domain_id: pack.name for pack in config.domains}
@@ -96,12 +114,18 @@ def compose(
     message["To"] = ", ".join(to)
     if kind == "notice":
         body = [
+            *([NOTICE] if settings.extra_sections else []),
             f"Tuần {week_range(week)} không có tin mới đạt kiểm tra chất lượng.",
             "Tin mới sẽ được gộp sang kỳ sau.",
         ]
     else:
         top = sorted(rows, key=lambda row: -float(row["score"]))[: settings.top_stories_in_email]
-        body = [f"Số tin trong file: {len(rows)}."]
+        extra = settings.extra_sections
+        body = [NOTICE] if extra else [f"Số tin trong file: {len(rows)}."]
+        if extra and sections and sections.market:
+            body.extend(section_lines(MARKET_HEADING, sections.market))
+            if sections.market_note:
+                body.append(sections.market_note)
         if monthly_minimum:
             body.append(
                 "Tuần này không có tin mới; file tổng hợp các tin đang hiển thị để bảo đảm "
@@ -122,14 +146,18 @@ def compose(
                     [
                         f"{index}. [{scope}] {item['kind']}: {item['headline']}",
                         f"   Độ chắc: {item['certainty']}{gap}",
+                        *([f"   Mức bằng chứng: {item['evidence']}"] if extra else []),
                         f"   Nguồn: {item['links'][0] if item['links'] else missing}",
                     ]
                 )
             body.append("")
-        body.append(
-            f"Email tóm tắt {len(top)} tin có điểm cao nhất. File đính kèm có sheet "
-            "Danh sách tin, Tổng hợp kỳ và Số liệu thị trường."
-        )
+        if extra:
+            body.append(f"{len(top)} tin có điểm cao nhất")
+        else:
+            body.append(
+                f"Email tóm tắt {len(top)} tin có điểm cao nhất. File đính kèm có sheet "
+                "Danh sách tin, Tổng hợp kỳ và Số liệu thị trường."
+            )
         for period, period_rows in sorted(periods.items(), reverse=True):
             scopes = Counter(row["domain_id"] for row in period_rows)
             body.extend(["", f"Tóm tắt kỳ {week_range(period)}"])
@@ -157,7 +185,16 @@ def compose(
                         f"   Nguồn: {link}",
                     ]
                 )
-    message.set_content("\n".join([*body, "", NOTICE]))
+        if extra and sections:
+            if sections.topics:
+                body.extend(section_lines("Tình hình chủ đề", sections.topics))
+            if sections.questions:
+                body.extend(["", "Nên tìm hiểu thêm", *report_lines(sections.questions)])
+        if extra:
+            body.extend(["", f"Số tin trong file: {len(rows)}."])
+    if not settings.extra_sections:
+        body.extend(["", NOTICE])
+    message.set_content("\n".join(body))
     if attachment is not None:
         message.add_attachment(
             attachment.read_bytes(), maintype=XLSX[0], subtype=XLSX[1], filename=attachment.name

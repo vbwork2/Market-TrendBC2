@@ -299,9 +299,16 @@ MockTransport. Dữ liệu mẫu dùng domain `.invalid` và không phải ngu�
 ## Docker và database
 
 ```powershell
-docker compose up --build -d
+docker build -t project-dashboard:latest -t project-pipeline:latest .
+docker compose -f docker-compose.yml -f compose.embedding.yml up -d --no-build
 docker compose exec pipeline python -m alembic upgrade head
 ```
+
+`docker build` tạo một image với hai tag `project-pipeline:latest` và
+`project-dashboard:latest`. Build lại sau mỗi lần sửa
+`src/` hoặc `config/`. Không dùng `docker compose up --build`: Compose 5.5 build qua bake và
+dừng với lỗi `additional privileges requested: pass --allow=fs.read=Dockerfile`. `make build`,
+`make up` và `make up-full` làm đúng các bước trên.
 
 PostgreSQL 16 có pgvector tại localhost:5432; dashboard tại
 http://127.0.0.1:8501. Dashboard container tự migrate trước khi mở, không nạp fixture.
@@ -351,12 +358,14 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | Lệnh | Công việc |
 | --- | --- |
 | `make setup` | Cài package dev và pre-commit |
-| `make up` | PostgreSQL và dashboard local |
+| `make build` | Build bằng `docker build` và gắn tag `project-dashboard:latest`, `project-pipeline:latest` |
+| `make up` | Build rồi chạy PostgreSQL và dashboard local |
+| `make up-full` | Build rồi chạy đủ PostgreSQL, BGE-M3, pipeline và dashboard |
 | `make migrate` | Alembic upgrade head |
 | `make lint` | Ruff check, format, mypy strict |
 | `make test` | Unit, integration offline |
 | `make config` | Kiểm tra YAML, rubric, tham chiếu và trọng số |
-| `make dry-run` | E2E fixture vào DB test, email và file Excel vào `data/outbox`, `data/reports` |
+| `make dry-run` | Chạy E2E bằng fixture và client giả trên DB test. Excel 4 sheet và email nằm trong `data/reports` và `data/outbox` |
 | `make crawl` | Một lượt thu thập thật từ nguồn RSS/sitemap/web_list có `enabled: true` |
 | `make crawl-loop` | Thu thập liên tục: một lượt ngay, sau đó mỗi `crawler.poll_interval_minutes` |
 | `make crawl-status` | Số link trong frontier theo nguồn và trạng thái |
@@ -365,13 +374,18 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý, rồi dịch phần chữ tiếng nước ngoài đã publish |
 | `make translate` | Dịch sang tiếng Việt phần chữ tiếng nước ngoài của mọi kỳ đã publish (gọi OpenAI thật, có cache, chạy lại an toàn) |
 | `make index` | Tạo chỉ mục chatbot (BGE-M3 thật) cho tin đã publish và đoạn bài gốc của các tin đó; chạy lại an toàn. Chạy sau mỗi kỳ xuất bản mới, hoặc bấm "Cập nhật chỉ mục" ở trang Hỏi đáp |
+| `make watch-recheck` | Kiểm tra câu hỏi chờ với lượt đã lập chỉ mục gần nhất. Dùng `WATCH_ARGS="--run-id <id>"` để chọn lượt. Lượt gọi chatbot dùng hạn mức ngày hiện có. |
+| `make topic-summaries` | Tạo tóm tắt cho lượt đã publish gần nhất theo các cờ cấu hình. Chọn lượt bằng `SUMMARY_ARGS="--run-id <id>"`. Lệnh dùng provider đã duyệt và hạn mức riêng của từng loại tóm tắt. |
+| `make entity-suggest` | Đọc tin đã xuất bản và in ứng viên thực thể cùng gợi ý alias từ BGE-M3. |
+| `make cluster-label-export` | Xuất 200 cặp từ liên kết đã xuất bản vào `data/labels/cluster_pairs.csv` để người dùng gán nhãn. |
+| `make cluster-evaluate` | Đọc CSV đã gán nhãn và báo precision/recall cho baseline và phương án hai bước. [Chi tiết](docs/product_workspace.md#đánh-giá-gộp-tin-đa-ngôn-ngữ-i8) |
 | `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; chỉ ghi nhật ký trả lời, không lưu nội dung hội thoại |
 | `make live` | `crawl` rồi `process` trong một lệnh |
 | `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này. Nguồn có `backfill_max_pages` đọc tới số trang đó thay cho `max_pages` |
 | `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |
 | `make ranking-feedback` | Đọc phản hồi dashboard của tin đã publish thành `data/evaluation/feedback/items.jsonl` cho E5 |
 | `make ranking-benchmark` | Chấm các phương án trọng số khai báo trước trên nhãn và khảo sát (minimax regret) |
-| `make report` | Tạo Excel và email tuần này từ dữ liệu thật đã publish; mặc định ghi email vào outbox |
+| `make report` | Tạo Excel và email tuần này từ dữ liệu đã publish. Pilot ghi email vào outbox theo `delivery.outbox_only`. |
 
 `make crawl` chỉ thu thập và lưu bài thô vào `raw_documents` (chưa enrich, chưa publish,
 nên dashboard không hiển thị). Mọi request đi qua policy gate: chặn host không public kể cả sau

@@ -15,13 +15,17 @@ Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc 
 | [product_value_research.md](product_value_research.md) | Thiết kế giá trị người dùng, hồ sơ chủ đề qua thời gian, phân tích diễn ngôn, cải tiến chatbot và pilot PV-01–04 | Đề xuất nghiên cứu 14/11/2026, chưa đo hiệu quả |
 | [product_implementation_instructions.md](product_implementation_instructions.md) | Giao việc sửa trực tiếp sản phẩm: UX/UI, hồ sơ chủ đề, chatbot, bản tổng hợp, các đợt triển khai và nghiệm thu | Instruction triển khai theo yêu cầu 14/11/2026; chưa phải trạng thái code |
 | [product_value_v2.md](product_value_v2.md) | Chẩn đoán vì sao chưa thấy giá trị lớn, trang Số liệu thị trường, tab Luồng thông tin, cải tiến chatbot và đề xuất đầu ra P1–P8 | Triển khai 15/11/2026; đề xuất P1–P8 chờ duyệt |
-| [product_workspace.md](product_workspace.md) | Sử dụng, chạy fixture, vận hành chỉ mục, rà soát PV-03 và rollback workspace chủ đề | Hướng dẫn triển khai local |
-| [personal_assistant_spec.md](personal_assistant_spec.md) | Spec trợ lý thông tin cá nhân A1–A5 (hồ sơ quan tâm, tóm tắt vắng mặt, câu hỏi chờ, chuẩn bị nhanh, tình hình chủ đề) và TODO triển khai | Phase 0–1 đã triển khai ngày 18/11/2026. Tính năng mặc định tắt. |
+| [product_workspace.md](product_workspace.md) | Sử dụng, chạy fixture, vận hành chỉ mục, tóm tắt theo kỳ, chatbot agent, rà soát PV-03 và rollback | Hướng dẫn triển khai local |
+| [personal_assistant_spec.md](personal_assistant_spec.md) | Spec trợ lý thông tin cá nhân A1–A5 (hồ sơ quan tâm, tóm tắt vắng mặt, câu hỏi chờ, chuẩn bị nhanh, tình hình chủ đề) và TODO triển khai | A1, A2, A4 và A5 đã có trong code. Cấu hình pilot bật trợ lý cá nhân. |
 | [market_intelligence_review.md](market_intelligence_review.md) | Phản biện brief "Postpartum Market Intelligence", persona và workflow giá trị cao, MVP 8 tuần có pilot, phân tích khoảng trống code | Đề xuất 19/11/2026, chờ BO duyệt ranh giới và pilot |
+| [implementation_direction_questions.md](implementation_direction_questions.md) | 19 câu hỏi chốt hướng triển khai sau bản phản biện, có mặc định khi chưa trả lời | Đã trả lời 19/11/2026; vòng 2 chờ duyệt 30 thực thể |
+| [intelligence_implementation_instructions.md](intelligence_implementation_instructions.md) | Instruction triển khai đợt 3 (I0–I10): vận hành, mức bằng chứng, Tổng quan nhanh, thực thể, đầu ra Excel/email mới, chatbot agent chỉ đọc, gộp tin đa ngôn ngữ, nguồn mới. Đối chiếu trạng thái ở [TODO](../TODO.md) | Instruction 19/11/2026 |
 | [evaluation_protocol.md](evaluation_protocol.md), [research_plan.md](research_plan.md), [research_evidence.md](research_evidence.md) | Thiết kế thực nghiệm E1–E9, baseline, tài liệu tham khảo | Nghiên cứu, chưa phải yêu cầu đã duyệt |
 | [implementation_instructions.md](implementation_instructions.md), [implementation/](implementation/README.md) | Sửa code theo gói triển khai; hai hướng A (MVP) và B (model local) | Kế hoạch |
 | [eda_plan.md](eda_plan.md), [playwright.md](playwright.md), [web_search_proposal.md](web_search_proposal.md) | EDA chỉ đọc; nguồn `render_js`; đề xuất web search chờ duyệt | Tham chiếu kỹ thuật |
+| [source_review_2026-11-19.md](source_review_2026-11-19.md) | Rà soát robots và điều khoản nguồn I9, kể cả Tavily, PubMed và ClinicalTrials.gov | Chờ duyệt từng nguồn |
 | [scope_expansion_research.md](scope_expansion_research.md), [chatbot_rag_research.md](chatbot_rag_research.md) | Đề xuất thêm 2 scope (E10); chatbot RAG, chunking, embedding, guardrail (E11–E13) | Nghiên cứu, chưa phải yêu cầu đã duyệt |
+| [Golden dataset chatbot v1](../tests/fixtures/chat_golden/v1/README.md) | 32 câu có đáp án và trích dẫn trên snapshot giả lập, kiểm thử công cụ và guard offline | Bộ hồi quy đề xuất cho chatbot |
 
 ## Theo công việc
 

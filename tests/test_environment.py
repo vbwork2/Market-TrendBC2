@@ -47,10 +47,12 @@ def test_missing_environment_file_is_optional(tmp_path):
 @pytest.mark.skipif(sys.platform != "win32", reason="CMD launcher is Windows only")
 def test_cmd_launcher_works_from_other_directory_and_returns_cli_exit_code(tmp_path):
     launcher = Path("run.cmd").resolve()
+    database = (tmp_path / "missing-test.db").as_posix()
     for command, expected in [("config", 0), ("unknown-command", 2)]:
         result = subprocess.run(
             [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(launcher), command],
             cwd=tmp_path,
+            env={**os.environ, "DATABASE_URL": f"sqlite:///{database}"},
             capture_output=True,
             text=True,
             timeout=30,

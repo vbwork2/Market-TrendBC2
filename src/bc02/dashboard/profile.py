@@ -169,6 +169,9 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
         )
         if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
             delete_all(engine, user)
+            st.session_state.pop(f"visit-{user}", None)
+            st.session_state.pop(f"digest-all-{user}", None)
+            st.session_state[f"digest-seen-{user}"] = True
             reset_delete_confirmation()
             st.session_state["profile_setup_dismissed"] = user
             st.session_state["profile_deleted"] = user

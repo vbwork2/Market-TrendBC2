@@ -123,7 +123,9 @@ components:
 
 BC02 dùng khung Inset mặc định của Shadcn Admin với lề 8px, góc 14px và bóng
 nhẹ. Thanh đầu trang cao 64px, có nút điều khiển thanh bên 28px và ô tìm trang.
-Trang Tổng quan kỳ đặt hàng KPI trước biểu đồ và danh sách tin nổi bật.
+Workspace dùng bảy trang đọc và hai trang quản trị theo mockup được duyệt ngày
+20/11/2026. Trang có nhiều mục dùng bộ chọn ngay dưới tiêu đề. Mục Tổng quan kỳ
+đặt hàng KPI trước biểu đồ và danh sách tin nổi bật.
 Đo Dashboard, Tasks và thanh bên trên Chrome ở 1440px và 390px ngày 19/11/2026.
 Mã nguồn MIT được đối chiếu ở commit `e16c87f`. [Demo Shadcn Admin](https://shadcn-admin.netlify.app/),
 [mã nguồn tham chiếu](https://github.com/satnaing/shadcn-admin/tree/e16c87f).
@@ -203,5 +205,11 @@ quản lý vẫn chịu giới hạn của phiên bản framework đang cài.
 - Mở [preview.html](design-system/preview.html) để đối chiếu các thành phần. Các số
   và nội dung tại preview là mẫu kiểm tra kiểu hiển thị. Ảnh chụp từ ứng dụng
   được kiểm tra riêng bằng DB test và client giả.
-- Gói wheel chứa CSS và font của workspace. `brand-mark.svg` là tài sản nhận diện
-  từ phiên bản cũ được giữ trong kho.
+- Gói wheel chứa CSS, font và logo của workspace. Logo Market Trends được người dùng
+  duyệt ngày 20/11/2026: `brand-mark.svg` là biểu tượng 64×64 (sidebar nhúng trực tiếp
+  để nét xu hướng theo `--logo-ink`, mặc định `--ui-heading`), `logo.svg` là bản đầy đủ
+  320×64 có chữ. Màu thương hiệu: hồng #F43F5E → đào #FDA481 (chăm sóc), mực #0F172A →
+  xanh ngọc #0D9488 (dữ liệu).
+  Biểu tượng trợ lý (`assistant-mark.svg`, bản đầy đủ `assistant-logo.svg`, người dùng cung cấp
+  ngày 20/11/2026) dùng cho trang Hỏi đáp: ba cột chuyển động khi đang tìm và stream câu trả lời,
+  đứng yên khi xong; tắt chuyển động khi người dùng chọn giảm chuyển động.

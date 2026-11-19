@@ -8,6 +8,7 @@ import pytest
 
 from bc02.dashboard import icons, theme
 from bc02.dashboard.app import DISCOURSE_PAGE, NAV_GROUPS, PAGE_SECTIONS, PAGES, WORKSPACE_PAGES
+from bc02.dashboard.workspace import SECTIONS, TREND_PAGE
 
 
 def test_styles_embed_local_fonts_and_resolve_every_custom_property(monkeypatch, tmp_path):
@@ -83,13 +84,27 @@ def test_sidebar_groups_label_the_first_section_in_each_group(monkeypatch):
 def test_sidebar_navigation_lists_each_page_once():
     pages = [page for entries in PAGE_SECTIONS.values() for page in entries]
     assert sorted(pages) == sorted([*PAGES, *WORKSPACE_PAGES, DISCOURSE_PAGE])
+    workspace = [top for tops in SECTIONS.values() for top in tops]
+    assert len(workspace) == len(set(workspace))
+    views = [view for tops in SECTIONS.values() for leaves in tops.values() for view in leaves]
+    assert sorted(views) == sorted([*pages, TREND_PAGE])
     assert set(pages) == icons.ICON_PATHS.keys()
 
 
 def test_wheel_manifest_includes_every_runtime_asset():
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     assets = project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    for filename in ("tokens.css", "dashboard.css", "fonts.css", "fonts", "brand-mark.svg"):
+    assets_used = ("tokens.css", "dashboard.css", "fonts.css", "fonts", "brand-mark.svg")
+    assets_used += ("logo.svg",)
+    for filename in assets_used:
         source = f"design-system/{filename}"
         assert Path(source).exists()
         assert assets[source] == f"bc02/dashboard/design_system/{filename}"
+
+
+def test_brand_mark_is_inlined_without_fixed_size():
+    from bc02.dashboard.theme import brand_mark
+
+    svg = brand_mark()
+    assert svg.startswith("<svg") and 'width="64"' not in svg
+    assert 'aria-hidden="true"' in svg and "var(--logo-ink" in svg

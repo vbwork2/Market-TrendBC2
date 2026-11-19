@@ -58,6 +58,7 @@ class DateParser(HTMLParser):
         self.values: list[str] = []
         self.modified: list[str] = []
         self.titles: list[str] = []
+        self.language = ""
         self.json_blocks: list[str] = []
         self._title = False
         self._json = False
@@ -65,7 +66,9 @@ class DateParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {key: value or "" for key, value in attrs}
-        if tag == "meta":
+        if tag == "html":
+            self.language = values.get("lang") or values.get("xml:lang", "")
+        elif tag == "meta":
             key = values.get("property") or values.get("name") or values.get("itemprop") or ""
             if key.lower() in PUBLISHED_META and values.get("content"):
                 self.values.append(values["content"])
@@ -138,6 +141,7 @@ def page_metadata(content: str) -> dict[str, Any]:
     modified = dates(parser.modified)
     return {
         "title": next((value.strip() for value in parser.titles if value.strip()), ""),
+        "language": parser.language.strip().lower().replace("_", "-").split("-", 1)[0],
         "published": published[0] if published else None,
         "modified": modified[0] if modified else None,
         "publication_conflict": len(set(published)) > 1,

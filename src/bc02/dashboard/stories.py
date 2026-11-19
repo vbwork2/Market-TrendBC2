@@ -16,6 +16,7 @@ from bc02.dashboard.information_flow import render_story_facts, render_trail
 from bc02.dashboard.repository import save_feedback
 from bc02.dashboard.theme import empty_state, story_card
 from bc02.dashboard.time_display import period_label
+from bc02.pipeline.insights import evidence_text
 
 
 def normalized(value: str) -> str:
@@ -139,6 +140,8 @@ def render_story_card(
             f"Điểm {row['score']:.3f}",
             "Cần kiểm tra" if reasons else "",
         )
+        if "trail" in row:
+            st.caption(f"Mức bằng chứng: {evidence_text(row)}")
         with st.container(horizontal=True, gap="small", key=f"story-links-{key}"):
             if row["links"]:
                 st.link_button("Nguồn", str(row["links"][0]))

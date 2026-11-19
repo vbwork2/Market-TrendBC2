@@ -1,6 +1,6 @@
 # Quyết định và phần còn chờ
 
-Cập nhật ngày 12/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
+Cập nhật ngày 20/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
 
 Các dòng "người dùng chốt" là quyết định trong phiên làm việc, **không phải phê duyệt chính thức
 của BO/DPO**. Không tự đổi D1–D6; quyết định mới phải có người chốt, ngày, phạm vi, bằng chứng và
@@ -9,6 +9,35 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 [bảng truy vết BRD](requirements_traceability.md).
 
 ## Quyết định đã chốt
+
+Ngày 20/11/2026, người dùng dự án duyệt bốn đề xuất sau khi xem [prototype giao diện mới](../data/mockups/bc02-dashboard-prototype.html) (file cục bộ, không commit). Đây là quyết định của người dùng dự án, chưa phải phê duyệt chính thức của BO.
+
+| Mục | Quyết định | Hệ quả |
+| --- | --- | --- |
+| Tín hiệu Tăng/Giảm chủ đề | Đo bằng tỷ trọng (% tin của scope có nhắc chủ đề) thay cho số tin, so với tỷ trọng gộp 4 kỳ trước | `trends.share_change_points: 5`, `trends.min_week_stories: 20`; bỏ `rising_ratio`. Vẫn giữ cổng `min_observed_weeks: 8`. Lý do: số tin tăng theo độ phủ thu thập |
+| Nhận định kỳ (prompt v2) | Job tóm tắt thị trường viết luận điểm, 3–8 nhận định (lý do, mã tin, mức chắc chắn, theo dõi tiếp) và đoạn tóm tắt 200–300 từ. Người dùng cho phép chạy trên snapshot thật đã xuất bản với mức tối đa 0,30 USD mỗi lượt | `delivery.market_summary.prompt_version: market-reading-v2`. Bản nháp và bước kiểm chứng dùng chung hạn mức. Excel và email có mục "Tóm tắt thị trường tuần qua" gồm Luận điểm, Nhận định, Xu hướng và Tóm tắt kỳ. Mỗi kỳ đọc bản tóm tắt cùng phiên bản prompt đang dùng |
+| Cấu trúc dashboard | Người dùng duyệt prototype và chuyển sang Streamlit với 7 trang đọc (Tổng quan, Của tôi, Xu hướng, Thị trường, Tin & nguồn, Hỏi đáp, Báo cáo) và nhóm Quản trị | Ưu tiên desktop. Các mục cũ nằm trong trang tương ứng và mở được bằng link `?page=` |
+| Logo | Logo Market Trends do người dùng cung cấp thay `brand-mark.svg` | `design-system/brand-mark.svg` (biểu tượng), `design-system/logo.svg` (bản đầy đủ); sidebar dùng biểu tượng mới |
+
+Ngày 19/11/2026, người dùng dự án trả lời [phiếu câu hỏi hướng triển khai](implementation_direction_questions.md) sau [bản phản biện](market_intelligence_review.md). Triển khai theo [instruction đợt 3](intelligence_implementation_instructions.md) và [TODO](../TODO.md). Đây là quyết định của người dùng dự án; các mục đổi đầu ra (D2) chưa có phê duyệt chính thức của BO.
+
+| Mục | Quyết định | Hệ quả |
+| --- | --- | --- |
+| Người dùng | Khối Kinh doanh và có thể thêm khối khác trong tập đoàn; không B2B ngoài, không B2C | Không rẽ nhánh theo khối; chưa có khối cụ thể |
+| Ranh giới nội dung | Nêu bằng chứng, khoảng trống, điều cần kiểm chứng và "Nên tìm hiểu thêm: <chủ đề/dữ liệu>". Không khuyến nghị kinh doanh hay chiến lược | Luật code bỏ câu khuyến nghị; `refuse_strategy` giữ nguyên |
+| Đo giá trị | Nhật ký tự ghi hằng tuần, thời gian chuẩn bị bản tuần, đánh giá của BO cuối pilot. Không làm nút "Đã dùng trong…" | Không thêm bảng dữ liệu gắn tên mới cho việc đo |
+| Pilot | Người dùng dự án là người dùng chính và người gán nhãn; không làm bản tin viết tay | Mốc go/no-go là tự đánh giá, không kết luận thống kê |
+| Thị trường, workflow | Mọi thị trường đều quan trọng; làm cả W1–W5 | Ưu tiên bổ sung nguồn Việt Nam, Trung Quốc, Đài Loan vì dữ liệu đang lệch về Nhật, Hàn |
+| Thứ tự | Theo bản phản biện, gộp vào TODO | TODO Giai đoạn 2–10 |
+| Đầu ra mới | Dashboard và Excel/email: mức bằng chứng, Tình hình chủ đề (A3), "Nên tìm hiểu thêm", sheet Thực thể, mục "Tóm tắt thị trường tuần qua" (diễn biến, xu hướng, nội dung) trong email | Đổi D2; người dùng dự án duyệt thay đổi Excel/email ngày 19/11/2026. Hai sheet BRD giữ cột cũ, cột mới thêm ở cuối; cờ `delivery.extra_sections` để rollback |
+| Bảng thực thể | 30 tên đề xuất là danh sách khởi đầu, không chốt cứng; người dùng sửa bất cứ lúc nào theo dữ liệu | Map lúc đọc nên sửa file không phải xử lý lại tin; hệ thống gợi ý tên mới và alias sau mỗi lượt publish, người dùng quyết định thêm |
+| Gộp tin khác ngôn ngữ | Đổi runtime nếu thực nghiệm đạt: gộp nhầm ≤ 5% và không tệ hơn baseline; bỏ sót cặp khác ngôn ngữ ≤ 40% và recall chung +15 điểm; top 10 của 4 kỳ không gộp nhầm | Cần 200 cặp nhãn người |
+| Chatbot agent | Chỉ chatbot được gọi công cụ, chỉ đọc dữ liệu đã publish; pipeline xử lý tin vẫn không có công cụ; hành động lưu/xuất chỉ khi người dùng bấm | Đã triển khai dưới `chatbot.agent.enabled`. Chờ đánh giá golden set và 30 câu pilot đã che PII trước khi bật mặc định. |
+| Hạn mức | Được nâng khi phát sinh. Chatbot: 8 lần gọi, 0,10 USD mỗi câu, 3 USD mỗi ngày | Xử lý tin 10 USD và A3 0,50 USD mỗi lượt giữ nguyên |
+| Nguồn mới | Mở dò ba nhóm: cộng đồng tiếng Việt công khai, PubMed/ClinicalTrials.gov, web search API | Mỗi nguồn vẫn duyệt riêng trước khi thêm vào `sources.yaml`. Web search: người dùng giao chọn theo đề xuất, chọn **Tavily** (điều khoản ngày 03/11 không hạn chế lưu Output cho mục đích nội bộ, có lọc tin mới và ngày đăng; Exa §4.2(a) cần văn bản cho phép). Trước khi cấp key phải đọc lại điều khoản hiện hành vì Nebius đã mua Tavily tháng 02/2026. API chỉ dùng để tìm URL; bài vẫn tải qua `PolicyClient` |
+| Email | Chỉ outbox trong pilot | `delivery.outbox_only: true` |
+| Giao diện | Thêm trang "Tổng quan nhanh" (số liệu, cập nhật mới, tin đang được nhắc nhiều), mở mặc định; Giới thiệu vẫn trong menu | `dashboard.start_page` để quay về như 13/11 |
+| Vận hành | Service `pipeline` đang tắt từ 12/11; người dùng duyệt bật lại | Đã bật ngày 19/11/2026 |
 
 Ngày 18/11/2026, người dùng dự án kiêm DPO xác nhận ba mục trong phiên triển khai Phase 0–1 theo [spec trợ lý](personal_assistant_spec.md#2-ràng-buộc-chung).
 

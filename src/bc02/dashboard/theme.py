@@ -31,6 +31,15 @@ def design_styles() -> str:
     return f"<style>{fonts}\n{tokens}\n{dashboard}</style>"
 
 
+@lru_cache(maxsize=1)
+def brand_mark() -> str:
+    """Inline the logo icon so its gradient can follow the theme's ink color."""
+    svg = (design_assets() / "brand-mark.svg").read_text(encoding="utf-8")
+    return svg.replace('width="64" height="64" ', 'aria-hidden="true" ', 1).replace(
+        ' role="img" aria-label="Market Trends"', "", 1
+    )
+
+
 def design_color(name: str) -> str:
     """Use the same color token for native charts and CSS components."""
     tokens = (design_assets() / "tokens.css").read_text(encoding="utf-8")

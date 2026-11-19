@@ -15,6 +15,7 @@ from bc02.dashboard.repository import published_rows, with_trails
 from bc02.delivery.excel import build_workbook
 from bc02.delivery.job import latest_streams
 from bc02.delivery.mail import compose
+from bc02.delivery.sections import report_sections
 from bc02.pipeline.insights import report_signals
 from bc02.pipeline.trends import week_start
 
@@ -78,6 +79,7 @@ def published_report(
     last = max(row["week"] for row in rows)
     earlier = [row for row in every if row["domain_id"] in scopes and row["week"] <= last]
     signals = report_signals(earlier, config)
+    sections = report_sections(engine, rows, earlier, config, signals)
     with TemporaryDirectory(prefix="bc02-report-") as directory:
         path = build_workbook(
             rows,
@@ -87,10 +89,11 @@ def published_report(
             Path(directory) / filename,
             history=earlier,
             signals=signals,
+            sections=sections,
         )
         workbook = path.read_bytes()
         # A downloadable preview has no recipients and never uses an SMTP transport.
-        message = compose("file", rows, week, config, [], path, signals=signals)
+        message = compose("file", rows, week, config, [], path, signals=signals, sections=sections)
         if demo:
             message.replace_header("Subject", "[FIXTURE] " + str(message["Subject"]))
     body = message.get_body(("plain",))

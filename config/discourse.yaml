@@ -13,6 +13,7 @@ source_roles:
   provider: Đơn vị cung cấp dịch vụ
   reporting: Báo chí và nguồn đưa tin
   research: Nghiên cứu và báo cáo thị trường
+  peer_reviewed: Nghiên cứu đã qua phản biện
   community: Bài cộng đồng công khai
   unclear: Chưa xác định
 # Source role used by the information-flow view. Assumption of 15/11/2026, pending review by

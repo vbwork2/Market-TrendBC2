@@ -50,8 +50,8 @@ def trend_facts(
         if not weeks:
             continue
         facts.append(
-            f"{pack.name}: có {len(weeks)} kỳ đã xuất bản. Nhãn Tăng/Giảm chỉ được gắn khi có "
-            f"ít nhất {settings.min_observed_weeks} kỳ."
+            f"{pack.name}: có {len(weeks)} kỳ đã xuất bản. Nhãn Tăng/Giảm so tỷ trọng chủ đề "
+            f"trong tin của scope và chỉ được gắn khi có ít nhất {settings.min_observed_weeks} kỳ."
         )
         shown = weeks[-settings.min_observed_weeks :]
         for label, per_week in weekly_topic_counts(rows, pack.domain_id, config).items():
@@ -59,7 +59,12 @@ def trend_facts(
                 f"tuần {week_range(week)}: {per_week.get(week, 0)} tin" for week in shown
             )
             signal = signals.get((pack.domain_id, label))
-            status = f" Trạng thái: {signal['status']}." if signal else ""
+            status = (
+                f" Trạng thái: {signal['status']} (tỷ trọng {signal['share']:g}% so với "
+                f"{signal['baseline_share']:g}% kỳ nền)."
+                if signal
+                else ""
+            )
             facts.append(f"{pack.name} · chủ đề {label}: {series}.{status}")
         stories += top([row for row in scoped if str(row["week"]) == weeks[-1]])
     return facts, stories
@@ -129,6 +134,15 @@ def report_facts(
 COMMON_WORDS = {"cua", "cac", "nhung", "trong", "dich", "vu", "goi", "gia", "nam", "thang"}
 
 
+def fact_kinds(query: str, config: Configuration) -> set[str]:
+    text = plain(query)
+    return {
+        kind
+        for kind, terms in config.pipeline.chatbot.fact_kind_terms.items()
+        if any(re.search(rf"(?<!\w){re.escape(plain(term))}(?!\w)", text) for term in terms)
+    }
+
+
 def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str], Rows]:
     """Verified facts that match the question's fact kinds or named entities, as cited lines.
 
@@ -139,11 +153,7 @@ def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str
     names = {pack.domain_id: pack.name for pack in config.domains}
     text = plain(query)
     words = set(text.split())
-    kinds = {
-        kind
-        for kind, terms in chat.fact_kind_terms.items()
-        if any(re.search(rf"(?<!\w){re.escape(plain(term))}(?!\w)", text) for term in terms)
-    }
+    kinds = fact_kinds(query, config)
 
     def overlap(fact: dict[str, Any]) -> int:
         # Entity names only: story titles share common words with almost any question.

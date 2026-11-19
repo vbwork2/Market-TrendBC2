@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from dashboard_helpers import active_view, choose_page
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
 from test_chat import QUESTION, ScriptedModel
@@ -244,14 +244,24 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
     choose_page(app.run(), "Tổng quan kỳ")
-    assert app.sidebar.radio(key="navigation").options[:5] == [
-        "Tổng quan kỳ",
-        "Danh sách tin",
-        "Cập nhật của tôi",
-        "Chủ đề",
-        "Số liệu thị trường",
+    # 20/11/2026: 7 reading pages and the admin group; older pages are views inside them.
+    assert app.sidebar.radio(key="navigation").options == [
+        "Tổng quan",
+        "Của tôi",
+        "Xu hướng",
+        "Thị trường",
+        "Tin & nguồn",
+        "Hỏi đáp",
+        "Báo cáo",
+        "Luồng thông tin",
+        "Vận hành hệ thống",
     ]
     assert not app.exception and active_view(app) == "Tổng quan kỳ"
+    assert app.header[0].value == "Tổng quan"
+    assert app.segmented_control(key="views-Tổng quan kỳ").options == [
+        "Tổng quan nhanh",
+        "Tổng quan kỳ",
+    ]
     choose_page(app, "Cập nhật của tôi")
     assert not app.exception and active_view(app) == "Cập nhật của tôi"
     app.radio(key="update_mode").set_value("Xem tất cả cập nhật").run()
@@ -261,11 +271,7 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     next(button for button in app.button if button.label == "Thêm vào bản tổng hợp").click().run()
     next(button for button in app.button if button.label == "Hỏi về chủ đề").click().run()
     assert not app.exception and active_view(app) == "Hỏi đáp"
-    assert app.sidebar.radio(key="navigation").options[5:8] == [
-        "Hỏi đáp",
-        "Bản tổng hợp",
-        "Báo cáo",
-    ]
+    assert app.sidebar.radio(key="navigation").value == "Hỏi đáp"
     assert app.session_state["chat_context"].snapshots
     # The suggested question waits for a click; nothing is asked on arrival.
     assert app.session_state["chat_handoff"]
@@ -275,6 +281,12 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
         item.proto.label == "Tải bản Markdown" for item in app.get("download_button")
     )
     assert all(item.label != "Chủ đề và thay đổi trong kỳ" for item in app.expander)
+    choose_page(app, "Hỏi đáp")
+    choose_page(app, "Báo cáo")
+    assert not app.exception and active_view(app) == "Bản tổng hợp"
+    app.segmented_control(key="views-Bản tổng hợp").set_value("Báo cáo").run()
+    assert not app.exception and active_view(app) == "Báo cáo"
+    assert any(item.label == "Chủ đề và thay đổi trong kỳ" for item in app.expander)
     legacy = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
     legacy.query_params["page"] = "Báo cáo"
     legacy.run()
@@ -284,10 +296,11 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     assert any(item.label == "Chủ đề và thay đổi trong kỳ" for item in legacy.expander)
 
     choose_page(app, "Vận hành")
-    assert "Rà soát diễn ngôn" not in app.sidebar.radio(key="navigation").options
+    # The review page is a view of Vận hành hệ thống, shown only when enabled.
+    assert "Rà soát diễn ngôn" not in app.segmented_control(key="views-Vận hành").options
     config.pipeline.dashboard.discourse_review = True
     app.run()
-    assert "Rà soát diễn ngôn" in app.sidebar.radio(key="navigation").options
+    assert "Rà soát diễn ngôn" in app.segmented_control(key="views-Vận hành").options
 
 
 def test_follow_state_survives_reopen_and_is_workspace_scoped(tmp_path):
@@ -297,3 +310,61 @@ def test_follow_state_survives_reopen_and_is_workspace_scoped(tmp_path):
     first.mark(TOPIC, "story", "revision")
     assert Follows(path, "one").read() == ({TOPIC}, {(TOPIC, "story", "revision")})
     assert Follows(path, "two").read() == (set(), set())
+
+
+def open_workspace(engine, config, monkeypatch, tmp_path):
+    config.pipeline.dashboard.topic_workspace_db = tmp_path / "follows.db"
+    monkeypatch.setattr(configuration, "load_config", lambda: config)
+    monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
+    monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
+    return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+
+
+def test_news_page_filters_by_stream_and_dimension_and_ranks_within_streams(
+    engine, versions, monkeypatch, tmp_path
+):
+    from bc02.dashboard.hub import STREAM_LABELS
+
+    config, *_ = versions
+    app = open_workspace(engine, config, monkeypatch, tmp_path)
+    choose_page(app, "Danh sách tin")
+    assert not app.exception and app.header[0].value == "Tin & nguồn"
+    # Same default as the page: every story of the runs that are current for some scope.
+    history = published_rows(engine, True, include_history=True)
+    current = {row["run_id"] for row in history if row["current"]}
+    rows = [row for row in history if row["run_id"] in current]
+    assert app.segmented_control(key="news-stream").options[0] == f"Cả 4 luồng · {len(rows)}"
+    dimension = rows[0]["dimension"]
+    app.segmented_control(key="news-dimension").set_value(dimension).run()
+    assert not app.exception
+    shown = [row for row in rows if row["dimension"] == dimension]
+    assert app.segmented_control(key="news-stream").options[0] == f"Cả 4 luồng · {len(shown)}"
+
+    app.segmented_control(key="news-view").set_value("Xếp hạng theo luồng").run()
+    assert not app.exception
+    blocks = {block.key for block in app.get("flex_container")}
+    assert {f"rank-{stream}" for stream in STREAM_LABELS} <= blocks
+    assert any("không đổi công thức" in item.value for item in app.caption)
+    # Ranking reads published rows only and never starts a job.
+    with Session(engine) as session:
+        runs = session.scalar(select(func.count()).select_from(CrawlRun))
+    assert runs == 2
+
+
+def test_trend_and_market_pages_share_the_dimension_filter(engine, versions, monkeypatch, tmp_path):
+    config, *_ = versions
+    app = open_workspace(engine, config, monkeypatch, tmp_path)
+    choose_page(app, "Xu hướng chủ đề")
+    assert not app.exception and app.header[0].value == "Xu hướng"
+    dimension = next(iter(config.pipeline.dimension_labels))
+    app.segmented_control(key="view-dimension").set_value(dimension).run()
+    assert not app.exception
+    choose_page(app, "Số liệu thị trường")
+    assert not app.exception and app.header[0].value == "Thị trường"
+    assert app.segmented_control(key="view-dimension").value == dimension
+    choose_page(app, "Danh sách tin")
+    assert (
+        not app.exception
+        and not app.get("segmented_control")
+        or all(control.key != "view-dimension" for control in app.get("segmented_control"))
+    )

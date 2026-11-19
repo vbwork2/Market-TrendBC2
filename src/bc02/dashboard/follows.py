@@ -36,6 +36,23 @@ class Follows:
             )
             return {topic for (topic,) in topics}, set(markers)
 
+    def followed_topics(self) -> set[str]:
+        """Read the dashboard's topic priorities from the worker's read-only mount."""
+        if not self.path.is_file():
+            return set()
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='follows'"
+            ).fetchone():
+                return set()
+            return {
+                topic
+                for (topic,) in db.execute(
+                    "SELECT topic FROM follows WHERE workspace=?", (self.workspace,)
+                )
+            }
+
     def toggle(self, topic: str, active: bool) -> None:
         with self.connect() as db:
             if active:

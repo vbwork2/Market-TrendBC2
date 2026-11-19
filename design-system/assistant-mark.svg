@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Market Trends AI Chatbot Icon">
+  <defs>
+    <!-- Warm gradient representing maternity and care -->
+    <linearGradient id="cb-icon-warm" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F43F5E" />
+      <stop offset="100%" stop-color="#FDA481" />
+    </linearGradient>
+
+    <!-- Cool gradient representing market data and analytics -->
+    <linearGradient id="cb-icon-cool" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+  </defs>
+
+  <style>
+    /* Smooth wave animation for the three ascending bars */
+    .cb-icon-bar {
+      animation: cb-icon-wave 2.2s ease-in-out infinite;
+    }
+    .cb-icon-bar-1 {
+      transform-origin: 21px 42px;
+      animation-delay: 0s;
+    }
+    .cb-icon-bar-2 {
+      transform-origin: 30px 42px;
+      animation-delay: 0.25s;
+    }
+    .cb-icon-bar-3 {
+      transform-origin: 39px 42px;
+      animation-delay: 0.5s;
+    }
+
+    /* Subtle breathing animation for the insight spark */
+    .cb-icon-spark {
+      transform-origin: 49px 15px;
+      animation: cb-icon-twinkle 2.6s ease-in-out infinite;
+    }
+
+    @keyframes cb-icon-wave {
+      0%, 100% {
+        transform: scaleY(1);
+      }
+      50% {
+        transform: scaleY(0.65);
+      }
+    }
+
+    @keyframes cb-icon-twinkle {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+      50% {
+        transform: scale(0.78);
+        opacity: 0.65;
+      }
+    }
+
+    /* Respect user accessibility settings */
+    @media (prefers-reduced-motion: reduce) {
+      .cb-icon-bar,
+      .cb-icon-spark {
+        animation: none;
+      }
+    }
+  </style>
+
+  <!-- Minimal open chat bubble frame -->
+  <path d="M 52 28 L 52 39 A 14 14 0 0 1 38 53 L 12 53 Q 8 53 8 49 L 8 29 A 14 14 0 0 1 22 15 L 35 15" stroke="url(#cb-icon-cool)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Ascending trend bars doubling as a chatbot typing indicator -->
+  <rect class="cb-icon-bar cb-icon-bar-1" x="18.5" y="34" width="5" height="8" rx="2.5" fill="url(#cb-icon-warm)" />
+  <rect class="cb-icon-bar cb-icon-bar-2" x="27.5" y="30" width="5" height="12" rx="2.5" fill="url(#cb-icon-cool)" />
+  <rect class="cb-icon-bar cb-icon-bar-3" x="36.5" y="25" width="5" height="17" rx="2.5" fill="#0D9488" />
+
+  <!-- Floating four-point insight spark in the top-right notch -->
+  <path class="cb-icon-spark" d="M 49 7.5 Q 49 15 56.5 15 Q 49 15 49 22.5 Q 49 15 41.5 15 Q 49 15 49 7.5 Z" fill="url(#cb-icon-warm)" />
+</svg>

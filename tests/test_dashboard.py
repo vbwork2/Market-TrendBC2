@@ -19,7 +19,9 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
     run_id = process(engine_for(url))
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app.query_params["page"] = "Giới thiệu"
+    app.run()
     assert not app.exception
     assert app.header[0].value == "Giới thiệu"
     for page in [

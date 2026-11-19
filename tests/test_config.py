@@ -54,7 +54,8 @@ def test_assistant_defaults_and_legacy_config(tmp_path: Path) -> None:
     root = copy_config(tmp_path)
     pipeline = load_config(root).pipeline
     assert pipeline.assistant == AssistantSettings()
-    assert not pipeline.dashboard.personal_assistant and not pipeline.assistant.summary.enabled
+    # The pilot turned the personal assistant on (19/11/2026); the code default stays off.
+    assert pipeline.dashboard.personal_assistant and not pipeline.assistant.summary.enabled
     assert pipeline.assistant.summary.max_cost_usd_per_run == 0.50
     path = root / "pipeline.yaml"
     value = yaml.safe_load(path.read_text(encoding="utf-8"))

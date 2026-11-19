@@ -16,7 +16,8 @@ ICON_PATHS = {
     "Hỏi đáp": "M4 5h16v11H9l-5 4V5Zm4 5h8m-8 3h5",
     "Báo cáo": "M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6",
     "Vận hành": "M3 12h4l3-7 4 14 3-7h4",
-    # Topic workspace group (added 14-15/11/2026).
+    # Topic workspace group (added 14-15/11/2026; Tổng quan nhanh 19/11/2026).
+    "Tổng quan nhanh": "M13 2 4 14h7l-1 8 9-12h-7l1-8Z",
     "Cập nhật của tôi": "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9m4 13h4",
     "Chủ đề": "M4 9h16M4 15h16M10 3 8 21M16 3l-2 18",
     "Số liệu thị trường": "M3 20h18M7 16v-6m5 6V6m5 10v-3",

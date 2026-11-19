@@ -8,6 +8,10 @@ dimension_labels:
   san_pham_cong_nghe: Sản phẩm & công nghệ
   thi_truong_chuyen_mon: Thị trường & chuyên môn
 
+web_search:
+  max_queries_per_run: 45
+  lookback_days: 7
+  max_results: 20
 crawler:
   min_seconds_between_requests_per_domain: 2
   max_429_retries: 3
@@ -285,8 +289,11 @@ translation:
 trends:
   min_observed_weeks: 8          # Chưa đủ số kỳ thì chỉ hiện số đếm, không gắn nhãn tăng/giảm
   baseline_weeks: 4              # Kỳ mới nhất so với trung bình 4 kỳ trước
-  min_stories_for_signal: 3      # Tối thiểu số tin trong kỳ mới nhất để gắn nhãn tăng
-  rising_ratio: 1.5              # Tăng khi kỳ mới nhất >= 1,5 lần trung bình nền
+  min_stories_for_signal: 3      # Tối thiểu số tin của chủ đề (kỳ mới nhất để tăng, kỳ nền để giảm)
+  # 20/11/2026 người dùng duyệt: đo bằng tỷ trọng (% tin của scope có nhắc chủ đề) thay cho số tin,
+  # để việc mở rộng thu thập không bị đọc thành xu hướng.
+  min_week_stories: 20           # Kỳ mới nhất hoặc nền có ít hơn 20 tin của scope thì không so sánh
+  share_change_points: 5         # Tăng/Giảm khi tỷ trọng lệch >= 5 điểm % so với tỷ trọng gộp của kỳ nền
   example_links: 3               # Số link nguồn kèm mỗi tín hiệu để người dùng đối chiếu
 
 ranking:
@@ -319,15 +326,26 @@ dashboard:
   topic_workspace: true
   topic_workspace_db: data/topic_workspace.db
   discourse_review: false
-  personal_assistant: false
+  # 19/11/2026: bật cho pilot (người dùng dự án là người dùng chính; lưu dữ liệu duyệt 18/11).
+  personal_assistant: true
   collected_preview_rows: 100
   stories_per_page: 10
+  # 19/11/2026 (câu 19): mở "Tổng quan nhanh" khi không có ?page=; "about" trả về như 13/11.
+  start_page: quick_overview
+  # Khối "Đang được nhắc nhiều": cửa sổ ngày và số tin. Chỉ là thứ tự hiển thị, không đổi D3.
+  hot_window_days: 7
+  hot_limit: 5
 
 # Chatbot hỏi đáp trên tin đã qua publish gate (docs/chatbot_rag_research.md). Người dùng duyệt
 # 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
 # lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
 chatbot:
   prompt_version: chat-v7
+  agent:
+    enabled: false
+    prompt_version: chat-agent-v3
+    max_tool_calls: 6
+    max_tool_chars: 6000
   # 15/11/2026: tra cứu số liệu (P7). Từ khóa là giả định ban đầu.
   max_fact_items: 12
   fact_kind_terms:
@@ -355,9 +373,9 @@ chatbot:
   max_excerpts_per_article: 3
   max_output_tokens: 1500
   route_max_output_tokens: 400
-  max_calls_per_answer: 5        # Định tuyến + trả lời + kiểm chứng + 1 lần sửa (trả lời + kiểm chứng)
-  max_cost_usd_per_answer: 0.05
-  max_cost_usd_per_day: 2
+  max_calls_per_answer: 8
+  max_cost_usd_per_answer: 0.10
+  max_cost_usd_per_day: 3
   max_answers_per_day: 300
   max_repair_attempts: 1
   history_days: 30               # Nhật ký trả lời (không có nội dung hội thoại) và memory tự xóa sau 30 ngày (người dùng duyệt)
@@ -393,6 +411,11 @@ chatbot:
     - "\\b(bệnh|thuốc|chẩn đoán|xét nghiệm)\\b"
 
 # Personal assistant settings from docs/personal_assistant_spec.md.
+entities:
+  suggest_min_stories: 2
+  suggest_window_days: 42
+  alias_cosine: 0.85
+
 assistant:
   roles: [Nghiên cứu, Kinh doanh, Sản phẩm]
   event_days: 30
@@ -508,6 +531,15 @@ delivery:
   subject: "BC02 - Báo cáo xu hướng thị trường mẹ và bé, tuần {week}"
   # 15/11/2026: số mục "Điều đáng chú ý" do code chọn (người dùng duyệt P1).
   signals_in_report: 5
+  extra_sections: true
+  outbox_only: true
+  open_questions_in_report: 5
+  market_summary:
+    enabled: true
+    # 20/11/2026 người dùng duyệt v2: luận điểm, nhận định kèm mã tin, mức chắc chắn, theo dõi tiếp,
+    # đoạn tóm tắt 200-300 từ; vẫn kiểm chứng từng câu và không khuyến nghị.
+    prompt_version: market-reading-v2
+    max_cost_usd_per_run: 0.30
 
 alerts:
   min_fetch_success_rate: 0.80

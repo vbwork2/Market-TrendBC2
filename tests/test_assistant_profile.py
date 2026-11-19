@@ -72,6 +72,11 @@ def test_assistant_migration_round_trip(tmp_path, monkeypatch, backend):
         assert len(store.answer_logs(engine, existing)) == 1
         command.upgrade(config, "head")
         assert load(engine, USER) is None
+        assert "market_summaries" in inspect(engine).get_table_names()
+        command.downgrade(config, "0010")
+        assert set(inspect(engine).get_table_names()) == before | expected
+        assert len(store.answer_logs(engine, existing)) == 1
+        command.upgrade(config, "head")
     finally:
         engine.dispose()
 

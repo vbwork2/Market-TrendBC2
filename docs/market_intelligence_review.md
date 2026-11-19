@@ -4,6 +4,8 @@ Ngày 19/11/2026. Trạng thái: **phân tích và đề xuất, chưa phải qu
 
 Đầu vào: brief `postpartum_market_intelligence_claude_brief.md` v1.0 (19/11/2026), code nhánh `feat/product`, tài liệu trong `docs/` đến 18/11/2026 và tra cứu web ngày 19/11/2026. Phiên này **không chạy dashboard hay DB thật**. Số liệu vận hành lấy từ [trạng thái MVP](mvp_status.md) và [giá trị sản phẩm đợt 2](product_value_v2.md).
 
+Các câu hỏi chốt hướng triển khai nằm ở [phiếu câu hỏi](implementation_direction_questions.md). Ngày 19/11/2026 người dùng đã trả lời; một số điểm khác đề xuất ở đây (chatbot agent chỉ đọc thay cho công thức do code điều phối, thêm đầu ra Excel/email ngay trong MVP, không làm bản tin viết tay và nút "Đã dùng trong…"). Bản đang áp dụng là [instruction đợt 3](intelligence_implementation_instructions.md).
+
 Ký hiệu độ tin cậy dùng trong tài liệu: **[Đã kiểm]** có trong code, tài liệu dự án hoặc nguồn chính thức; **[Báo chí]** chỉ thấy qua báo hoặc trang thứ cấp; **[Giả thuyết]** chưa có bằng chứng.
 
 ---
@@ -242,7 +244,7 @@ Nhóm "Theo dõi thị trường" (thêm khối, chỉ thêm trang mới khi th�
 
 ### F.3 Wireframe năm màn hình lõi
 
-**1. Cập nhật của tôi**
+#### 1. Cập nhật của tôi
 
 ```text
 +---------------------------------------------------------------+
@@ -262,7 +264,7 @@ Nhóm "Theo dõi thị trường" (thêm khối, chỉ thêm trang mới khi th�
 +---------------------------------------------------------------+
 ```
 
-**2. Hồ sơ chủ đề (drill-down)**
+#### 2. Hồ sơ chủ đề (drill-down)
 
 ```text
 Tabs hiện có: Tổng quan | Diễn biến | Bằng chứng | Luồng thông tin

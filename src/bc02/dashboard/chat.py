@@ -14,6 +14,7 @@ import streamlit as st
 from sqlalchemy import Engine
 
 from bc02.adapters.clients import EmbeddingClient, embedding_client
+from bc02.assistant.watch import WATCHABLE, watch
 from bc02.chat import store
 from bc02.chat.assistant import ChatModel, Reply, ask, live_chat_model
 from bc02.chat.context import ChatContext
@@ -24,8 +25,9 @@ from bc02.dashboard.collection import processing_blocker
 from bc02.dashboard.profile import current_user, name_field
 from bc02.dashboard.theme import empty_state, loading_html
 from bc02.dashboard.time_display import period_label
+from bc02.db.locks import LockBusy
 from bc02.delivery.excel import NOTICE
-from bc02.pipeline.insights import FACT_KINDS, MISSING
+from bc02.pipeline.insights import FACT_KINDS, MISSING, evidence_text
 from bc02.pipeline.topic_profiles import Row, catalogue, story_version
 from bc02.pipeline.trends import week_range
 
@@ -34,6 +36,7 @@ STAGE_LABELS = {
     "start": "Đang đọc câu hỏi",
     "chat_route": "Đang xác định chủ đề và phạm vi",
     "chat_retrieval": "Đang tìm trong dữ liệu đã xuất bản",
+    "chat_agent_tools": "Đang tra cứu dữ liệu đã xuất bản",
     "chat_answer": "Đang soạn câu trả lời",
     "chat_verification": "Đang kiểm tra nguồn",
 }
@@ -51,19 +54,25 @@ def link_text(value: str) -> str:
     return value.replace("[", "(").replace("]", ")")
 
 
-def render_sources(sources: list[dict[str, Any]]) -> None:
+def render_sources(sources: list[dict[str, Any]], versions: dict[tuple[str, ...], Row]) -> None:
     for source in sources:
         number = f"**[{source['n']}]**"
         if source["kind"] == "fact":
             st.markdown(f"{number} {source['title']}: {source['text']}")
+            for version in source.get("related_stories", []):
+                if (row := versions.get(tuple(version))) and row["links"]:
+                    st.markdown(f"[{link_text(row['title'])}]({row['links'][0]})")
+                    st.caption(f"Mức bằng chứng: {evidence_text(row)}")
             continue
         title = link_text(str(source["title"]))
         st.markdown(
             f"{number} [{title}]({source['url']})" if source["url"] else f"{number} {title}"
         )
+        row = versions.get(tuple(source.get("story") or ()))
         details = [
             f"Tuần {week_range(source['week'])}" if source.get("week") else "",
             f"Ngày đăng {source['published_date']}" if source.get("published_date") else "",
+            f"Mức bằng chứng: {evidence_text(row)}" if row is not None else "",
             "Cần kiểm tra: " + "; ".join(source["flags"]) if source.get("flags") else "",
         ]
         if any(details):
@@ -126,9 +135,10 @@ def cited_rows(sources: list[dict[str, Any]], rows: list[Row]) -> list[Row]:
     versions = {story_version(row): row for row in rows}
     found: dict[tuple[str, str, str], Row] = {}
     for source in sources:
-        key = tuple(source.get("story") or ())
-        if len(key) == 3 and key in versions:
-            found.setdefault(key, versions[key])
+        for story in [source.get("story") or (), *source.get("related_stories", [])]:
+            key = tuple(story)
+            if len(key) == 3 and key in versions:
+                found.setdefault(key, versions[key])
     return list(found.values())
 
 
@@ -197,14 +207,19 @@ def starter_questions(rows: list[Row], config: Configuration) -> list[str]:
     return [*questions, *SUGGESTIONS][:4]
 
 
-def render_message(role: str, content: str, payload: dict[str, Any]) -> None:
+def render_message(
+    role: str,
+    content: str,
+    payload: dict[str, Any],
+    versions: dict[tuple[str, ...], Row] | None = None,
+) -> None:
     with st.chat_message(role):
         st.markdown(content)
         if payload.get("remembered"):
             st.caption("Đã ghi nhớ: " + "; ".join(payload["remembered"]))
         if payload.get("sources"):
             with st.expander(f"Nguồn · {len(payload['sources'])}"):
-                render_sources(payload["sources"])
+                render_sources(payload["sources"], versions or {})
         if payload.get("facts"):
             with st.expander(f"Số liệu trong nguồn đã trích · {len(payload['facts'])}"):
                 st.caption("Bảng do hệ thống dựng từ số liệu đã kiểm chứng, không do AI viết.")
@@ -433,6 +448,26 @@ def suggestion_buttons(caption: str, texts: list[str], key: str) -> None:
             st.button(text, key=f"{key}-{number}", on_click=use_suggestion, args=(text,))
 
 
+def watch_button(
+    engine: Engine,
+    config: Configuration,
+    user: str,
+    question: str,
+    reply: Reply,
+    index: int,
+) -> None:
+    label = "Theo dõi câu hỏi này" if reply.status == "ok" else "Báo tôi khi có thông tin"
+    if st.button(label, key=f"watch-question-{index}"):
+        try:
+            watch(engine, config, user, question, reply)
+        except ValueError as error:
+            st.warning(str(error))
+        except LockBusy:
+            st.warning("Đang lưu câu hỏi cho tên này. Hãy thử lại.")
+        else:
+            st.success("Đã lưu trong Câu hỏi của bạn.")
+
+
 def render_chat(
     engine: Engine,
     config: Configuration,
@@ -496,6 +531,7 @@ def render_chat(
         "chat_suggestion", None
     )
     messages = current["messages"]
+    versions: dict[tuple[str, ...], Row] = {story_version(row): row for row in rows}
     answered = False
     with st.container(key="chat-thread"):
         if not messages and not question:
@@ -505,10 +541,13 @@ def render_chat(
                     text for text in starter_questions(rows, config) if text not in SUGGESTIONS
                 ]
                 suggestion_buttons("Gợi ý từ dữ liệu đã xuất bản", starters, "chat-starter")
-        for message in messages:
-            render_message(message["role"], message["content"], message["payload"])
+        for index, message in enumerate(messages):
+            render_message(message["role"], message["content"], message["payload"], versions)
             for detail in message["payload"].get("details", []):
                 st.caption(detail)
+            if workspace and config.pipeline.dashboard.personal_assistant:
+                if saved := message["payload"].get("watch"):
+                    watch_button(engine, config, user, saved[0], saved[1], index)
         last = messages[-1]["payload"] if messages else {}
         if not question:
             suggestion_buttons("Hỏi tiếp", last.get("follow_ups", []), "chat-follow")
@@ -546,6 +585,8 @@ def render_chat(
                         if reply.status in {"ok", "index_pending"}
                         else []
                     )
+                    if config.pipeline.dashboard.personal_assistant and reply.status in WATCHABLE:
+                        payload["watch"] = (masked, reply)
                 current["retry"] = question if reply.status == "provider_error" else ""
                 messages.append({"role": "user", "content": masked, "payload": {}})
                 messages.append({"role": "assistant", "content": reply.text, "payload": payload})

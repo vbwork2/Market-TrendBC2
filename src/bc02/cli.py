@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import Engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import Translator, llm_client
@@ -35,7 +36,14 @@ logger = logging.getLogger(__name__)
 
 
 def dry_run(url: str | None = None) -> None:
+    from bc02.assistant.market_summary import summarize_market
+    from bc02.assistant.summaries import summarize_topics
+    from bc02.fixtures import FixtureSummaryModel
+
     config = load_config()
+    config.pipeline.delivery.extra_sections = True
+    config.pipeline.delivery.market_summary.enabled = True
+    config.pipeline.assistant.summary.enabled = True
     target = fixture_database_url(url)
     migrate(target)
     engine = engine_for(target)
@@ -47,6 +55,14 @@ def dry_run(url: str | None = None) -> None:
             print(json.dumps({"run_id": run_id, "status": run.status, **run.metrics}))
             if run.status != "published":
                 raise RuntimeError("Fixture publish gate failed")
+        print(
+            json.dumps(
+                summarize_topics(engine, config, FixtureSummaryModel(), run_id, followed=set())
+            )
+        )
+        market = summarize_market(engine, config, FixtureSummaryModel(), run_id)
+        if market is None or market.payload.get("error"):
+            raise RuntimeError("Fixture market summary failed")
         # The fixture email lands in the local outbox; nothing is sent.
         outbox = OutboxTransport(config.pipeline.delivery.outbox_dir)
         print(json.dumps(deliver_week(engine, config, True, outbox, recipients(True))))
@@ -193,6 +209,104 @@ def index() -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
+def entity_config_status(config: Configuration) -> None:
+    from bc02.dashboard.repository import published_rows
+    from bc02.pipeline.eda import readonly_engine
+    from bc02.pipeline.entities import load_entities
+
+    entities = load_entities(config)
+    matched: int | str = "unavailable (read-only database check)"
+    try:
+        engine = readonly_engine(database_url(), connect_timeout=3)
+        try:
+            rows = published_rows(engine, False, evidence=True)
+            matched = sum(
+                entities.canonical(fact["entity"], row["country"]) is not None
+                for row in rows
+                for fact in row.get("facts", [])
+            )
+        finally:
+            engine.dispose()
+    except (SQLAlchemyError, ValueError):
+        pass
+    print(
+        f"Entities: {entities.version}, {len(entities.entities)} entries, "
+        f"{sum(len(entity.aliases) for entity in entities.entities)} aliases, "
+        f"matched published facts: {matched}"
+    )
+
+
+def entity_suggest() -> None:
+    from bc02.adapters.clients import embedding_client
+    from bc02.pipeline.eda import readonly_engine
+    from bc02.pipeline.entities import suggestions_for_corpus
+
+    if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+        raise ValueError("Cần EMBEDDING_PROVIDER=bge_m3 để gợi ý alias.")
+    config = load_config()
+    engine = readonly_engine(database_url())
+    try:
+        today = datetime.now(ZoneInfo(config.pipeline.timezone)).date()
+        suggestions = suggestions_for_corpus(engine, config, embedding_client(), today)
+        print(json.dumps(suggestions, indent=2))
+    finally:
+        engine.dispose()
+
+
+def watch_recheck(run_id: str | None) -> None:
+    from bc02.adapters.clients import embedding_client
+    from bc02.assistant.watch import recheck_after_publish
+    from bc02.chat.assistant import live_chat_model
+
+    config = load_config()
+    engine = engine_for()
+    try:
+        if run_id is None:
+            with Session(engine) as session:
+                run_id = session.scalar(
+                    select(CrawlRun.id)
+                    .where(
+                        CrawlRun.fixture.is_(False),
+                        CrawlRun.metrics["chat_index"]["status"].as_string() == "ready",
+                    )
+                    .order_by(CrawlRun.started_at.desc())
+                )
+        if run_id is None:
+            print(json.dumps({"status": "no_ready_publication"}))
+            return
+        if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
+            raise ValueError("Cần EMBEDDING_PROVIDER=bge_m3 để kiểm tra câu hỏi chờ.")
+        print(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    **recheck_after_publish(
+                        engine, config, live_chat_model, embedding_client(), run_id
+                    ),
+                }
+            )
+        )
+    finally:
+        engine.dispose()
+
+
+def topic_summaries(run_id: str | None) -> None:
+    from bc02.assistant.summaries import after_publish
+    from bc02.dashboard.repository import published_rows
+    from bc02.pipeline.trends import snapshot_key
+
+    config = load_config()
+    engine = engine_for()
+    try:
+        if run_id is None:
+            latest = max(published_rows(engine, False), key=snapshot_key, default=None)
+            run_id = latest["run_id"] if latest else None
+        result = after_publish(engine, config, run_id) if run_id else {}
+        print(json.dumps({"run_id": run_id, **result}, ensure_ascii=False))
+    finally:
+        engine.dispose()
+
+
 def chat(user: str, question: str) -> None:
     """Ask one question in a new conversation and print the answer with its sources."""
     from bc02.adapters.clients import embedding_client
@@ -301,6 +415,8 @@ def main() -> None:
             "evaluation-prepare",
             "evaluation-import",
             "evaluate",
+            "cluster-label-export",
+            "cluster-evaluate",
             "source-audit",
             "live",
             "report",
@@ -313,6 +429,9 @@ def main() -> None:
             "llm-diagnose",
             "backfill-periods",
             "index",
+            "watch-recheck",
+            "topic-summaries",
+            "entity-suggest",
             "chat",
         ],
     )
@@ -333,6 +452,9 @@ def main() -> None:
         "--preview", action="store_true", help="Preview filtering without DB writes"
     )
     parser.add_argument("--dataset", type=Path, help="Versioned evaluation items.jsonl")
+    parser.add_argument(
+        "--output", type=Path, help="Output path for cluster labeling or evaluation"
+    )
     parser.add_argument("--labels", type=Path, help="Human reference-label JSONL to import")
     parser.add_argument(
         "--ai", action="store_true", help="Use the approved real OpenAI rubric labeler"
@@ -341,10 +463,12 @@ def main() -> None:
     parser.add_argument(
         "--split", choices=["diagnostic", "train_dev", "test"], default="diagnostic"
     )
-    parser.add_argument("--run-id", help="Processing run to diagnose; defaults to the latest")
+    parser.add_argument("--run-id", help="Processing run to diagnose, recheck or summarize")
     args = parser.parse_args()
-    if args.run_id and args.command != "llm-diagnose":
-        parser.error("--run-id is only supported by llm-diagnose")
+    if args.run_id and args.command not in {"llm-diagnose", "watch-recheck", "topic-summaries"}:
+        parser.error(
+            "--run-id is only supported by llm-diagnose, watch-recheck and topic-summaries"
+        )
     if args.backfill_days is not None and args.command != "crawl":
         parser.error("--backfill-days is only supported by crawl")
     if args.as_of is not None and (args.command != "process" or args.as_of.weekday() != 0):
@@ -357,8 +481,12 @@ def main() -> None:
         parser.error("This command requires --dataset")
     if args.command == "evaluation-import" and not args.labels:
         parser.error("evaluation-import requires --labels")
-    if args.dataset and args.command not in {"evaluate", "evaluation-import"}:
-        parser.error("--dataset is only supported by evaluate and evaluation-import")
+    if args.dataset and args.command not in {"evaluate", "evaluation-import", "cluster-evaluate"}:
+        parser.error(
+            "--dataset is only supported by evaluate, evaluation-import and cluster-evaluate"
+        )
+    if args.output and args.command not in {"cluster-label-export", "cluster-evaluate"}:
+        parser.error("--output is only supported by the cluster commands")
     if args.labels and args.command != "evaluation-import":
         parser.error("--labels is only supported by evaluation-import")
     if (args.user or args.question) and args.command != "chat":
@@ -379,6 +507,7 @@ def main() -> None:
     if args.command == "config":
         config = load_config()
         print(f"Configuration valid: {len(config.domains)} domain packs")
+        entity_config_status(config)
     elif args.command == "openai-check":
         from bc02.adapters.openai import check_connection
 
@@ -470,6 +599,38 @@ def main() -> None:
                 print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
             finally:
                 engine.dispose()
+    elif args.command in {"cluster-label-export", "cluster-evaluate"}:
+        from bc02.pipeline.cluster_labels import (
+            PAIR_PATH,
+            export_cluster_labels,
+            labeled_pairs,
+            load_cluster_articles,
+        )
+        from bc02.pipeline.eda import readonly_engine
+        from bc02.pipeline.experiments import evaluate_cross_language
+
+        config = load_config()
+        try:
+            engine = readonly_engine(database_url(), connect_timeout=3)
+            try:
+                articles = load_cluster_articles(engine, config)
+            finally:
+                engine.dispose()
+            if args.command == "cluster-label-export":
+                output = args.output or PAIR_PATH
+                cluster_result = export_cluster_labels(articles, output)
+            else:
+                output = args.output or config.pipeline.evaluation.output_dir / "cluster_merge.json"
+                labels = labeled_pairs(args.dataset or PAIR_PATH, articles)
+                cluster_result = evaluate_cross_language(articles, labels)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                with output.open("x", encoding="utf-8") as stream:
+                    json.dump(cluster_result, stream, indent=2)
+            print(json.dumps({"output": str(output.resolve()), **cluster_result}))
+        except (OSError, SQLAlchemyError, ValueError) as exc:
+            if isinstance(exc, SQLAlchemyError):
+                parser.error("Cannot read the configured database for clustering")
+            parser.error(str(exc))
     elif args.command == "llm-diagnose":
         from bc02.pipeline.eda import readonly_engine
         from bc02.pipeline.llm_diagnostics import diagnose, write_report
@@ -496,6 +657,12 @@ def main() -> None:
         translate()
     elif args.command == "index":
         index()
+    elif args.command == "watch-recheck":
+        watch_recheck(args.run_id)
+    elif args.command == "topic-summaries":
+        topic_summaries(args.run_id)
+    elif args.command == "entity-suggest":
+        entity_suggest()
     elif args.command == "chat":
         chat(args.user.strip(), args.question)
     elif args.command == "live":

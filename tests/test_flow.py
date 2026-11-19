@@ -175,7 +175,9 @@ def test_flow_page_shows_collected_metadata_without_raw_text(
         session.commit()
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app.query_params["page"] = "Giới thiệu"
+    app.run()
     assert not app.exception
     assert app.header[0].value == "Giới thiệu"
     choose_page(app, "Kho bài đã cào")

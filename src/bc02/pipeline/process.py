@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -146,13 +147,57 @@ def run_processing(
             raise
         batch.update(output={"publication_status": status})
         translate_after_processing(engine, config, llm, run_id)
+        if as_of is None:
+            from bc02.adapters.openai import OpenAIClient
+            from bc02.assistant.summaries import after_publish
+
+            if isinstance(llm, OpenAIClient):
+                try:
+                    after_publish(engine, config, run_id)
+                except Exception:
+                    logger.warning("Report summary metrics could not be saved for %s", run_id)
         if config.pipeline.dashboard.topic_workspace:
             from bc02.chat.index import index_after_publish
 
+            ready = []
             try:
-                index_after_publish(engine, config, embedding, run_id)
+                ready = index_after_publish(engine, config, embedding, run_id)
             except Exception:
                 logger.warning("Chat index status could not be saved for publication %s", run_id)
+            if config.pipeline.dashboard.personal_assistant and as_of is None:
+                from bc02.assistant.watch import recheck_after_publish
+                from bc02.chat.assistant import live_chat_model
+
+                for indexed_run in ready:
+                    try:
+                        recheck_after_publish(
+                            engine,
+                            config,
+                            live_chat_model,
+                            embedding,
+                            indexed_run,
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Watched questions could not be checked for publication %s",
+                            indexed_run,
+                        )
+        if as_of is None:
+            from bc02.pipeline.entities import save_suggestions
+
+            try:
+                with Session(engine) as session:
+                    publication = session.get(CrawlRun, run_id)
+                    published = bool(
+                        publication and any(publication.metrics.get("publication", {}).values())
+                    )
+                if published:
+                    today = utcnow().astimezone(ZoneInfo(config.pipeline.timezone)).date()
+                    save_suggestions(engine, config, embedding, run_id, today)
+            except Exception:
+                logger.warning(
+                    "Entity suggestions could not be prepared for publication %s", run_id
+                )
         return run_id
 
 

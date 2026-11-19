@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" fill="none" role="img" aria-label="Market Trends AI Assistant">
+  <defs>
+    <!-- Unique IDs to prevent DOM collision when rendered alongside the standalone icon -->
+    <linearGradient id="cb-full-warm" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F43F5E" />
+      <stop offset="100%" stop-color="#FDA481" />
+    </linearGradient>
+
+    <linearGradient id="cb-full-cool" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+  </defs>
+
+  <style>
+    .cb-full-bar {
+      animation: cb-full-wave 2.2s ease-in-out infinite;
+    }
+    .cb-full-bar-1 {
+      transform-origin: 21px 42px;
+      animation-delay: 0s;
+    }
+    .cb-full-bar-2 {
+      transform-origin: 30px 42px;
+      animation-delay: 0.25s;
+    }
+    .cb-full-bar-3 {
+      transform-origin: 39px 42px;
+      animation-delay: 0.5s;
+    }
+    .cb-full-spark {
+      transform-origin: 49px 15px;
+      animation: cb-full-twinkle 2.6s ease-in-out infinite;
+    }
+
+    @keyframes cb-full-wave {
+      0%, 100% {
+        transform: scaleY(1);
+      }
+      50% {
+        transform: scaleY(0.65);
+      }
+    }
+
+    @keyframes cb-full-twinkle {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+      50% {
+        transform: scale(0.78);
+        opacity: 0.65;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .cb-full-bar,
+      .cb-full-spark {
+        animation: none;
+      }
+    }
+  </style>
+
+  <!-- Animated chatbot emblem -->
+  <g>
+    <path d="M 52 28 L 52 39 A 14 14 0 0 1 38 53 L 12 53 Q 8 53 8 49 L 8 29 A 14 14 0 0 1 22 15 L 35 15" stroke="url(#cb-full-cool)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+    <rect class="cb-full-bar cb-full-bar-1" x="18.5" y="34" width="5" height="8" rx="2.5" fill="url(#cb-full-warm)" />
+    <rect class="cb-full-bar cb-full-bar-2" x="27.5" y="30" width="5" height="12" rx="2.5" fill="url(#cb-full-cool)" />
+    <rect class="cb-full-bar cb-full-bar-3" x="36.5" y="25" width="5" height="17" rx="2.5" fill="#0D9488" />
+    <path class="cb-full-spark" d="M 49 7.5 Q 49 15 56.5 15 Q 49 15 49 22.5 Q 49 15 41.5 15 Q 49 15 49 7.5 Z" fill="url(#cb-full-warm)" />
+  </g>
+
+  <!-- Brand typography -->
+  <g font-family="Inter, system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, sans-serif">
+    <text x="76" y="34" font-size="22" font-weight="700" letter-spacing="1.4" fill="#0F172A">
+      MARKET <tspan fill="#0D9488">TRENDS</tspan>
+    </text>
+    <text x="77" y="50" font-size="9.5" font-weight="500" letter-spacing="2.2" fill="#64748B">
+      AI INSIGHT ASSISTANT
+    </text>
+  </g>
+</svg>

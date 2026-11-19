@@ -45,6 +45,7 @@ from bc02.dashboard.follows import Follows
 from bc02.dashboard.hub import render_hub
 from bc02.dashboard.icons import render_navigation_groups, render_navigation_icons
 from bc02.dashboard.market import render_market
+from bc02.dashboard.overview import QUICK_PAGE, render_quick_overview
 from bc02.dashboard.presentation import render_system
 from bc02.dashboard.profile import IDENTITY_NOTE, PROFILE_PAGE, render_user_profile
 from bc02.dashboard.reports import published_report
@@ -60,10 +61,24 @@ from bc02.dashboard.stories import (
     render_reader,
     render_story_grid,
 )
-from bc02.dashboard.theme import apply_theme, empty_state, metric_cards
+from bc02.dashboard.theme import apply_theme, brand_mark, empty_state, metric_cards
 from bc02.dashboard.time_display import period_label, period_labels
 from bc02.dashboard.topics import paginate, render_topics, render_updates
 from bc02.dashboard.views import render_delivery_status, render_operations, render_trends
+from bc02.dashboard.watch import render_market_operations
+from bc02.dashboard.workspace import (
+    DESCRIPTIONS,
+    DIMENSION_PAGES,
+    DISCOURSE_PAGE,
+    PARENT,
+    TREND_PAGE,
+    VIEWS,
+    available_sections,
+    dimension_filter,
+    render_stream_ranking,
+    resolve,
+    stream_filter,
+)
 from bc02.db.session import database_url, engine_for
 from bc02.delivery.excel import NOTICE
 from bc02.pipeline.topic_profiles import catalogue, changes
@@ -95,15 +110,16 @@ LEGACY_PAGES = {
     "Cài đặt": "Giới thiệu",
 }
 WORKSPACE_PAGES = {
+    QUICK_PAGE: "Số liệu tuần, cập nhật mới và tin đang được nhắc nhiều trong các kỳ đã xuất bản.",
     "Cập nhật của tôi": "Theo dõi thay đổi có nguồn trong các chủ đề quan tâm.",
     "Chủ đề": "Tìm chủ đề, xem diễn biến, luồng thông tin và bằng chứng qua các kỳ.",
     "Số liệu thị trường": "Giá, quy mô, chính sách và dịch vụ đã kiểm chứng, so theo quốc gia.",
     "Bản tổng hợp": "Soạn bản nháp từ bằng chứng đã chọn và tải Markdown.",
     PROFILE_PAGE: "Chọn thị trường, loại số liệu và mức chi tiết bạn quan tâm.",
 }
-DISCOURSE_PAGE = "Rà soát diễn ngôn"
 PAGE_SECTIONS = {
     "Theo dõi thị trường": (
+        QUICK_PAGE,
         "Tổng quan kỳ",
         "Danh sách tin",
         "Cập nhật của tôi",
@@ -159,7 +175,7 @@ MOBILE_DRAWER_SCRIPT = """
 </script>
 """
 # Fixture demo mode only opens pages that read published data.
-DEMO_PAGES = (*READER_PAGES, "Hỏi đáp", *WORKSPACE_PAGES, DISCOURSE_PAGE)
+DEMO_PAGES = (*READER_PAGES, "Hỏi đáp", *WORKSPACE_PAGES, DISCOURSE_PAGE, TREND_PAGE)
 FILTER_FIELDS = (
     ("domain_id", "Scope"),
     ("run_id", "Kỳ"),
@@ -192,14 +208,16 @@ def reader_data(
     return rows, period_status(engine, demo)
 
 
-def navigate_to(page: str) -> None:
+def navigate_to(page: str, *, reopen: bool = False) -> None:
     """Select the view before Streamlit renders navigation on the next run."""
+    if reopen:
+        page = st.session_state.get(f"view-of-{page}", page)
     st.session_state["active_page"] = page
     st.query_params["page"] = page
 
 
-def sync_sidebar_page() -> None:
-    navigate_to(st.session_state["navigation"])
+def sync_sidebar_page(reopen: bool = False) -> None:
+    navigate_to(st.session_state["navigation"], reopen=reopen)
 
 
 def toggle_sidebar() -> None:
@@ -332,7 +350,7 @@ def filter_rows(
 
 
 @st.dialog("Chuyển đến trang", width="small")
-def page_picker(pages: tuple[str, ...]) -> None:
+def page_picker(pages: tuple[str, ...], reopen: bool = False) -> None:
     selected = st.selectbox(
         "Tên trang BC02",
         pages,
@@ -340,13 +358,22 @@ def page_picker(pages: tuple[str, ...]) -> None:
         placeholder="Nhập tên trang…",
     )
     if selected:
-        navigate_to(selected)
+        navigate_to(selected, reopen=reopen)
         st.rerun()
 
 
-def render_header(page: str, pages: tuple[str, ...]) -> DeltaGenerator | None:
+def pick_view(key: str) -> None:
+    navigate_to(st.session_state[key])
+
+
+def render_header(
+    page: str, pages: tuple[str, ...], views: tuple[str, ...] = ()
+) -> DeltaGenerator | None:
+    top = PARENT.get(page) if views else None
     description = (
-        "Gán nhãn và đối chiếu nhận định đã kiểm chứng trong nghiên cứu PV-03."
+        DESCRIPTIONS[top]
+        if top
+        else "Gán nhãn và đối chiếu nhận định đã kiểm chứng trong nghiên cứu PV-03."
         if page == DISCOURSE_PAGE
         else WORKSPACE_PAGES.get(page) or PAGES[page]
     )
@@ -387,7 +414,7 @@ def render_header(page: str, pages: tuple[str, ...]) -> DeltaGenerator | None:
                 shortcut="Ctrl+K",
             ):
                 close_layout_settings()
-                page_picker(pages)
+                page_picker(pages, reopen=bool(views))
             if st.button(
                 "Bố cục", key="workspace-settings", icon=":material/settings:", type="tertiary"
             ):
@@ -416,18 +443,33 @@ def render_header(page: str, pages: tuple[str, ...]) -> DeltaGenerator | None:
         else:
             title = st.container(gap="xsmall")
         with title:
-            st.header(page)
+            st.header(top or page)
             st.caption(description)
+            if len(views) > 1:
+                st.segmented_control(
+                    "Mục trong trang",
+                    views,
+                    default=page,
+                    required=True,
+                    key=f"views-{page}",
+                    on_change=pick_view,
+                    args=(f"views-{page}",),
+                    label_visibility="collapsed",
+                )
     return filters
 
 
 def render_sidebar(
-    topic_workspace: bool, discourse_review: bool, personal_assistant: bool = False
-) -> tuple[str, tuple[str, ...]]:
+    topic_workspace: bool,
+    discourse_review: bool,
+    personal_assistant: bool = False,
+    start_page: str = "Giới thiệu",
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Open any available page directly and keep existing entry links working."""
     st.sidebar.html(
-        '<div class="sidebar-brand"><strong>BC02</strong>'
-        "<span><b>BC02</b><small>Market Trends</small></span></div>" + MOBILE_DRAWER_SCRIPT,
+        f'<div class="sidebar-brand">{brand_mark()}'
+        "<span><b>Market Trends</b><small>BC02 · Maternity &amp; Care</small></span></div>"
+        + MOBILE_DRAWER_SCRIPT,
         unsafe_allow_javascript=True,
     )
     available = set(PAGES)
@@ -437,12 +479,14 @@ def render_sidebar(
             available.discard(PROFILE_PAGE)
         if discourse_review:
             available.add(DISCOURSE_PAGE)
+        available.add(TREND_PAGE)
+        return render_workspace_sidebar(available, start_page)
     sections = {
         section: tuple(page for page in pages if page in available)
         for section, pages in PAGE_SECTIONS.items()
     }
     page_sections = {page: section for section, pages in sections.items() for page in pages}
-    initial = st.query_params.get("page", "Giới thiệu")
+    initial = st.query_params.get("page", start_page)
     initial_page = LEGACY_PAGES.get(initial, initial)
     if initial_page in sections:
         initial_page = sections[initial_page][0]
@@ -483,7 +527,63 @@ def render_sidebar(
             on_change=sync_sidebar_page,
             label_visibility="collapsed",
         )
-    return page, tuple(page_sections)
+    return page, tuple(page_sections), ()
+
+
+def render_workspace_sidebar(
+    available: set[str], start_page: str
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """Seven reading pages and the admin group; old page names open the view inside a page."""
+    sections = available_sections(available)
+    pages = {top: views for tops in sections.values() for top, views in tops.items()}
+    initial = st.query_params.get("page", start_page)
+    opened = resolve(initial, pages) or resolve(LEGACY_PAGES.get(initial, ""), pages)
+    requested = st.session_state.pop("active_page", None)
+    page = (
+        (resolve(requested, pages) if requested else None)
+        or st.session_state.get("sidebar_page")
+        or opened
+    )
+    if page not in PARENT or PARENT[page] not in pages or page not in pages[PARENT[page]]:
+        page = pages[next(iter(pages))][0]
+    top = PARENT[page]
+    st.session_state["sidebar_page"] = page
+    st.session_state[f"view-of-{top}"] = page
+    tops = tuple(pages)
+    render_navigation_icons(
+        "Chủ đề" if leaves[0] == TREND_PAGE else leaves[0] for leaves in pages.values()
+    )
+    if st.session_state.get("sidebar_compact", False):
+        with st.sidebar.container(key="navigation-rail", gap="small"):
+            for group, (section, entries) in enumerate(sections.items()):
+                with st.container(key=f"rail-group-{group}", gap=None):
+                    st.html(f'<span class="rail-group-heading">{escape(section)}</span>')
+                    for entry in entries:
+                        st.button(
+                            entry,
+                            key=f"rail-entry-{tops.index(entry)}",
+                            help=entry,
+                            type="secondary" if entry == top else "tertiary",
+                            width="stretch",
+                            on_click=navigate_to,
+                            args=(entry,),
+                            kwargs={"reopen": True},
+                        )
+    else:
+        render_navigation_groups([(name, len(entries)) for name, entries in sections.items()])
+        if st.session_state.get("navigation") != top:
+            st.session_state["navigation"] = top
+        st.sidebar.radio(
+            "Trang làm việc",
+            tops,
+            key="navigation",
+            index=None,
+            width="stretch",
+            on_change=sync_sidebar_page,
+            args=(True,),
+            label_visibility="collapsed",
+        )
+    return page, tops, pages[top]
 
 
 def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:
@@ -658,7 +758,10 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         return
     review = product and config.pipeline.dashboard.discourse_review
     personal = product and config.pipeline.dashboard.personal_assistant
-    page, pages = render_sidebar(product, review, personal)
+    quick = product and config.pipeline.dashboard.start_page == "quick_overview"
+    page, pages, views = render_sidebar(
+        product, review, personal, QUICK_PAGE if quick else "Giới thiệu"
+    )
     # Keep the selected tab or report week while its widget is off-screen.
     for owner, key in (
         ("Cập nhật của tôi", "update_date_picker"),
@@ -687,7 +790,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         for key in ("chat_user", "update_kind", "market_scope", "market_kind", "market_country"):
             if key in st.session_state:
                 st.session_state[key] = st.session_state[key]
-    overview_filters = render_header(page, pages)
+    overview_filters = render_header(page, pages, views)
     if page == "Giới thiệu":
         render_about([pack.name for pack in config.domains])
         if personal:
@@ -711,7 +814,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             )
             if page in READER_PAGES
             or page in WORKSPACE_PAGES
-            or page == DISCOURSE_PAGE
+            or page in (DISCOURSE_PAGE, TREND_PAGE)
             # Chat answers in the workspace show verified facts and follow-ups from these rows.
             or (product and page == "Hỏi đáp")
             else ([], [])
@@ -736,6 +839,18 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         render_user_profile(engine, config, rows)
         return
     assistant_engine = engine if personal else None
+    if product and PARENT.get(page) in DIMENSION_PAGES:
+        rows = dimension_filter(rows, config, "view-dimension")
+    if page == TREND_PAGE:
+        if rows:
+            render_trends(rows)
+        else:
+            empty_state("Chưa có kỳ đã xuất bản", "Xu hướng cần ít nhất một kỳ đạt publish gate.")
+        st.info(NOTICE)
+        return
+    if page == QUICK_PAGE:
+        render_quick_overview(rows, config, navigate_to, assistant_engine, engine=engine)
+        return
     if page in ("Cập nhật của tôi", "Chủ đề"):
         follows = Follows(
             config.pipeline.dashboard.topic_workspace_db,
@@ -750,7 +865,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         render_market(rows, config, navigate_to, assistant_engine)
         return
     if page == "Bản tổng hợp":
-        render_draft(rows, config)
+        render_draft(rows, config, assistant_engine)
         return
     if page == "Hỏi đáp":
         render_chat(
@@ -815,6 +930,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
                     render_stage_overview(data)
                 st.subheader("Kết quả xuất bản theo scope")
                 render_scope_status(data, timezone)
+                render_market_operations(engine, config)
         elif logs.open:
             with logs:
                 render_operations(engine, period_status(engine, False), timezone)
@@ -856,6 +972,13 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             rows, _ = filter_rows(rows, config, page)
             with st.popover("Người phản hồi"):
                 sender = st.text_input("Người phản hồi", key="reviewer_name")
+        if product:
+            rows = dimension_filter(rows, config, "news-dimension")
+            rows, stream, view = stream_filter(rows)
+            if view == VIEWS[1]:
+                render_stream_ranking(rows, config, stream)
+                st.info(NOTICE)
+                return
         render_reader(engine, rows, config, query, order, sender)
         st.info(NOTICE)
         return

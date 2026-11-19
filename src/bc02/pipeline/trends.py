@@ -1,4 +1,4 @@
-"""Count published stories per week and topic; label change only with enough history."""
+"""Count published stories per week and topic; label change in topic share with enough history."""
 
 from collections import Counter
 from datetime import date, timedelta
@@ -65,7 +65,11 @@ def weekly_topic_counts(
 
 
 def topic_signals(rows: list[dict[str, Any]], config: Configuration) -> list[dict[str, Any]]:
-    """Latest published week against the mean of the preceding baseline weeks, per topic."""
+    """Topic share of the scope's stories in the latest week against the pooled baseline weeks.
+
+    Shares instead of counts: a week with more collected stories raises every count, but not
+    the share of stories that mention a topic.
+    """
     settings = config.pipeline.trends
     result = []
     for pack in config.domains:
@@ -75,24 +79,33 @@ def topic_signals(rows: list[dict[str, Any]], config: Configuration) -> list[dic
             continue
         latest_week = weeks[-1]
         baseline_weeks = weeks[-1 - settings.baseline_weeks : -1]
+        totals = Counter(str(row["week"]) for row in scoped)
+        latest_total = totals[latest_week]
+        baseline_total = sum(totals[week] for week in baseline_weeks)
         for topic, label in pack.topics.items():
             tagged = [row for row in scoped if topic in row["topics"]]
             if not tagged:
                 continue
             per_week = Counter(str(row["week"]) for row in tagged)
             latest = per_week[latest_week]
-            baseline = (
-                sum(per_week[week] for week in baseline_weeks) / len(baseline_weeks)
-                if baseline_weeks
-                else 0.0
-            )
-            if len(weeks) < settings.min_observed_weeks:
+            baseline_tagged = sum(per_week[week] for week in baseline_weeks)
+            baseline = baseline_tagged / len(baseline_weeks) if baseline_weeks else 0.0
+            share = 100 * latest / latest_total if latest_total else 0.0
+            baseline_share = 100 * baseline_tagged / baseline_total if baseline_total else 0.0
+            change = share - baseline_share
+            if (
+                len(weeks) < settings.min_observed_weeks
+                or latest_total < settings.min_week_stories
+                or baseline_total < settings.min_week_stories
+            ):
                 status = NOT_ENOUGH
             elif latest >= settings.min_stories_for_signal and (
-                latest >= settings.rising_ratio * baseline
+                change >= settings.share_change_points
             ):
                 status = RISING
-            elif baseline > 0 and latest * settings.rising_ratio <= baseline:
+            elif baseline_tagged >= settings.min_stories_for_signal and (
+                change <= -settings.share_change_points
+            ):
                 status = FALLING
             else:
                 status = STABLE
@@ -110,6 +123,10 @@ def topic_signals(rows: list[dict[str, Any]], config: Configuration) -> list[dic
                     "latest_week": latest_week,
                     "latest": latest,
                     "baseline": round(baseline, 2),
+                    "latest_total": latest_total,
+                    "share": round(share, 1),
+                    "baseline_share": round(baseline_share, 1),
+                    "change_points": round(change, 1),
                     "observed_weeks": len(weeks),
                     "status": status,
                     "countries": dict(Counter(str(row["country"]) for row in tagged)),
@@ -117,4 +134,4 @@ def topic_signals(rows: list[dict[str, Any]], config: Configuration) -> list[dic
                 }
             )
     order = {RISING: 0, FALLING: 1, STABLE: 2, NOT_ENOUGH: 3}
-    return sorted(result, key=lambda item: (order[item["status"]], -item["latest"]))
+    return sorted(result, key=lambda item: (order[item["status"]], -abs(item["change_points"])))

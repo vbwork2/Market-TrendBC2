@@ -1,18 +1,21 @@
 """Reader workflow for following topics and opening evidence in published snapshots."""
 
 from collections.abc import Callable
+from datetime import UTC
 
 import streamlit as st
 from sqlalchemy import Engine
 
 from bc02.assistant.profile import facets, matches
+from bc02.assistant.summaries import DROPPED_NOTE, cited_topic_lines, mark_read, read_marker
+from bc02.assistant.summaries import latest as latest_topic_summary
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
 from bc02.dashboard.briefs import select_item
 from bc02.dashboard.chat import hand_off
 from bc02.dashboard.follows import Follows
 from bc02.dashboard.information_flow import render_flow, render_story_facts, render_trail
-from bc02.dashboard.market import render_signals
+from bc02.dashboard.market import render_digest, render_signals
 from bc02.dashboard.profile import (
     configure_filters,
     current_user,
@@ -22,8 +25,9 @@ from bc02.dashboard.profile import (
 )
 from bc02.dashboard.stories import normalized
 from bc02.dashboard.time_display import display_time, period_label
+from bc02.dashboard.watch import render_watches
 from bc02.delivery.excel import NOTICE
-from bc02.pipeline.insights import FACT_KINDS
+from bc02.pipeline.insights import FACT_KINDS, evidence_text, published_after
 from bc02.pipeline.topic_profiles import (
     Change,
     Row,
@@ -180,6 +184,9 @@ def render_updates(
                 state += " · Đang giữ kỳ cũ"
         st.text(f"{pack.name} · {state}")
     st.info(NOTICE)
+    render_digest(rows, config, assistant, profile)
+    if assistant is not None and current_user():
+        render_watches(assistant, rows, navigate)
     render_signals(rows, config, assistant)
     st.caption(FOLLOW_LABEL)
     if not followed:
@@ -274,6 +281,14 @@ def render_updates(
                         on_click=open_topic,
                         args=(topic.id, navigate, None, assistant),
                     )
+    summaries: dict[str, Row] = {}
+    if assistant is not None and config.pipeline.assistant.summary.enabled:
+        for topic in {change.topic for change in found}:
+            summary = latest_topic_summary(
+                assistant, topic.id, topic.scope, {row["run_id"] for row in current}
+            )
+            if summary and (lines := cited_topic_lines(summary, rows)):
+                summaries[topic.id] = {"week": summary.week, **lines[0]}
     preferred = [change for change in found if profile and matches(change.row, profile)]
     size = config.pipeline.dashboard.stories_per_page
     if preferred:
@@ -287,13 +302,19 @@ def render_updates(
         with st.container(key="section-assistant-matches", border=True):
             st.subheader("Phù hợp với bạn")
             render_change_cards(
-                paginate(preferred, "update_matches_page", size), seen, navigate, assistant
+                paginate(preferred, "update_matches_page", size),
+                seen,
+                navigate,
+                assistant,
+                summaries,
             )
         if remaining:
             st.subheader("Cập nhật khác")
     else:
         remaining = found
-    render_change_cards(paginate(remaining, "update_page", size), seen, navigate, assistant)
+    render_change_cards(
+        paginate(remaining, "update_page", size), seen, navigate, assistant, summaries
+    )
     missing = [
         topic.name
         for topic in active
@@ -311,6 +332,7 @@ def render_change_cards(
     seen: set[tuple[str, str, str]],
     navigate: Navigate,
     assistant: Engine | None,
+    summaries: dict[str, Row],
 ) -> None:
     for change in items:
         row, topic = change.row, change.topic
@@ -320,12 +342,17 @@ def render_change_cards(
             st.caption(f"{topic.scope_name} · {row['country']} · {change.kind}")
             st.text(row["title"])
             st.text(row["summary"])
+            if summary := summaries.get(topic.id):
+                st.caption(f"Tình hình chủ đề · tuần {week_range(summary['week'])}")
+                st.text(summary["text"])
+                summary_links(summary["links"])
             earlier = (
                 f" · So với tuần {week_range(change.comparison_week)}"
                 if change.comparison_week
                 else " · Chưa có kỳ trước"
             )
             st.caption(f"Tuần {week_range(row['week'])}{earlier}")
+            st.caption(f"Mức bằng chứng: {evidence_text(row)}")
             if flags(row):
                 st.caption(flags(row))
             st.caption("Đã xem" if change_key(change) in seen else "Chưa đánh dấu đã xem")
@@ -393,6 +420,60 @@ def render_topics(
             follow_button(topic, follows, followed, assistant)
 
 
+def summary_links(links: list[str]) -> None:
+    st.markdown(" · ".join(f"[Nguồn {index}](<{url}>)" for index, url in enumerate(links, 1)))
+
+
+def render_topic_summary(
+    engine: Engine,
+    topic: Topic,
+    rows: list[Row],
+    cutoff: str,
+    timezone: str,
+) -> None:
+    eligible = [row for row in rows if row["week"] <= cutoff]
+    summary = latest_topic_summary(
+        engine, topic.id, topic.scope, {row["run_id"] for row in eligible}
+    )
+    if summary is None or not (lines := cited_topic_lines(summary, eligible)):
+        return
+    user = current_user()
+    new = set()
+    if user and cutoff == max(row["week"] for row in rows):
+        key = f"summary-novelty-{user}-{summary.id}"
+        if key not in st.session_state:
+            marker = read_marker(engine, user, topic.id)
+            if marker is not None:
+                seen_at = (
+                    marker.read_at if marker.read_at.tzinfo else marker.read_at.replace(tzinfo=UTC)
+                )
+                new = {
+                    index
+                    for index, line in enumerate(lines)
+                    if any(published_after(row, seen_at) for row in line["sources"])
+                }
+            else:
+                new = set(range(len(lines)))
+            mark_read(engine, user, summary)
+            st.session_state[key] = new
+        new = st.session_state[key]
+    with st.container(key="section-topic-summary", border=True):
+        st.subheader("Tình hình hiện tại")
+        st.caption(
+            f"Tuần {week_range(summary.week)} · {display_time(summary.created_at, timezone)}"
+        )
+        st.caption(NOTICE)
+        for index, line in enumerate(lines):
+            if index in new:
+                st.caption("Mới")
+            st.text(line["text"])
+            if "conflict" in line.get("flags", []):
+                st.caption("Cần kiểm tra · Nguồn ghi các giá trị khác nhau")
+            summary_links(line["links"])
+        if dropped := summary.sentences[0].get("dropped"):
+            st.caption(DROPPED_NOTE.format(count=dropped))
+
+
 def render_profile(
     topic: Topic,
     rows: list[Row],
@@ -445,6 +526,8 @@ def render_profile(
             render_flow(items, config, topic.id)
     with detail:
         if detail.open:
+            if assistant is not None and config.pipeline.assistant.summary.enabled:
+                render_topic_summary(assistant, topic, scope_rows, cutoff, timezone)
             st.caption("Các mốc tin được sắp theo thời điểm có bằng chứng.")
             if not items:
                 st.info("Chưa có mốc tin cho chủ đề trong khoảng đã chọn.")
@@ -458,7 +541,9 @@ def render_profile(
                     st.caption(f"{label}{when} · {row['country']}")
                     st.text(row["title"])
                     st.text(row["summary"])
-                    st.caption(f"Tuần {week_range(row['week'])}")
+                    st.caption(
+                        f"Tuần {week_range(row['week'])} · Mức bằng chứng: {evidence_text(row)}"
+                    )
                     if flags(row):
                         st.caption(flags(row))
                     sources(row)
@@ -521,6 +606,7 @@ def render_evidence(
             else st.expander(row["title"])
         )
         with panel:
+            st.caption(f"Mức bằng chứng: {evidence_text(row)}")
             label, at = timeline_date(row)
             st.caption(
                 f"{row['independent_sources']} nguồn độc lập theo kiểm chứng của mốc tin"

@@ -121,7 +121,7 @@ class CommunitySettings(StrictModel):
 class Source(StrictModel):
     id: str
     name: str
-    connector: Literal["rss", "web_list", "sitemap", "naver", "web_search", "community"]
+    connector: Literal["rss", "web_list", "sitemap", "naver", "web_search", "community", "api"]
     group: str
     stream: Literal["newsletter_website", "web_crawl", "search_engine", "social_community"]
     languages: list[str]
@@ -152,6 +152,7 @@ class Source(StrictModel):
     # Overrides crawler.discovery_filter, e.g. scope_hints on a whole-site news firehose.
     discovery_filter: Literal["none", "scope_hints"] | None = None
     community: CommunitySettings | None = None
+    api: Literal["pubmed", "clinicaltrials"] | None = None
 
     @model_validator(mode="after")
     def check_query_url(self) -> "Source":
@@ -159,9 +160,19 @@ class Source(StrictModel):
             raise ValueError("Community connector needs explicit extraction settings")
         if self.community is not None and self.connector != "community":
             raise ValueError("Community settings need the community connector")
+        if (self.connector == "api") != (self.api is not None):
+            raise ValueError("The api connector requires a supported API name")
+        if self.connector in {"api", "web_search"} and (
+            self.query_url or self.page_url or (self.enabled and not self.url)
+        ):
+            raise ValueError("API sources require an endpoint and use structured queries")
         if self.query_url is not None and "{query}" not in self.query_url:
             raise ValueError(f"query_url of {self.id} needs a {{query}} placeholder")
-        if self.query_terms and self.query_url is None:
+        if (
+            self.query_terms
+            and self.query_url is None
+            and self.connector not in {"api", "web_search"}
+        ):
             raise ValueError(f"query_terms of {self.id} need a query_url")
         if self.render_js and self.connector != "web_list":
             raise ValueError(f"render_js of {self.id} needs the web_list connector")
@@ -198,6 +209,12 @@ class Crawler(StrictModel):
     max_fetch_attempts: int = Field(ge=1, le=5)
     max_sitemaps_per_source: int = Field(ge=1)
     lock_ttl_minutes: int = Field(gt=0)
+
+
+class WebSearchSettings(StrictModel):
+    max_queries_per_run: int = Field(default=45, ge=1)
+    lookback_days: int = Field(default=7, ge=1)
+    max_results: int = Field(default=20, ge=1, le=20)
 
 
 class BrowserSettings(StrictModel):
@@ -256,8 +273,15 @@ class TrendSettings(StrictModel):
     min_observed_weeks: int = Field(ge=2)
     baseline_weeks: int = Field(ge=1)
     min_stories_for_signal: int = Field(ge=1)
-    rising_ratio: float = Field(gt=1)
+    min_week_stories: int = Field(ge=1)
+    share_change_points: float = Field(gt=0)
     example_links: int = Field(ge=1)
+
+
+class MarketSummarySettings(StrictModel):
+    enabled: bool = False
+    prompt_version: str = Field(default="market-reading-v2", min_length=1)
+    max_cost_usd_per_run: float = Field(default=0.30, gt=0)
 
 
 class DeliverySettings(StrictModel):
@@ -269,6 +293,10 @@ class DeliverySettings(StrictModel):
     subject: str = Field(pattern=r"\{week\}")
     # 15/11/2026: rule-based notable items shown in the dashboard, Excel summary and email.
     signals_in_report: int = Field(default=5, ge=1, le=10)
+    extra_sections: bool = True
+    outbox_only: bool = False
+    open_questions_in_report: int = Field(default=5, ge=1, le=20)
+    market_summary: MarketSummarySettings = Field(default_factory=MarketSummarySettings)
 
 
 class DashboardSettings(StrictModel):
@@ -278,6 +306,17 @@ class DashboardSettings(StrictModel):
     personal_assistant: bool = False
     collected_preview_rows: int = Field(gt=0)
     stories_per_page: int = Field(default=10, gt=0, le=50)
+    # Page opened without a ?page= link; "about" restores the 13/11 start page.
+    start_page: Literal["quick_overview", "about"] = "quick_overview"
+    hot_window_days: int = Field(default=7, gt=0)
+    hot_limit: int = Field(default=5, gt=0, le=20)
+
+
+class ChatAgentSettings(StrictModel):
+    enabled: bool = False
+    prompt_version: str = Field(default="chat-agent-v3", min_length=1)
+    max_tool_calls: int = Field(default=6, ge=1, le=6)
+    max_tool_chars: int = Field(default=6000, ge=500, le=20000)
 
 
 class ChatbotSettings(StrictModel):
@@ -314,6 +353,7 @@ class ChatbotSettings(StrictModel):
         list[str],
     ] = {}
     max_fact_items: int = Field(default=12, gt=0, le=40)
+    agent: ChatAgentSettings = Field(default_factory=ChatAgentSettings)
 
     @model_validator(mode="after")
     def check_patterns(self) -> "ChatbotSettings":
@@ -349,6 +389,12 @@ class AssistantSummarySettings(StrictModel):
 class AssistantPrepSettings(StrictModel):
     max_facts: int = Field(default=30, gt=0)
     max_stories: int = Field(default=15, gt=0)
+
+
+class EntitySettings(StrictModel):
+    suggest_min_stories: int = Field(default=2, ge=2)
+    suggest_window_days: int = Field(default=42, gt=0)
+    alias_cosine: float = Field(default=0.85, ge=0, le=1)
 
 
 class AssistantSettings(StrictModel):
@@ -445,6 +491,7 @@ class PipelineConfig(StrictModel):
     backfill_weeks: int = Field(gt=0)
     dimension_labels: dict[str, str]
     crawler: Crawler
+    web_search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     browser: BrowserSettings
     extraction: dict[str, Any]
     prefilter: dict[str, int]
@@ -467,6 +514,7 @@ class PipelineConfig(StrictModel):
     dashboard: DashboardSettings
     chatbot: ChatbotSettings
     assistant: AssistantSettings = Field(default_factory=AssistantSettings)
+    entities: EntitySettings = Field(default_factory=EntitySettings)
     eda: EdaSettings
     evaluation: EvaluationSettings
     ranking_survey: SurveySettings
@@ -485,6 +533,7 @@ class Configuration(StrictModel):
     sources: Sources
     domains: list[DomainPack]
     rubrics: dict[str, Rubric]
+    entities_file: Path = Field(default=Path("config/entities.yaml"), exclude=True)
 
 
 def read_yaml(path: Path) -> Any:
@@ -527,4 +576,14 @@ def load_config(root: Path = Path("config")) -> Configuration:
         for terms in pipeline.market_signals.values()
     ):
         raise ValueError("market_signals needs nonempty categories and terms")
-    return Configuration(pipeline=pipeline, sources=sources, domains=domains, rubrics=rubrics)
+    config = Configuration(
+        pipeline=pipeline,
+        sources=sources,
+        domains=domains,
+        rubrics=rubrics,
+        entities_file=root / "entities.yaml",
+    )
+    from bc02.pipeline.entities import load_entities
+
+    load_entities(config)
+    return config

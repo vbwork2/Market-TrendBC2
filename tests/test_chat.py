@@ -492,7 +492,8 @@ def test_chat_stage_uses_the_chat_model_without_tools(openai_env, monkeypatch) -
 
     config = load_config()
     client = live_chat_model(config)
-    assert isinstance(client, OpenAIClient) and client.settings.max_calls_per_run == 5
+    assert isinstance(client, OpenAIClient) and client.settings.max_calls_per_run == 8
+    assert client.settings.max_cost_usd_per_run == 0.10
     with httpx.Client(transport=httpx.MockTransport(handler)) as http:
         client.http = http
         client.request("prompt", Route, "chat_route", 100)

@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dashboard_helpers import active_view
 from sqlalchemy import event, select
@@ -104,15 +105,15 @@ def open_hub(engine, monkeypatch):
 def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     import bc02.config as configuration
 
+    config = load_config()
     seed(engine)
-    # Seeded posts are one day old; today's date-only value must sort first on any run date.
-    today = datetime.now(UTC).date()
+    # Date-only values are interpreted in the dashboard timezone.
+    today = datetime.now(ZoneInfo(config.pipeline.timezone)).date()
     with Session(engine) as session:
         newest = session.scalar(select(RawDocument).order_by(RawDocument.id.desc()))
         assert newest is not None
         newest.details = {**newest.details, "published": today.isoformat()}
         session.commit()
-    config = load_config()
     config.pipeline.dashboard.stories_per_page = 1
     config.pipeline.dashboard.collected_preview_rows = 2
     monkeypatch.setattr(configuration, "load_config", lambda: config)

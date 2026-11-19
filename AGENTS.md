@@ -18,7 +18,7 @@ Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt,
 
 ## Phạm vi MVP
 
-- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish. Excel gồm hai sheet BRD và, từ 15/11/2026, sheet "Số liệu thị trường" (người dùng duyệt, xem [quyết định](docs/open_decisions.md)).
+- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish. Excel gồm hai sheet BRD và, từ 15/11/2026, sheet "Số liệu thị trường" (người dùng duyệt, xem [quyết định](docs/open_decisions.md)). Ngày 19/11/2026 người dùng duyệt thêm sheet "Thực thể", cột mức bằng chứng, Tình hình chủ đề, "Nên tìm hiểu thêm" và "Tóm tắt thị trường tuần qua"; hai sheet BRD giữ cột cũ.
 - Ngày 11/11/2026 người dùng mở thêm hai scope `thai_san` và `ho_tro_sinh_san` (vào cả Excel/email), cùng trang chatbot hỏi đáp. Chatbot chỉ tìm trong dữ liệu đã publish, không chạy công cụ cào. Thiết kế ở [nghiên cứu chatbot](docs/chatbot_rag_research.md).
 - Docker Compose chạy thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ), xử lý AI, publish gate, Excel và email hằng tuần. Nguồn và phần ngoài phạm vi ghi ở [spec MVP](docs/MVP_spec.md#3-phạm-vi-mvp).
 - Phạm vi thu thập gồm RSS, web list/sitemap, Bing News RSS, Naver Search API, một web search API sau phê duyệt và thử nghiệm cộng đồng công khai đã xác nhận. Mamari QA chỉ lấy câu hỏi công khai. Hello Bacsi và MarryBaby chỉ lấy bài chính. Không lấy câu trả lời, bình luận hoặc thông tin tài khoản.
@@ -35,7 +35,7 @@ Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt,
 
 **AI**
 
-- Tách nội dung web không tin cậy thành khối dữ liệu. LLM không có quyền gọi công cụ. Kiểm tra JSON schema cho mọi kết quả.
+- Tách nội dung web không tin cậy thành khối dữ liệu. LLM trong pipeline xử lý tin không có quyền gọi công cụ. Từ 19/11/2026, chỉ chatbot được gọi công cụ chỉ đọc trên dữ liệu đã publish (danh sách, hạn mức ở [instruction đợt 3](docs/intelligence_implementation_instructions.md#38-i7-chatbot-agent-chỉ-đọc)): không cào, không gọi mạng ngoài, không ghi DB; lưu hoặc xuất chỉ chạy khi người dùng bấm. Kiểm tra JSON schema cho mọi kết quả.
 - Tóm tắt chỉ dựa vào bài gốc, kèm link. Thiếu dữ liệu ghi `[Chưa có thông tin]` và gắn `Cần kiểm tra`. Mâu thuẫn thì nêu các giá trị, link tương ứng và gắn cờ.
 - Giữ quảng cáo trá hình và kiêng cữ dân gian, trừ điểm và gắn cờ. Không đưa lời khuyên y khoa hay khuyến nghị chiến lược.
 

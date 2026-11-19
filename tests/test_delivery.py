@@ -14,6 +14,8 @@ from bc02.dashboard.repository import published_rows
 from bc02.db.models import ReportDelivery
 from bc02.delivery import mail
 from bc02.delivery.excel import (
+    ENTITIES_SHEET,
+    EVIDENCE_HEADER,
     FACTS_SHEET,
     HEADERS,
     NOTICE,
@@ -34,6 +36,7 @@ def config(tmp_path: Path):
     value = load_config()
     value.pipeline.delivery.output_dir = tmp_path / "reports"
     value.pipeline.delivery.outbox_dir = tmp_path / "outbox"
+    value.pipeline.delivery.outbox_only = False
     return value
 
 
@@ -47,20 +50,21 @@ def outbox_message(config, result: dict) -> email.message.EmailMessage:
     return email.message_from_bytes(path.read_bytes(), policy=email.policy.default)
 
 
-def test_workbook_has_three_sheets_sorted_by_score(engine, config, tmp_path) -> None:
+def test_workbook_has_four_sheets_sorted_by_score(engine, config, tmp_path) -> None:
     run_fixture(engine, config)
     rows = published_rows(engine, demo=True)
     streams = {"web_crawl": {"collected": 4, "rejected": 1, "kept": 3, "rejected_rate": 25.0}}
     path = build_workbook(rows, streams, config, "2026-11-02", tmp_path / "w.xlsx")
     book = load_workbook(path)
-    # 15/11/2026: the user approved a third sheet with verified market facts.
-    assert book.sheetnames == [STORIES_SHEET, SUMMARY_SHEET, FACTS_SHEET]
+    assert book.sheetnames == [STORIES_SHEET, SUMMARY_SHEET, FACTS_SHEET, ENTITIES_SHEET]
     stories = book[STORIES_SHEET]
     assert stories["A1"].value == NOTICE
-    assert [cell.value for cell in stories[2]] == HEADERS
+    assert [cell.value for cell in stories[2]] == [*HEADERS, EVIDENCE_HEADER]
     scores = [row[HEADERS.index("Điểm xếp hạng")] for row in stories.iter_rows(3, values_only=True)]
     assert len(scores) == len(rows) == STORIES and scores == sorted(scores, reverse=True)
-    first = dict(zip(HEADERS, next(stories.iter_rows(3, values_only=True)), strict=True))
+    first = dict(
+        zip([*HEADERS, EVIDENCE_HEADER], next(stories.iter_rows(3, values_only=True)), strict=True)
+    )
     assert first["Link gốc"].startswith("https://") and first["Cần kiểm tra"] == "Cần kiểm tra"
     assert first["Lý do"] and first["Số nguồn độc lập"] == 1
     summary = [row for row in book[SUMMARY_SHEET].iter_rows(values_only=True)]
@@ -154,6 +158,12 @@ def test_fixture_delivery_always_uses_outbox_even_with_smtp_configured(monkeypat
 
     monkeypatch.setattr(mail, "SmtpTransport", unexpected)
     assert isinstance(mail_transport(True, config), OutboxTransport)
+
+
+def test_pilot_keeps_live_delivery_in_the_outbox(monkeypatch):
+    monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
+    config = load_config()
+    assert isinstance(mail_transport(False, config), OutboxTransport)
 
 
 def test_delivery_status_reports_unresolved_live_weeks_without_recipients(engine):

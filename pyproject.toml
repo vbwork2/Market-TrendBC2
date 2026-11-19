@@ -18,6 +18,7 @@ bc02 = "bc02.cli:main"
 
 [tool.hatch.build.targets.wheel.force-include]
 "design-system/brand-mark.svg" = "bc02/dashboard/design_system/brand-mark.svg"
+"design-system/logo.svg" = "bc02/dashboard/design_system/logo.svg"
 "design-system/tokens.css" = "bc02/dashboard/design_system/tokens.css"
 "design-system/dashboard.css" = "bc02/dashboard/design_system/dashboard.css"
 "design-system/fonts.css" = "bc02/dashboard/design_system/fonts.css"

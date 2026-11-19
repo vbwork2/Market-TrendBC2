@@ -14,10 +14,10 @@ BC02 gom, tóm tắt và xếp hạng tin công khai để Khối Kinh doanh đ�
 
 - Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`, mở rộng so với pilot ở cữ của BRD. Một tin có thể thuộc nhiều scope, với điểm và kỳ xuất bản riêng.
 - Ngày 11/11/2026 người dùng mở thêm `thai_san` (Dịch vụ thai sản) và `ho_tro_sinh_san` (Hỗ trợ sinh sản, IVF). Lý do và số đo ở [nghiên cứu scope](scope_expansion_research.md).
-- Đầu ra bắt buộc gồm **dashboard Streamlit nội bộ và Excel qua email hằng tuần** (hai sheet BRD; từ 15/11/2026 thêm sheet "Số liệu thị trường" và mục "Điều đáng chú ý" theo quyết định của người dùng). Dashboard là phần bổ sung so với BRD, dùng cùng dữ liệu đã qua publish gate với Excel/email.
+- Đầu ra bắt buộc gồm **dashboard Streamlit nội bộ và Excel qua email hằng tuần** (hai sheet BRD; từ 15/11/2026 thêm sheet "Số liệu thị trường" và mục "Điều đáng chú ý"; từ 19/11/2026 duyệt thêm sheet "Thực thể", mức bằng chứng, Tình hình chủ đề, "Nên tìm hiểu thêm" và "Tóm tắt thị trường tuần qua", theo quyết định của người dùng). Dashboard là phần bổ sung so với BRD, dùng cùng dữ liệu đã qua publish gate với Excel/email.
 - Thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ). Kỳ tuần thực hiện trích xuất, lọc, gộp, tóm tắt, xếp hạng, kiểm tra xuất bản và tạo báo cáo. EDA chỉ đọc kho, chạy riêng để đánh giá nguồn và luật lọc.
 - Chatbot hỏi đáp (trang "Hỏi đáp", `make index`, `make chat`) được thêm ngày 11/11/2026: chỉ đọc tin đã publish và bài gốc của các tin đó, trích dẫn nguồn, không gọi công cụ; xem [nghiên cứu chatbot](chatbot_rag_research.md).
-- Ngoài MVP gồm scope chưa duyệt, công cụ cào từ chatbot, Word/PDF, phân tích chuyên sâu, tư vấn y khoa hoặc chiến lược, email newsletter, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat và toàn văn Naver Cafe. Search dùng adapter API. LLM không có quyền gọi công cụ.
+- Ngoài MVP gồm scope chưa duyệt, công cụ cào từ chatbot, Word/PDF, phân tích chuyên sâu, tư vấn y khoa hoặc chiến lược, email newsletter, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat và toàn văn Naver Cafe. Search dùng adapter API. LLM trong pipeline xử lý tin không có quyền gọi công cụ; từ 19/11/2026 chatbot được gọi công cụ chỉ đọc trên dữ liệu đã publish ([instruction đợt 3](intelligence_implementation_instructions.md#38-i7-chatbot-agent-chỉ-đọc)).
 
 ### 3.3. BRD chưa triển khai: ngoài MVP và các việc còn chờ
 

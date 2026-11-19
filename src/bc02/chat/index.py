@@ -191,7 +191,7 @@ def index_after_publish(
     config: Configuration,
     embedding: EmbeddingClient,
     run_id: str,
-) -> None:
+) -> list[str]:
     """Retry pending index jobs across runs, outside the publish transaction."""
     with Session(engine) as session:
         runs = list(
@@ -209,6 +209,7 @@ def index_after_publish(
         and run.metrics.get("chat_index", {}).get("attempts", 0)
         < config.pipeline.chatbot.index_attempts
     ]
+    ready = []
     for candidate in candidates[: config.pipeline.chatbot.index_attempts]:
         attempts = candidate.metrics.get("chat_index", {}).get("attempts", 0)
         if attempts >= config.pipeline.chatbot.index_attempts:
@@ -243,6 +244,9 @@ def index_after_publish(
                     },
                 }
                 session.commit()
+                if status == "ready":
+                    ready.append(candidate.id)
+    return ready
 
 
 def indexed_hashes(

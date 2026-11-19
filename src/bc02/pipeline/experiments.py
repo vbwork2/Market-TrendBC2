@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 from bc02.adapters.clients import EmbeddingClient
 from bc02.adapters.scoring import RubricLabeler, RubricScore
 from bc02.config import Configuration, DomainPack
+from bc02.pipeline.cluster_labels import ClusterArticle, similarities
 from bc02.pipeline.eda import DISCLAIMER, load_snapshot, write_csv
 from bc02.pipeline.evaluation import EvaluationItem, load_items, signature
 from bc02.pipeline.evaluation_metrics import classification, clustering
@@ -22,6 +23,114 @@ from bc02.pipeline.topics import contains_term
 from bc02.policy.gate import PolicyDenied, check_url
 
 EXPERIMENT_VERSION = "filter-merge-v1"
+BASELINE_MERGE = 0.88
+CROSS_LANGUAGE_THRESHOLDS = (0.65, 0.70, 0.75, 0.80, 0.85)
+
+
+class Components:
+    def __init__(self, parents: list[int]) -> None:
+        self.parents = parents
+
+    def root(self, item: int) -> int:
+        while item != self.parents[item]:
+            self.parents[item] = self.parents[self.parents[item]]
+            item = self.parents[item]
+        return item
+
+    def join(self, first: int, second: int) -> None:
+        self.parents[self.root(second)] = self.root(first)
+
+
+def evaluate_cross_language(
+    articles: list[ClusterArticle], labels: dict[tuple[str, str], bool]
+) -> dict[str, Any]:
+    """Sweep a two-stage merge on the corpus, then score only human-labeled pairs."""
+    positions = {article.id: index for index, article in enumerate(articles)}
+    mono = Components(list(range(len(articles))))
+    cross_edges = []
+    for a, b, similarity in similarities(articles, min(CROSS_LANGUAGE_THRESHOLDS)):
+        first, second = articles[a], articles[b]
+        if first.language == second.language:
+            if similarity >= BASELINE_MERGE:
+                mono.join(a, b)
+        elif (
+            first.published is not None
+            and second.published is not None
+            and abs((first.published - second.published).days) <= 14
+            and first.anchors & second.anchors
+        ):
+            cross_edges.append((a, b, similarity))
+
+    reference = [
+        (
+            positions[a],
+            positions[b],
+            same,
+            articles[positions[a]].language != articles[positions[b]].language,
+        )
+        for (a, b), same in labels.items()
+    ]
+    scores = {(a, b): cosine(articles[a].vector, articles[b].vector) for a, b, _, _ in reference}
+    if any(not 0.65 - 1e-9 <= score <= 0.90 + 1e-9 for score in scores.values()):
+        raise ValueError("A labeled pair no longer belongs to the exported cosine interval")
+
+    def metrics(groups: Components | None) -> dict[str, Any]:
+        overall, cross_language = [], []
+        for a, b, same, cross in reference:
+            score = scores[a, b] if groups is None else None
+            predicted = (
+                score >= BASELINE_MERGE
+                if score is not None
+                else (groups is not None and groups.root(a) == groups.root(b))
+            )
+            outcome = (same, predicted, score)
+            overall.append(outcome)
+            if cross:
+                cross_language.append(outcome)
+        return {
+            "overall": classification(overall),
+            "cross_language": classification(cross_language),
+        }
+
+    baseline = metrics(None)
+    variants = []
+    for threshold in CROSS_LANGUAGE_THRESHOLDS:
+        groups = Components(mono.parents.copy())
+        for a, b, similarity in cross_edges:
+            if similarity >= threshold:
+                groups.join(a, b)
+        result = metrics(groups)
+        overall_precision = result["overall"]["precision"]
+        baseline_precision = baseline["overall"]["precision"]
+        overall_recall = result["overall"]["recall"]
+        baseline_recall = baseline["overall"]["recall"]
+        cross_recall = result["cross_language"]["recall"]
+        variants.append(
+            {
+                "threshold": threshold,
+                **result,
+                "false_merge_gate": (
+                    overall_precision is not None
+                    and baseline_precision is not None
+                    and overall_precision >= max(0.95, baseline_precision)
+                ),
+                "recall_gate": (
+                    cross_recall is not None
+                    and cross_recall >= 0.60
+                    and overall_recall is not None
+                    and baseline_recall is not None
+                    and overall_recall - baseline_recall >= 0.15 - 1e-9
+                ),
+                "top_10_review": "pending",
+            }
+        )
+    return {
+        "method": "cross-language-merge-v1",
+        "articles": len(articles),
+        "baseline": {"threshold": BASELINE_MERGE, **baseline},
+        "variants": variants,
+        "runtime_change_eligible": False,
+    }
 
 
 def event_text(title: str, body: str, config: Configuration) -> str:
