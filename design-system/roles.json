@@ -1,99 +1,154 @@
 {
-  "$comment": "Measured from the public sign-in screen of https://demo.edufun.ai on 2026-11-06 (Asia/Bangkok). Three routes redirected to the same screen; six viewport/scheme visits, not six distinct pages. BC02 adaptations are documented in DESIGN.md.",
-  "name": "BC02 Editorial",
-  "source": "https://demo.edufun.ai",
+  "$comment": "BC02 workspace roles measured from Shadcn Admin e16c87f. BC02 keeps its own semantic status colors.",
+  "name": "BC02 Market Trends",
+  "source": "https://shadcn-admin.netlify.app/",
   "colors": {
-    "background": "#f5efe0",
-    "text": "#35426e",
-    "surface-inverse": "#35426e",
-    "text-inverse": "#f5efe0",
-    "primary": "#35426e",
-    "primary-foreground": "#f5efe0",
-    "heading": "#35426e",
-    "surface": "#f5efe0",
-    "border": "#35426e",
-    "text-muted": "#35426e",
-    "accent": "#c83538",
-    "focus": "#c83538"
+    "background": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "text": "#020618",
+    "heading": "#020618",
+    "text-muted": "#62748E",
+    "border": "#E2E8F0",
+    "primary": "#0F172B",
+    "primary-hover": "#1D293D",
+    "primary-soft": "#F1F5F9",
+    "primary-foreground": "#F8FAFC",
+    "surface-inverse": "#0F172B",
+    "text-inverse": "#F8FAFC",
+    "accent": "#62748E",
+    "accent-soft": "#F1F5F9",
+    "focus": "#62748E",
+    "control-border": "#62748E",
+    "success": "#215B40",
+    "success-soft": "#E6F4EC",
+    "warning": "#694314",
+    "warning-soft": "#FFF1D7",
+    "error": "#982D37",
+    "error-soft": "#FCECEF",
+    "info": "#204E70",
+    "info-soft": "#EBF4FA",
+    "card": "#FFFFFF"
   },
-  "chart": [],
-  "dark": null,
-  "palette": {
-    "indigo-800": "#35426e",
-    "red-600": "#c83538",
-    "red-600-a50": "#c7363880",
-    "neutral-100": "#f5efe0"
+  "chart": [
+    "#0F172B",
+    "#F54900",
+    "#009689",
+    "#104E64",
+    "#FFB900",
+    "#FE9A00",
+    "#62748E"
+  ],
+  "dark": {
+    "background": "#020618",
+    "surface": "#020618",
+    "text": "#F8FAFC",
+    "heading": "#F8FAFC",
+    "text-muted": "#90A1B9",
+    "border": "#1B1F2F",
+    "primary": "#E2E8F0",
+    "primary-hover": "#CBD5E1",
+    "primary-soft": "#1D293D",
+    "primary-foreground": "#0F172B",
+    "surface-inverse": "#E2E8F0",
+    "text-inverse": "#0F172B",
+    "accent": "#90A1B9",
+    "accent-soft": "#1D293D",
+    "focus": "#90A1B9",
+    "control-border": "#90A1B9",
+    "success": "#A7DFC0",
+    "success-soft": "#203C30",
+    "warning": "#F5D495",
+    "warning-soft": "#493420",
+    "error": "#FFC0C7",
+    "error-soft": "#4B272E",
+    "info": "#B9DCF5",
+    "info-soft": "#23384A",
+    "card": "#020919"
   },
+  "palette": {},
   "fonts": {
     "sans": {
-      "family": "Inter Tight",
-      "measured": "Inter Tight",
+      "family": "Inter",
+      "measured": "Inter",
       "free": true,
-      "stack": "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif",
-      "load": "Inter Tight",
+      "stack": "\"Inter\", ui-sans-serif, system-ui, sans-serif",
+      "load": "Inter",
       "source": "Self-hosted",
-      "note": "Inter Tight is free (open licence)."
+      "note": "Inter is self-hosted under the SIL Open Font License."
     },
     "display": {
-      "family": "Bricolage Grotesque",
-      "measured": "Bricolage Grotesque",
+      "family": "Inter",
+      "measured": "Inter",
       "free": true,
-      "stack": "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif",
-      "load": "Bricolage Grotesque",
+      "stack": "\"Inter\", ui-sans-serif, system-ui, sans-serif",
+      "load": "Inter",
       "source": "Self-hosted",
-      "note": "Bricolage Grotesque is free (open licence)."
+      "note": "Inter is self-hosted under the SIL Open Font License."
     }
   },
   "text": {
     "h1": {
-      "size": 32,
-      "lh": 1.65,
-      "ls": -0.02,
-      "weight": "800",
+      "size": 24,
+      "lh": 1.333333,
+      "ls": -0.025,
+      "weight": "700",
       "font": "display"
     },
     "body-lg": {
       "size": 16,
-      "lh": 1.65,
+      "lh": 1.5,
       "ls": 0,
       "weight": "400",
       "font": "sans"
     },
     "h2": {
-      "size": 24,
+      "size": 18,
       "lh": 1.333333,
-      "ls": -0.02,
-      "weight": "800",
+      "ls": -0.015,
+      "weight": "600",
       "font": "display"
     },
     "body": {
-      "size": 16,
-      "lh": 1.65,
+      "size": 14,
+      "lh": 1.428571,
       "ls": 0,
       "weight": "400",
       "font": "sans"
     },
     "overline": {
-      "size": 13,
+      "size": 12,
       "lh": 1.5,
-      "ls": 0.08,
-      "weight": "600",
-      "font": "sans",
-      "transform": "uppercase"
+      "ls": 0,
+      "weight": "500",
+      "font": "sans"
     },
     "label": {
       "size": 14,
-      "lh": 1.65,
+      "lh": 1.428571,
       "ls": 0,
-      "weight": "700",
+      "weight": "500",
       "font": "sans"
     },
     "button": {
-      "size": 15,
-      "lh": 1.65,
+      "size": 14,
+      "lh": 1.428571,
       "ls": 0,
-      "weight": "700",
+      "weight": "500",
       "font": "sans"
+    },
+    "metric": {
+      "font": "display",
+      "size": 24,
+      "weight": "700",
+      "lh": 1.333333,
+      "ls": -0.02
+    },
+    "caption": {
+      "font": "sans",
+      "size": 12,
+      "weight": "400",
+      "lh": 1.333333,
+      "ls": 0
     }
   },
   "space": {
@@ -113,75 +168,98 @@
     "sectionPhone": 64
   },
   "radius": {
-    "sm": 4,
-    "none": 0
+    "sm": 6,
+    "control": 8,
+    "panel": 14,
+    "composer": 24,
+    "menu": 10
   },
   "shadow": {},
   "border": {
     "width": 1
   },
   "container": {
-    "page": 1392
+    "page": 1280
   },
-  "breakpoint": {},
-  "duration": {},
+  "breakpoint": {
+    "tablet": 960,
+    "compact": 760,
+    "sidebar": 768
+  },
+  "duration": {
+    "sidebar": 200
+  },
   "ease": {},
   "components": {
-    "$comment": "Measured recipes. A colour is a role name from colors (so it follows your edits) or a hex where no role matched. Radius in px or \"full\"; padding [vertical, horizontal].",
     "buttons": [
       {
         "variant": "primary",
-        "label": "Đăng nhập",
+        "label": "Tải Excel",
         "bg": "primary",
         "fg": "primary-foreground",
-        "border": {
-          "width": 1,
-          "style": "solid",
-          "color": "surface-inverse"
-        },
-        "radius": 0,
+        "radius": 8,
         "padding": [
-          12,
-          24
+          8,
+          16
         ],
-        "height": 51,
-        "font": {
-          "size": 15,
-          "weight": 700
-        }
+        "height": 36
       }
     ],
-    "card": null,
+    "card": {
+      "bg": "card",
+      "radius": 14,
+      "padding": [
+        24,
+        24
+      ]
+    },
     "input": {
-      "bg": null,
+      "bg": "surface",
       "fg": "text",
-      "placeholder": "text",
+      "placeholder": "text-muted",
       "border": {
         "width": 1,
         "style": "solid",
-        "color": "surface-inverse"
+        "color": "border"
       },
-      "radius": 0,
+      "radius": 8,
       "padding": [
-        10,
+        8,
         12
       ],
-      "height": 47,
-      "font": {
-        "size": 15,
-        "weight": 700
-      }
+      "height": 36
     },
-    "badge": null,
     "nav": {
-      "bg": null,
-      "height": 60,
-      "position": "static",
-      "border": {
-        "width": 2,
-        "style": "solid",
-        "color": "surface-inverse"
-      }
+      "bg": "surface",
+      "height": 32,
+      "position": "static"
     }
+  },
+  "dark_chart": [
+    "#E2E8F0",
+    "#1447E6",
+    "#00BC7D",
+    "#FE9A00",
+    "#AD46FF",
+    "#FF2056",
+    "#90A1B9"
+  ],
+  "layout": {
+    "metric-card-width": 152,
+    "pipeline-step-width": 140,
+    "sidebar-width": 256,
+    "sidebar-item-height": 32,
+    "toolbar-height": 64,
+    "control-height": 36,
+    "button-height": 36,
+    "button-height-compact": 36,
+    "chat-width": 760,
+    "story-card-width": 292,
+    "sidebar-rail-width": 64,
+    "sidebar-mobile-width": 288,
+    "sidebar-plain-rail-width": 48,
+    "sidebar-item-gap": 4,
+    "toolbar-toggle-size": 28,
+    "layout-drawer-width": 384
   }
 }

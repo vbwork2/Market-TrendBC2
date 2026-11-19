@@ -49,6 +49,12 @@ def test_migration_has_business_and_frontier_tables(engine) -> None:
         "chat_sessions",
         "chat_messages",
         "chat_memories",
+        "user_profiles",
+        "user_events",
+        "user_visits",
+        "watched_questions",
+        "topic_summaries",
+        "summary_reads",
     }
 
 
@@ -94,7 +100,7 @@ def test_gate_failure_preserves_previous_period(engine) -> None:
             session,
             domain,
             new,
-            {"search_engine"},
+            {"search_engine", "web_crawl"},
             0,
             1,
             config,
@@ -121,15 +127,20 @@ def test_publish_gate_rejects_bad_snapshots(engine, tmp_path: Path, reason: str)
             )
             row.links = []
             session.flush()
+        checks = []
         assert not publish_scope(
             session,
             domain,
             new,
-            {"a", "b", "c"},
+            {"newsletter_website", "web_crawl", "search_engine"},
             1 if reason == "llm" else 0,
             10,
             config,
+            checks,
         )
+        assert [check["id"] for check in checks if not check["passed"]] == [
+            "link_coverage" if reason == "links" else "llm_error_rate"
+        ]
         assert domain.published_run_id == old
 
 

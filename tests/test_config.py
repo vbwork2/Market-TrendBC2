@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from bc02.config import load_config
+from bc02.config import AssistantSettings, load_config
 
 
 def copy_config(tmp_path: Path) -> Path:
@@ -50,18 +50,42 @@ def test_existing_config() -> None:
     }
 
 
+def test_assistant_defaults_and_legacy_config(tmp_path: Path) -> None:
+    root = copy_config(tmp_path)
+    pipeline = load_config(root).pipeline
+    assert pipeline.assistant == AssistantSettings()
+    assert not pipeline.dashboard.personal_assistant and not pipeline.assistant.summary.enabled
+    assert pipeline.assistant.summary.max_cost_usd_per_run == 0.50
+    path = root / "pipeline.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value.pop("assistant")
+    value["dashboard"].pop("personal_assistant")
+    path.write_text(yaml.safe_dump(value), encoding="utf-8")
+    legacy = load_config(root).pipeline
+    assert legacy.assistant == pipeline.assistant and not legacy.dashboard.personal_assistant
+
+
+@pytest.mark.parametrize(
+    "settings", [{"event_days": 0}, {"watch": {"min_retrieval_score": 1.1}}, {"unknown": True}]
+)
+def test_invalid_assistant_settings(settings: dict) -> None:
+    with pytest.raises(ValueError):
+        AssistantSettings.model_validate(settings)
+
+
 def test_config_loads_without_blocklist(tmp_path: Path) -> None:
     root = copy_config(tmp_path)
     assert not (root / "blocklist.txt").exists()
     assert load_config(root).pipeline.crawler.discovery_filter == "none"
 
 
-def test_publish_gate_requires_all_four_streams(tmp_path: Path) -> None:
-    assert load_config().pipeline.publish_gate.min_source_streams_per_scope == 4
+@pytest.mark.parametrize("invalid_minimum", [2, 4])
+def test_publish_gate_has_a_minimum_of_three_streams(tmp_path: Path, invalid_minimum: int) -> None:
+    assert load_config().pipeline.publish_gate.min_source_streams_per_scope == 3
     root = copy_config(tmp_path)
     path = root / "pipeline.yaml"
     value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    value["publish_gate"]["min_source_streams_per_scope"] = 3
+    value["publish_gate"]["min_source_streams_per_scope"] = invalid_minimum
     path.write_text(yaml.safe_dump(value, allow_unicode=True), encoding="utf-8")
     with pytest.raises(ValueError, match="min_source_streams_per_scope"):
         load_config(root)

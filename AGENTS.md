@@ -18,7 +18,7 @@ Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt,
 
 ## Phạm vi MVP
 
-- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel hai sheet gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish.
+- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish. Excel gồm hai sheet BRD và, từ 15/11/2026, sheet "Số liệu thị trường" (người dùng duyệt, xem [quyết định](docs/open_decisions.md)).
 - Ngày 11/11/2026 người dùng mở thêm hai scope `thai_san` và `ho_tro_sinh_san` (vào cả Excel/email), cùng trang chatbot hỏi đáp. Chatbot chỉ tìm trong dữ liệu đã publish, không chạy công cụ cào. Thiết kế ở [nghiên cứu chatbot](docs/chatbot_rag_research.md).
 - Docker Compose chạy thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ), xử lý AI, publish gate, Excel và email hằng tuần. Nguồn và phần ngoài phạm vi ghi ở [spec MVP](docs/MVP_spec.md#3-phạm-vi-mvp).
 - Phạm vi thu thập gồm RSS, web list/sitemap, Bing News RSS, Naver Search API, một web search API sau phê duyệt và thử nghiệm cộng đồng công khai đã xác nhận. Mamari QA chỉ lấy câu hỏi công khai. Hello Bacsi và MarryBaby chỉ lấy bài chính. Không lấy câu trả lời, bình luận hoặc thông tin tài khoản.
@@ -41,7 +41,7 @@ Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt,
 
 **Hiển thị và giao báo cáo**
 
-- Tóm tắt và link trong báo cáo dashboard, Excel và email phải lấy từ snapshot qua publish gate. Từ 10/11/2026, mỗi scope phải có tin hợp lệ từ đủ cả bốn luồng, đếm trên tin đã xác minh trong 42 ngày trước kỳ (`publish_gate.source_stream_window_days`). Scope không đạt thì giữ kỳ cũ. Dashboard không hiện toàn văn. Trang vận hành chỉ xem metadata của bài chưa xuất bản.
+- Tóm tắt và link trong báo cáo dashboard, Excel và email phải lấy từ snapshot qua publish gate. Từ 12/11/2026, mỗi scope phải có tin hợp lệ từ ít nhất 3 trong 4 luồng, đếm trên tin đã xác minh trong 42 ngày trước kỳ (`publish_gate.source_stream_window_days`). Scope không đạt thì giữ kỳ cũ. Dashboard không hiện toàn văn. Trang vận hành chỉ xem metadata của bài chưa xuất bản.
 - Tổng quan kỳ, Danh sách tin, Excel và email luôn nhắc nội dung do AI tóm tắt, cần đối chiếu nguồn gốc và không phải tư vấn y khoa hay chiến lược. Trang vận hành không cần dòng nhắc.
 - Tối đa một email mỗi tuần. Chỉ gửi SMTP khi dùng dữ liệu thật và `EMAIL_PROVIDER=smtp`. Trường hợp khác ghi outbox cục bộ. Địa chỉ người nhận chỉ ở biến môi trường, không lưu vào config/DB.
 

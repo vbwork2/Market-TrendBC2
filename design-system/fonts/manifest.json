@@ -28,5 +28,20 @@
     "family": "Inter Tight",
     "file": "inter-tight-9.woff2",
     "url": "https://fonts.gstatic.com/s/intertight/v9/NGSwv5HMAFg6IuGlBNMjxLsH8ag.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-vietnamese.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcvtYwYL8g.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-latin-ext.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcvsYwYL8g.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-latin.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcviYwY.woff2"
   }
 ]

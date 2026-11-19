@@ -26,6 +26,7 @@ FOREIGN_SCRIPT = re.compile(r"[ᄀ-ᇿ぀-ヿ㄰-㆏㐀-䶿一-鿿가-힯]")
 VIETNAMESE_LETTER = re.compile(
     r"[ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", re.IGNORECASE
 )
+PARENTHESES = re.compile(r"\([^()]*\)|（[^（）]*）")
 SPEC_FIELDS = ("product", "attribute", "value")
 LOOKUP_CHUNK = 500
 
@@ -41,6 +42,10 @@ def needs_translation(text: str, language: str, ratio: float) -> bool:
         return False
     foreign = sum(1 for character in letters if FOREIGN_SCRIPT.match(character))
     if foreign / len(letters) > ratio:
+        return True
+    # An original term kept in parentheses is deliberate; a foreign word in the running text
+    # is not. Audit 12/11/2026: "Mô두사이언스" and "18万 won" stayed below the ratio.
+    if FOREIGN_SCRIPT.search(PARENTHESES.sub("", text)):
         return True
     # English sources carry no Vietnamese letters; single words such as names stay as they are.
     return (
@@ -130,11 +135,17 @@ def translate_published(
         rows, cache, settings.prompt_version, config.pipeline.llm.max_foreign_script_ratio
     )
     summary: dict[str, Any] = {"pending": len(pending), "translated": 0, "failed": 0, "cost": 0.0}
+    glossary = {
+        source: target
+        for pack in config.domains
+        if pack.status == "active"
+        for source, target in pack.glossary.items()
+    }
     for start in range(0, len(pending), settings.batch_size):
         batch = pending[start : start + settings.batch_size]
         try:
             result = translator.translate(
-                batch, settings.prompt_version, settings.max_output_tokens
+                batch, settings.prompt_version, settings.max_output_tokens, glossary
             )
         except ValueError as exc:
             # Untranslated strings keep their source wording; the next run tries them again.

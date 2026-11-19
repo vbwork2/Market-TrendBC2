@@ -71,6 +71,28 @@ def test_new_topic_needs_minimum_stories() -> None:
     assert signal(rows, "an_toan_chat_luong")["status"] == RISING
 
 
+def test_reruns_in_same_week_count_only_the_latest_snapshot() -> None:
+    # Audit 12/11/2026: 11 reruns in one week made 6 topics look rising.
+    rows = rows_for({"gia_goi_dich_vu": [1] * 8})
+    latest_week = rows[-1]["week"]
+    for row in rows:
+        if row["week"] == latest_week:
+            row.update(run_id="later", period_at="2026-10-26T10:00:00+00:00")
+    earlier = [
+        {
+            **rows[-1],
+            "story_id": f"earlier-{item}",
+            "run_id": "earlier",
+            "period_at": "2026-10-26T08:00:00+00:00",
+        }
+        for item in range(5)
+    ]
+    result = signal(rows + earlier, "gia_goi_dich_vu")
+    assert (result["latest"], result["status"]) == (1, STABLE)
+    series = weekly_topic_counts(rows + earlier, "o_cu", load_config())
+    assert series["Giá và gói dịch vụ"][latest_week] == 1
+
+
 def test_rerun_in_same_week_counts_once_and_weeks_fill_zero() -> None:
     rows = rows_for({"gia_goi_dich_vu": [2, 0, 1]})
     rows += rows_for({"mo_hinh_moi": [1, 1, 1]})

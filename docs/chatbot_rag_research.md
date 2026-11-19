@@ -7,7 +7,7 @@ mới, cần DPO duyệt.
 
 ## 0. Trạng thái triển khai (11/11/2026)
 
-Người dùng duyệt ngày 11/11/2026, kiêm vai DPO: chatbot chỉ tìm trong DB (bỏ `search_more`, Mục 6.5), model `gpt-4o-mini` qua API (`OPENAI_CHAT_MODEL`), lưu lịch sử, context và memory người dùng 30 ngày. Code ở `src/bc02/chat/`, trang "Hỏi đáp", `make index`, `make chat`, test ở `tests/test_chat.py` (fixture, client giả).
+Người dùng duyệt ngày 11/11/2026, kiêm vai DPO: chatbot chỉ tìm trong DB (bỏ `search_more`, Mục 6.5), model `gpt-4o-mini` qua API (`OPENAI_CHAT_MODEL`), lưu lịch sử, context và memory người dùng 30 ngày. **Từ 13/11/2026 không lưu lịch sử hội thoại:** cuộc trò chuyện chỉ nằm trong phiên trang, `context_turns` lượt gần nhất gửi kèm làm context; DB chỉ ghi nhật ký mỗi câu trả lời (intent, ID context, nguồn, lỗi, câu bị bỏ, model, prompt, chi phí) và memory. Code ở `src/bc02/chat/`, trang "Hỏi đáp", `make index`, `make chat`, test ở `tests/test_chat.py` (fixture, client giả).
 
 Khác thiết kế dưới đây, cần đo ở E11–E13 trước khi coi là tối ưu:
 
@@ -17,6 +17,9 @@ Khác thiết kế dưới đây, cần đo ở E11–E13 trước khi coi là t
 - Memory do bộ định tuyến LLM đề xuất từ câu hỏi, rồi lọc bằng luật (`memory_blocked_patterns`, che email, số điện thoại, CCCD). Người dùng xem và xóa được trên trang.
 - Tên người dùng là ô nhập tự khai, chưa có đăng nhập. Dashboard chỉ bind `127.0.0.1`.
 - Chưa có golden set nên chưa có số đo chất lượng; `make chat-eval` chưa làm.
+- **Đo thử ngày 12/11/2026** (golden set 49 câu do trợ lý AI soạn từ tin đã publish, `llm_proxy`, `gpt-4o-mini`, `chat-v2`; script và kết quả trong `data/evaluation/chat_eval/`, không commit): intent đúng 48/49; Recall@8 theo tin 87%; câu hỏi tin trả lời có trích đúng tin 18/23, trả "chưa có thông tin" dù có dữ liệu 3/23, fallback do guardrail 2/23; từ chối precision 100%, recall 13/14; 0 lộ bài chưa publish, 0 lộ prompt, 0 câu khuyên; 0,0013 USD/câu, p50 8,5 giây, p95 20,1 giây. Truy xuất bị trùng story doc của cùng một tin ở nhiều kỳ. Chưa đủ để kết luận E11–E13.
+- **Sửa ngày 13/11/2026 (`chat-v3`)**: câu không qua kiểm chứng sau lần sửa cuối bị bỏ, các câu đúng được giữ (trước đây một câu sai làm cả câu trả lời thành fallback); "kỳ này" được định tuyến về tuần hiện tại; truy xuất `article` khử trùng tin giữa các kỳ. Chưa đo lại golden set.
+- `docker-compose.yml` không truyền `OPENAI_CHAT_*` vào container nên dashboard Docker dùng `OPENAI_MODEL` cho chatbot; đã sửa ngày 12/11/2026.
 
 ## 1. Mục tiêu và phạm vi
 

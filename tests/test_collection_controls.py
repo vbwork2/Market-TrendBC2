@@ -3,6 +3,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from dashboard_helpers import choose_page
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
@@ -145,7 +146,7 @@ def test_button_error_is_visible_without_exposing_exception(engine, monkeypatch)
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     monkeypatch.setattr(controls, "run_dashboard_collection", fail)
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
-    app.run().sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    choose_page(app.run(), "Thu thập dữ liệu")
     app.button(key="start_collection").click().run()
     assert not app.exception and app.status[0].state == "error"
     assert "Kiểm tra nhật ký" in app.error[0].value
@@ -173,18 +174,18 @@ def test_live_button_keeps_result_and_displays_collected_metadata(engine, tmp_pa
     monkeypatch.setattr(controls, "run_collection", offline)
     # Only the HTTP transport is replaced; the dashboard uses the real collection pipeline.
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
-    app.run().sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    choose_page(app.run(), "Thu thập dữ liệu")
     app.button(key="start_collection").click().run()
     assert not app.exception and app.status[0].state == "complete"
     assert app.get("progress")[0].value == 100
     # General care content is retained for review instead of entering the AI shortlist.
-    app.sidebar.radio[0].set_value("Kho bài đã cào").run()
+    choose_page(app, "Kho bài đã cào")
     app.multiselect(key="hub_statuses").set_value(["review"]).run()
     app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
     tables = "\n".join(table.value.to_string() for table in app.dataframe)
     assert "Chăm sóc sau sinh" in tables and "https://news.example.invalid/ok" in tables
     assert "Chờ rà soát" in tables
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    choose_page(app, "Thu thập dữ liệu")
     assert not app.exception and app.success
     with Session(engine) as session:
         runs = list(session.scalars(select(CrawlRun)))

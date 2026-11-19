@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from dashboard_helpers import choose_page
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from streamlit.testing.v1 import AppTest
@@ -235,6 +236,21 @@ def test_non_public_stored_url_is_excluded_before_processing(engine):
         )
 
 
+def test_tag_and_search_pages_are_excluded_before_processing(engine):
+    # Audit 12/11/2026: a news tag page mixing unrelated snippets was published as a story.
+    seed(engine)
+    with Session(engine) as session:
+        listing, *_ = session.scalars(select(RawDocument).order_by(RawDocument.id))
+        listing.canonical_url = "https://news.example.invalid/search/tags/%E8%A9%A6%E7%AE%A1/"
+        session.commit()
+        listing_id = listing.id
+    run_filtering(engine, load_config())
+    with Session(engine) as session:
+        for raw in session.scalars(select(RawDocument)):
+            reasons = raw.details["relevance_filter"]["reasons"]
+            assert (reasons == ["listing_page"]) == (raw.id == listing_id)
+
+
 def test_scope_filter_and_limit_apply_after_screening_and_stale_rules_are_hidden(engine):
     seed(engine)
     config = load_config()
@@ -253,11 +269,11 @@ def test_filter_button_runs_offline_and_default_view_shows_only_candidates(engin
     seed(engine)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    choose_page(app, "Thu thập dữ liệu")
     app.button(key="filter_collected").click().run()
     assert not app.exception
     assert any("Đã lọc 4 bài" in item.value for item in app.success)
-    app.sidebar.radio[0].set_value("Kho bài đã cào").run()
+    choose_page(app, "Kho bài đã cào")
     app.multiselect(key="hub_statuses").set_value(["candidate"]).run()
     app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
     assert not app.exception

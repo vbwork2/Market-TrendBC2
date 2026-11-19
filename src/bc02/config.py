@@ -41,6 +41,8 @@ class DomainPack(StrictModel):
     ignored_phrases: list[str] = Field(default_factory=list)
     # Controlled trend vocabulary: the LLM may only pick these ids.
     topics: dict[str, str] = Field(default_factory=dict)
+    topic_aliases: dict[str, list[str]] = Field(default_factory=dict)
+    topic_descriptions: dict[str, str] = Field(default_factory=dict)
     # Source term -> Vietnamese rendering the LLM must use, so translations stay consistent.
     glossary: dict[str, str] = Field(default_factory=dict)
     source_groups: list[str]
@@ -209,8 +211,8 @@ class BrowserSettings(StrictModel):
 class PublishGate(StrictModel):
     min_story_link_coverage: float = Field(ge=1, le=1)
     max_llm_error_rate: float = Field(gt=0, le=0.1)
-    # Every scope must cover all four BRD source streams (user decision 2026-11-10).
-    min_source_streams_per_scope: int = Field(ge=4, le=4)
+    # Each scope needs verified stories from at least three streams (user decision 2026-11-12).
+    min_source_streams_per_scope: int = Field(ge=3, le=3)
     # Streams count over verified stories of the scope published in this many days before
     # the period, not just the current run (user decision 2026-11-10).
     source_stream_window_days: int = Field(gt=0)
@@ -265,9 +267,15 @@ class DeliverySettings(StrictModel):
     output_dir: Path
     outbox_dir: Path
     subject: str = Field(pattern=r"\{week\}")
+    # 15/11/2026: rule-based notable items shown in the dashboard, Excel summary and email.
+    signals_in_report: int = Field(default=5, ge=1, le=10)
 
 
 class DashboardSettings(StrictModel):
+    topic_workspace: bool = True
+    topic_workspace_db: Path = Path("data/topic_workspace.db")
+    discourse_review: bool = False
+    personal_assistant: bool = False
     collected_preview_rows: int = Field(gt=0)
     stories_per_page: int = Field(default=10, gt=0, le=50)
 
@@ -277,6 +285,7 @@ class ChatbotSettings(StrictModel):
 
     prompt_version: str
     chunker_version: str
+    index_attempts: int = Field(default=3, ge=1, le=5)
     # Maximum characters per chunk by source language; "default" covers the rest.
     chunk_chars: dict[str, int]
     max_question_chars: int = Field(gt=0, le=4000)
@@ -299,6 +308,12 @@ class ChatbotSettings(StrictModel):
     refusal_patterns: dict[Literal["medical", "strategy", "full_text"], list[str]]
     advice_patterns: list[str]
     memory_blocked_patterns: list[str]
+    # Words that mark a fact lookup question per Fact.kind (15/11/2026, assumption).
+    fact_kind_terms: dict[
+        Literal["price", "capacity", "demand", "funding", "policy", "service", "technology"],
+        list[str],
+    ] = {}
+    max_fact_items: int = Field(default=12, gt=0, le=40)
 
     @model_validator(mode="after")
     def check_patterns(self) -> "ChatbotSettings":
@@ -308,6 +323,42 @@ class ChatbotSettings(StrictModel):
         for pattern in [*patterns, *self.advice_patterns, *self.memory_blocked_patterns]:
             re.compile(pattern)
         return self
+
+
+class AssistantDigestSettings(StrictModel):
+    max_items: int = Field(default=5, gt=0)
+    min_absence_hours: int = Field(default=12, ge=0)
+
+
+class AssistantWatchSettings(StrictModel):
+    max_per_user: int = Field(default=10, gt=0)
+    days: int = Field(default=60, gt=0)
+    max_reruns_per_run: int = Field(default=20, gt=0)
+    min_retrieval_score: float = Field(default=0.55, ge=0, le=1)
+
+
+class AssistantSummarySettings(StrictModel):
+    enabled: bool = False
+    prompt_version: str = Field(default="topic-summary-v1", min_length=1)
+    max_sentences: int = Field(default=6, gt=0)
+    max_stories: int = Field(default=12, gt=0)
+    max_topics_per_run: int = Field(default=30, gt=0)
+    max_cost_usd_per_run: float = Field(default=0.5, gt=0)
+
+
+class AssistantPrepSettings(StrictModel):
+    max_facts: int = Field(default=30, gt=0)
+    max_stories: int = Field(default=15, gt=0)
+
+
+class AssistantSettings(StrictModel):
+    roles: list[str] = Field(default_factory=lambda: ["Nghiên cứu", "Kinh doanh", "Sản phẩm"])
+    event_days: int = Field(default=30, gt=0)
+    suggest_after_events: int = Field(default=5, gt=0)
+    digest: AssistantDigestSettings = Field(default_factory=AssistantDigestSettings)
+    watch: AssistantWatchSettings = Field(default_factory=AssistantWatchSettings)
+    summary: AssistantSummarySettings = Field(default_factory=AssistantSummarySettings)
+    prep: AssistantPrepSettings = Field(default_factory=AssistantPrepSettings)
 
 
 class EdaSettings(StrictModel):
@@ -397,6 +448,8 @@ class PipelineConfig(StrictModel):
     browser: BrowserSettings
     extraction: dict[str, Any]
     prefilter: dict[str, int]
+    # Regexes on the URL path of a fetched document; a match is a listing, not an article.
+    listing_url_patterns: list[str] = Field(default_factory=list)
     market_signals: dict[str, list[str]]
     scope_only_streams: list[
         Literal["newsletter_website", "web_crawl", "search_engine", "social_community"]
@@ -413,6 +466,7 @@ class PipelineConfig(StrictModel):
     delivery: DeliverySettings
     dashboard: DashboardSettings
     chatbot: ChatbotSettings
+    assistant: AssistantSettings = Field(default_factory=AssistantSettings)
     eda: EdaSettings
     evaluation: EvaluationSettings
     ranking_survey: SurveySettings
@@ -460,6 +514,8 @@ def load_config(root: Path = Path("config")) -> Configuration:
             raise ValueError(f"Invalid information dimension in {domain.domain_id}")
         if domain.status == "active" and not domain.topics:
             raise ValueError(f"Active domain {domain.domain_id} needs trend topics")
+        if (domain.topic_aliases.keys() | domain.topic_descriptions.keys()) - domain.topics.keys():
+            raise ValueError(f"Unknown topic metadata in {domain.domain_id}")
         if domain.status == "active" and not any(domain.filter_terms.values()):
             raise ValueError(f"Active domain {domain.domain_id} needs filter_terms")
         path = (root / domain.relevance_rubric).resolve()

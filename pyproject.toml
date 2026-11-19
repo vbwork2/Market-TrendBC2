@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "bc02"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.64,<2", "pandas>=1.5.3,<4", "numpy>=1.26,<3", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4", "lxml>=5,<7"]
+dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.64,<2", "pandas>=1.5.3,<4", "numpy>=1.26,<3", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4", "lxml>=5,<7", "langfuse>=5.2.0,<6"]
 
 [project.optional-dependencies]
 # Chromium is installed separately: python -m playwright install chromium

@@ -58,25 +58,25 @@ def test_gate_counts_a_stream_verified_earlier_in_the_window(engine) -> None:
         session.commit()
     seed_extra(
         engine,
-        {key: value for key, value in STREAMS.items() if value != "social_community"},
+        {"live_news": "newsletter_website", "live_web": "web_crawl"},
     )
     narrow = load_config()
     narrow.pipeline.prefilter["max_age_days"] = 20
     # The community story is outside this run's filter but inside the 42-day gate window.
     run_id = process(engine, narrow)
-    assert gate_value(engine, run_id, "source_streams") == [4] * SCOPES
+    assert gate_value(engine, run_id, "source_streams") == [3] * SCOPES
     with Session(engine) as session:
         assert session.get(CrawlRun, run_id).status == "published"
 
 
 def test_gate_still_holds_when_the_stream_is_older_than_the_window(engine) -> None:
-    seed(engine)
+    seed(engine, {key: value for key, value in STREAMS.items() if value != "search_engine"})
     age(engine, "live_community", 50)
     wide = load_config()
     wide.pipeline.prefilter["max_age_days"] = 60
     process(engine, wide)
     run_id = process(engine)
-    assert gate_value(engine, run_id, "source_streams") == [3] * SCOPES
+    assert gate_value(engine, run_id, "source_streams") == [2] * SCOPES
     with Session(engine) as session:
         assert session.get(CrawlRun, run_id).status == "held"
 

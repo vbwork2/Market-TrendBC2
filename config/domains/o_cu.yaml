@@ -22,6 +22,9 @@ discovery_terms:
   ko: ["산후조리", "산후 조리"]
   ja: ["産後ケア施設", "産後ホテル", "産後ケアホテル"]
 # Chủ đề cho trang Xu hướng. LLM chỉ được chọn trong danh sách này. Khối Kinh doanh rà soát.
+topic_aliases:
+  gia_goi_dich_vu: [chi phí, bảng giá]
+  mo_hinh_moi: [mô hình lưu trú, ở cữ tại nhà]
 topics:
   gia_goi_dich_vu: Giá và gói dịch vụ
   mo_hinh_moi: Mô hình ở cữ mới (khách sạn, tại nhà, ngắn ngày)

@@ -5,6 +5,8 @@ Ngày 11/11/2026, nhánh `feat/product`. **Cập nhật cùng ngày: người d�
 hỏi người dùng trước. BRD chỉ có pilot "chủ đề ở cữ" (Mục 1, 2.3). MVP đã mở thành 2 scope theo
 quyết định ngày 09/11/2026. Scope thứ 3 và thứ 4 là lệch BRD mới, cần BO chốt (D1).
 
+Nghiên cứu dùng ngưỡng 4 luồng tại thời điểm khảo sát. Từ 12/11/2026, [publish gate hiện hành](MVP_spec.md#7-publish-gate-và-tính-nhất-quán-đầu-ra) yêu cầu ít nhất 3 trong 4 luồng có tin đã xác minh trong 42 ngày trước kỳ cho từng scope.
+
 ## 1. Câu hỏi nghiên cứu
 
 1. Kho dữ liệu hiện có đã đủ cho scope nào gần với ở cữ và chăm sóc sau sinh?

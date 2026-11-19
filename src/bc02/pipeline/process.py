@@ -30,6 +30,7 @@ from bc02.db.models import (
     StoryDomain,
     utcnow,
 )
+from bc02.observability import observation
 from bc02.pipeline.filtering import screen_raw
 from bc02.pipeline.processing import independent_sources, rank, report_fields
 from bc02.pipeline.processing_state import (
@@ -118,11 +119,18 @@ def run_processing(
         real_llm, real_embedding = live_clients()
         llm, embedding = llm or real_llm, embedding or real_embedding
     audit_start = len(getattr(llm, "audit", []))
-    with job_lock(
-        engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
-    ) as holder:
+    with (
+        observation(
+            "pipeline.process",
+            feature="processing",
+            metadata={"run_id": run_id, "backfill": as_of is not None},
+        ) as batch,
+        job_lock(
+            engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
+        ) as holder,
+    ):
         try:
-            processed = process_locked(engine, config, run_id, root, llm, embedding, holder, as_of)
+            status = process_locked(engine, config, run_id, root, llm, embedding, holder, as_of)
         except BaseException:
             with Session(engine) as session:
                 run = session.get(CrawlRun, run_id)
@@ -136,8 +144,16 @@ def run_processing(
                     }
                     session.commit()
             raise
-        translate_after_processing(engine, config, llm, processed)
-        return processed
+        batch.update(output={"publication_status": status})
+        translate_after_processing(engine, config, llm, run_id)
+        if config.pipeline.dashboard.topic_workspace:
+            from bc02.chat.index import index_after_publish
+
+            try:
+                index_after_publish(engine, config, embedding, run_id)
+            except Exception:
+                logger.warning("Chat index status could not be saved for publication %s", run_id)
+        return run_id
 
 
 def translate_after_processing(
@@ -477,6 +493,11 @@ def process_locked(
                         result={
                             "output": result.model_dump(),
                             "input_signature": signatures[story_id],
+                            "article_ids": (
+                                cached_row.result.get("article_ids", [])
+                                if cached_row is not None
+                                else [doc.id for doc in [lead, *related]]
+                            ),
                             "audit": list(getattr(llm, "audit", []))[audit_start:],
                         },
                     )
@@ -545,7 +566,7 @@ def process_locked(
                     )
                 )
             session.flush()
-            select_diverse(session, domain.id, run_id, vectors, config)
+            select_diverse(session, domain.id, run_id, vectors, config, reference)
             streams |= window_streams(session, domain.id, reference, config)
             gate[domain.id] = []
             ensure_lock(session, "processing", holder)
@@ -563,7 +584,8 @@ def process_locked(
             if not publication[domain.id]:
                 logger.warning("Scope %s held; dashboard keeps the previous period", domain.id)
             session.commit()
-        run.status = "published" if publication and all(publication.values()) else "held"
+        status = "published" if publication and all(publication.values()) else "held"
+        run.status = status
         verification_errors = Counter(
             check["error_kind"]
             for item in list(getattr(llm, "audit", []))[job_audit_start:]
@@ -573,6 +595,7 @@ def process_locked(
         run.metrics = {
             **metrics,
             "publication": publication,
+            "published_at": utcnow().isoformat(),
             "gate": gate,
             "verification_errors": dict(verification_errors),
             "global_verification_rejections": sum(
@@ -580,5 +603,7 @@ def process_locked(
                 for item in list(getattr(llm, "audit", []))[job_audit_start:]
             ),
         }
+        if config.pipeline.dashboard.topic_workspace and any(publication.values()):
+            run.metrics = {**run.metrics, "chat_index": {"status": "pending", "attempts": 0}}
         session.commit()
-    return run_id
+    return status

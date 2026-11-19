@@ -1,7 +1,7 @@
 """Count published stories per week and topic; label change only with enough history."""
 
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from bc02.config import Configuration
@@ -16,11 +16,32 @@ def week_start(value: date) -> str:
     return date.fromordinal(value.toordinal() - value.weekday()).isoformat()
 
 
+def week_range(week: str) -> str:
+    monday = date.fromisoformat(week)
+    sunday = monday + timedelta(days=6)
+    return f"{monday:%d/%m/%Y} – {sunday:%d/%m/%Y}"
+
+
+def snapshot_key(row: dict[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(row.get("period_at", "")),
+        str(row.get("period_executed_at", "")),
+        str(row.get("run_id", "")),
+    )
+
+
 def unique_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    # A rerun in the same week must not count one story twice.
+    # Reruns in one week publish several snapshots of a scope. Count only the latest one:
+    # the union of all reruns inflates that week against weeks with a single snapshot.
+    latest: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for row in rows:
+        scope_week = (str(row["domain_id"]), str(row["week"]))
+        latest[scope_week] = max(latest.get(scope_week, ("", "", "")), snapshot_key(row))
     seen: set[tuple[str, str, str]] = set()
     result = []
     for row in rows:
+        if snapshot_key(row) != latest[(str(row["domain_id"]), str(row["week"]))]:
+            continue
         key = (str(row["domain_id"]), str(row["story_id"]), str(row["week"]))
         if key not in seen:
             seen.add(key)

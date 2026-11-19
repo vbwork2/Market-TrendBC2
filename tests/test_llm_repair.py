@@ -558,3 +558,15 @@ def test_myriad_errors_give_the_converted_amount() -> None:
 
     assert "700만/万/萬 = 7 triệu" in myriad_errors([claim("hơn 700 triệu Đài tệ", "700萬元")])[0]
     assert "18만/万/萬 = 0,18 triệu" in myriad_errors([claim("18 triệu won", "18만원")])[0]
+
+
+def test_eok_read_as_ty_is_a_unit_error() -> None:
+    # Audit 12/11/2026 (o_cu, run 6bfb59db): 연간 1억 8000만원 was published as "1,8 tỷ won".
+    def claim(text: str, evidence: str) -> Claim:
+        return Claim(field="summary", text=text, source_url=URL, evidence=evidence)
+
+    errors = myriad_errors([claim("Gói hỗ trợ hằng năm là 1,8 tỷ won", "연간 총 1억 8000만원")])
+    assert errors and "= 180 triệu" in errors[0]
+    assert myriad_errors([claim("Ngân sách 3 tỷ tệ", "预算3亿元")])
+    assert not myriad_errors([claim("Gói hỗ trợ 180 triệu won", "연간 총 1억 8000만원")])
+    assert not myriad_errors([claim("Ngân sách 1 tỷ won", "예산 10억원")])

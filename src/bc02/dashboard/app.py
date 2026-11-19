@@ -1,17 +1,27 @@
 """BC02 internal web app: operate the pipeline, review news and download reports."""
 
 import logging
+import os
 from collections import Counter
+from datetime import datetime
 from functools import partial
+from hashlib import sha256
+from html import escape
 from typing import Any
+from urllib.parse import urlsplit
 
 import streamlit as st
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
+from streamlit.delta_generator import DeltaGenerator
 
-from bc02.config import Configuration, load_config
+from bc02 import config as configuration
+from bc02.adapters.clients import EmbeddingClient
+from bc02.chat.assistant import ChatModel
+from bc02.config import Configuration
 from bc02.dashboard.about import render_about
-from bc02.dashboard.charts import bar_chart
+from bc02.dashboard.briefs import render_draft
+from bc02.dashboard.charts import bar_chart, scope_chart
 from bc02.dashboard.chat import render_chat
 from bc02.dashboard.collection import (
     render_collection_controls,
@@ -21,6 +31,7 @@ from bc02.dashboard.collection import (
     render_workflow_controls,
 )
 from bc02.dashboard.data import DatabaseFlowData
+from bc02.dashboard.discourse import render_discourse
 from bc02.dashboard.flow import (
     render_collection_stats,
     render_inventory,
@@ -30,29 +41,45 @@ from bc02.dashboard.flow import (
     render_sources,
     render_stage_overview,
 )
+from bc02.dashboard.follows import Follows
 from bc02.dashboard.hub import render_hub
 from bc02.dashboard.icons import render_navigation_groups, render_navigation_icons
+from bc02.dashboard.market import render_market
 from bc02.dashboard.presentation import render_system
+from bc02.dashboard.profile import IDENTITY_NOTE, PROFILE_PAGE, render_user_profile
 from bc02.dashboard.reports import published_report
-from bc02.dashboard.repository import period_status, published_rows
-from bc02.dashboard.stories import render_reader, render_story_card
-from bc02.dashboard.theme import apply_theme, design_assets, empty_state
-from bc02.dashboard.views import render_operations, render_trends
-from bc02.db.session import engine_for
+from bc02.dashboard.repository import (
+    period_status,
+    publication_revision,
+    published_rows,
+    with_trails,
+)
+from bc02.dashboard.stories import (
+    published_date,
+    render_ranked_news,
+    render_reader,
+    render_story_grid,
+)
+from bc02.dashboard.theme import apply_theme, empty_state, metric_cards
+from bc02.dashboard.time_display import period_label, period_labels
+from bc02.dashboard.topics import paginate, render_topics, render_updates
+from bc02.dashboard.views import render_delivery_status, render_operations, render_trends
+from bc02.db.session import database_url, engine_for
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.topic_profiles import catalogue, changes
+from bc02.pipeline.trends import week_range
 
 # Pages that show AI summaries carry the same reminder as the Excel/email report.
 AI_SUMMARY_PAGES = ("Tổng quan kỳ", "Danh sách tin")
-# Highlighted stories in the overview are laid out as a grid of compact cards.
-CARDS_PER_ROW = 3
+READER_PAGES = (*AI_SUMMARY_PAGES, "Báo cáo")
 logger = logging.getLogger(__name__)
 
-# Navigation order. Each page has one heading (its name) and one short description.
+# Each page has one heading (its name) and one short description.
 PAGES = {
     "Tổng quan kỳ": "Tin nổi bật đã kiểm chứng và xu hướng chủ đề qua các kỳ đã xuất bản.",
     "Danh sách tin": "Tìm kiếm, đối chiếu nguồn và phản hồi trên tin đã qua publish gate.",
     "Hỏi đáp": "Hỏi về tin, xu hướng, so sánh kỳ và báo cáo đã xuất bản, kèm trích dẫn nguồn.",
-    "Báo cáo": "Tải Excel hai sheet và email xem trước từ cùng dữ liệu đang hiển thị.",
+    "Báo cáo": "Chọn kỳ đã xuất bản để xem email tổng hợp và tải báo cáo Excel.",
     "Vận hành": "Chạy toàn bộ pipeline, theo dõi tiến độ, nhật ký và giao báo cáo.",
     "Thu thập dữ liệu": "Chạy thu thập, xem phễu kết quả, kho đầu vào và nguồn đã duyệt.",
     "Xử lý AI": "Gộp tin, tóm tắt và kiểm chứng; theo dõi lỗi và chi phí của lượt chạy.",
@@ -60,9 +87,6 @@ PAGES = {
     "Kho bài đã cào": "Tra cứu metadata mọi bài đã lưu từ nguồn được duyệt, trước khi xuất bản.",
     "Giới thiệu": "Phạm vi, chức năng, cấu hình đang áp dụng và tài liệu của BC02.",
 }
-NAVIGATION = tuple(PAGES)
-# Sidebar groups as (label, number of pages), in navigation order.
-NAV_GROUPS = (("Dashboard & vận hành", 5), ("Pipeline chi tiết", 3), ("Kho & hệ thống", 2))
 # Old links and bookmarks open the page that now holds their content.
 LEGACY_PAGES = {
     "Luồng E2E": "Vận hành",
@@ -70,6 +94,72 @@ LEGACY_PAGES = {
     "Tài liệu hệ thống": "Giới thiệu",
     "Cài đặt": "Giới thiệu",
 }
+WORKSPACE_PAGES = {
+    "Cập nhật của tôi": "Theo dõi thay đổi có nguồn trong các chủ đề quan tâm.",
+    "Chủ đề": "Tìm chủ đề, xem diễn biến, luồng thông tin và bằng chứng qua các kỳ.",
+    "Số liệu thị trường": "Giá, quy mô, chính sách và dịch vụ đã kiểm chứng, so theo quốc gia.",
+    "Bản tổng hợp": "Soạn bản nháp từ bằng chứng đã chọn và tải Markdown.",
+    PROFILE_PAGE: "Chọn thị trường, loại số liệu và mức chi tiết bạn quan tâm.",
+}
+DISCOURSE_PAGE = "Rà soát diễn ngôn"
+PAGE_SECTIONS = {
+    "Theo dõi thị trường": (
+        "Tổng quan kỳ",
+        "Danh sách tin",
+        "Cập nhật của tôi",
+        "Chủ đề",
+        "Số liệu thị trường",
+        PROFILE_PAGE,
+    ),
+    "Hỏi đáp & báo cáo": ("Hỏi đáp", "Bản tổng hợp", "Báo cáo"),
+    "Vận hành hệ thống": (
+        "Vận hành",
+        "Thu thập dữ liệu",
+        "Kho bài đã cào",
+        "Xử lý AI",
+        "Kiểm tra xuất bản",
+        DISCOURSE_PAGE,
+    ),
+    "Tài liệu": ("Giới thiệu",),
+}
+NAV_GROUPS = tuple((section, len(pages)) for section, pages in PAGE_SECTIONS.items())
+SIDEBAR_VARIANTS = {"inset": "Inset", "floating": "Floating", "sidebar": "Sidebar"}
+SIDEBAR_LAYOUTS = {"expanded": "Mặc định", "compact": "Thu gọn", "full": "Toàn màn hình"}
+# Use the native sidebar control to dismiss the drawer after mobile navigation.
+MOBILE_DRAWER_SCRIPT = """
+<script>
+(() => {
+    const root = document.documentElement;
+    if (root.dataset.bc02DrawerReady) return;
+    root.dataset.bc02DrawerReady = "true";
+
+    function closeDrawer(event) {
+        if (!matchMedia("(width < 768px)").matches || !(event.target instanceof Element)) return;
+        const escape = event.type === "keydown" && event.key === "Escape";
+        const destination = event.target.closest(
+            '.st-key-navigation [data-testid="stRadioOption"], ' +
+            '.st-key-navigation-rail button[data-testid^="stBaseButton-"]'
+        );
+        const backdrop = event.target.matches('[data-testid="stMain"]');
+        if (event.type === "keydown" ? !escape : !(destination || backdrop)) return;
+        if (document.querySelector('[role="dialog"]')) return;
+
+        requestAnimationFrame(() => {
+            const sidebar = document.querySelector(
+                '[data-testid="stSidebar"][data-collapsed="false"]'
+            );
+            sidebar?.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+        });
+    }
+
+    for (const type of ["click", "change", "keydown"]) {
+        document.addEventListener(type, closeDrawer, true);
+    }
+})();
+</script>
+"""
+# Fixture demo mode only opens pages that read published data.
+DEMO_PAGES = (*READER_PAGES, "Hỏi đáp", *WORKSPACE_PAGES, DISCOURSE_PAGE)
 FILTER_FIELDS = (
     ("domain_id", "Scope"),
     ("run_id", "Kỳ"),
@@ -80,9 +170,82 @@ FILTER_FIELDS = (
 )
 
 
+@st.cache_resource(max_entries=4)
+def dashboard_engine(database: str) -> Engine:
+    return engine_for(database)
+
+
+@st.cache_data(ttl=30, max_entries=8, show_spinner=False)
+def reader_data(
+    database: str,
+    revision: tuple[int, datetime | None],
+    demo: bool = False,
+    topic_workspace: bool = False,
+    timezone: str = "",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Cache only published data, keyed by the database and its publication revision."""
+    engine = dashboard_engine(database)
+    rows = published_rows(engine, demo, include_history=True, evidence=topic_workspace)
+    if topic_workspace:
+        # Source order per story feeds the information-flow views; metadata only.
+        with_trails(engine, rows)
+    return rows, period_status(engine, demo)
+
+
 def navigate_to(page: str) -> None:
-    """Update navigation before Streamlit constructs the sidebar widget on the next run."""
-    st.session_state["navigation"] = page
+    """Select the view before Streamlit renders navigation on the next run."""
+    st.session_state["active_page"] = page
+    st.query_params["page"] = page
+
+
+def sync_sidebar_page() -> None:
+    navigate_to(st.session_state["navigation"])
+
+
+def toggle_sidebar() -> None:
+    st.session_state["sidebar_compact"] = not st.session_state.get("sidebar_compact", False)
+
+
+def close_layout_settings() -> None:
+    st.session_state["workspace_layout_open"] = False
+
+
+def reset_workspace_layout() -> None:
+    st.session_state["workspace_sidebar_variant"] = "inset"
+    st.session_state["workspace_collapse_mode"] = "compact"
+    st.session_state["sidebar_compact"] = False
+
+
+@st.dialog("Bố cục giao diện", width="small", on_dismiss=close_layout_settings)
+def layout_settings(variant: str, layout: str) -> None:
+    with st.container(key="workspace-layout-options"):
+        chosen_variant = st.radio(
+            "Kiểu thanh bên",
+            tuple(SIDEBAR_VARIANTS),
+            index=tuple(SIDEBAR_VARIANTS).index(variant),
+            format_func=SIDEBAR_VARIANTS.__getitem__,
+            horizontal=True,
+            key=f"sidebar-variant-{variant}",
+            width="stretch",
+        )
+        chosen_layout = st.radio(
+            "Chế độ hiển thị",
+            tuple(SIDEBAR_LAYOUTS),
+            index=tuple(SIDEBAR_LAYOUTS).index(layout),
+            format_func=SIDEBAR_LAYOUTS.__getitem__,
+            horizontal=True,
+            key=f"sidebar-layout-{layout}",
+            width="stretch",
+        )
+        if st.button("Đặt lại", key="reset-workspace-layout", type="primary", width="stretch"):
+            reset_workspace_layout()
+            st.rerun()
+        if (chosen_variant, chosen_layout) != (variant, layout):
+            st.session_state["workspace_sidebar_variant"] = chosen_variant
+            st.session_state["sidebar_compact"] = chosen_layout != "expanded"
+            if chosen_layout != "expanded":
+                st.session_state["workspace_collapse_mode"] = chosen_layout
+            st.rerun()
 
 
 def next_page(label: str, page: str) -> None:
@@ -118,25 +281,39 @@ def field_counts(rows: list[dict[str, Any]], config: Configuration, field: str) 
     return counts
 
 
+def period_options(rows: list[dict[str, Any]], timezone: str) -> dict[str, str]:
+    """Order snapshots by period and distinguish runs with the same displayed timestamp."""
+    timestamps = {row["run_id"]: (row["period_at"], row["period_executed_at"]) for row in rows}
+    dates = {
+        run: timestamps[run][0] for run in sorted(timestamps, key=lambda r: (*timestamps[r], r))
+    }
+    return dict(reversed(period_labels(dates, timezone).items()))
+
+
 def filter_rows(
     rows: list[dict[str, Any]], config: Configuration, page: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return rows for the chosen periods and the same rows across every period for trends."""
     history = rows
-    with st.expander("Bộ lọc dữ liệu"):
-        columns = st.columns(3)
+    periods = period_options(rows, config.pipeline.timezone)
+    with st.popover("Bộ lọc dữ liệu"):
+        columns = st.columns(2)
         for index, (field, label) in enumerate(FILTER_FIELDS):
-            options = filter_options(rows, config, field)
-            default = (
-                sorted({str(row[field]) for row in rows if row["current"]})
-                if field == "run_id"
-                else []
-            )
-            choice = columns[index % 3].multiselect(
+            if field == "run_id":
+                available = {row["run_id"] for row in rows}
+                current = {row["run_id"] for row in rows if row["current"]}
+                options = [run for run in periods if run in available]
+                default = [run for run in options if run in current]
+                labels = periods
+            else:
+                options = filter_options(rows, config, field)
+                default = []
+                labels = field_labels(config, field)
+            choice = columns[index % 2].multiselect(
                 label,
                 options,
                 default=default,
-                format_func=partial(display_label, field_labels(config, field)),
+                format_func=partial(display_label, labels),
                 key=f"filter-{page}-{field}",
             )
             if choice:
@@ -146,33 +323,167 @@ def filter_rows(
         if st.checkbox("Chỉ tin cần kiểm tra", key=f"review-{page}"):
             rows = [row for row in rows if row["flags"]]
             history = [row for row in history if row["flags"]]
+        if page == "Danh sách tin":
+            dates = st.date_input("Khoảng ngày đăng", value=[], key="reader_date_range")
+            if isinstance(dates, tuple) and len(dates) == 2:
+                first, last = (day.isoformat() for day in dates)
+                rows = [row for row in rows if first <= published_date(row) <= last]
     return rows, history
 
 
-def render_header(page: str) -> None:
-    # The keyed container is pinned below the Streamlit toolbar by dashboard.css.
-    with st.container(key="page-header"):
-        st.header(page)
-        st.caption(PAGES[page])
-
-
-def render_sidebar() -> str:
-    """The sidebar holds the logo and grouped navigation only."""
-    st.logo(str(design_assets() / "brand-mark.svg"), size="large")
-    render_navigation_icons(NAVIGATION)
-    render_navigation_groups(NAV_GROUPS)
-    initial_page = st.query_params.get("page", "Giới thiệu")
-    initial_page = LEGACY_PAGES.get(initial_page, initial_page)
-    return str(
-        st.sidebar.radio(
-            "Chức năng",
-            NAVIGATION,
-            key="navigation",
-            width="stretch",
-            label_visibility="collapsed",
-            index=NAVIGATION.index(initial_page) if initial_page in NAVIGATION else 0,
-        )
+@st.dialog("Chuyển đến trang", width="small")
+def page_picker(pages: tuple[str, ...]) -> None:
+    selected = st.selectbox(
+        "Tên trang BC02",
+        pages,
+        index=None,
+        placeholder="Nhập tên trang…",
     )
+    if selected:
+        navigate_to(selected)
+        st.rerun()
+
+
+def render_header(page: str, pages: tuple[str, ...]) -> DeltaGenerator | None:
+    description = (
+        "Gán nhãn và đối chiếu nhận định đã kiểm chứng trong nghiên cứu PV-03."
+        if page == DISCOURSE_PAGE
+        else WORKSPACE_PAGES.get(page) or PAGES[page]
+    )
+    filters = None
+    compact = st.session_state.get("sidebar_compact", False)
+    variant = st.session_state.get("workspace_sidebar_variant", "inset")
+    layout = st.session_state.get("workspace_collapse_mode", "compact") if compact else "expanded"
+    with st.container(key="page-header", gap="small"):
+        with st.container(
+            key="workspace-toolbar", horizontal=True, gap="small", vertical_alignment="center"
+        ):
+            st.button(
+                "Mở rộng" if compact else "Thu gọn",
+                key="sidebar-toggle",
+                icon=":material/left_panel_close:",
+                shortcut="Ctrl+B",
+                on_click=toggle_sidebar,
+            )
+            st.html(
+                f'<span class="workspace-shell" data-layout="{variant}" '
+                f'data-sidebar="{layout}" aria-hidden="true"></span>',
+                width="content",
+            )
+            if page == "Tổng quan kỳ":
+                with st.container(key="workspace-top-links", horizontal=True, gap="small"):
+                    for entry in (*AI_SUMMARY_PAGES, "Hỏi đáp", "Báo cáo"):
+                        st.button(
+                            entry,
+                            key=f"workspace-link-{entry}",
+                            type="tertiary",
+                            on_click=navigate_to,
+                            args=(entry,),
+                        )
+            if st.button(
+                "Tìm trang",
+                key="workspace-page-picker",
+                icon=":material/search:",
+                shortcut="Ctrl+K",
+            ):
+                close_layout_settings()
+                page_picker(pages)
+            if st.button(
+                "Bố cục", key="workspace-settings", icon=":material/settings:", type="tertiary"
+            ):
+                st.session_state["workspace_layout_open"] = True
+            if st.session_state.get("workspace_layout_open", False):
+                layout_settings(variant, layout)
+        if page == "Tổng quan kỳ":
+            title, actions = st.columns([3, 2], vertical_alignment="center")
+            with (
+                actions,
+                st.container(
+                    horizontal=True,
+                    gap="small",
+                    horizontal_alignment="right",
+                    vertical_alignment="center",
+                ),
+            ):
+                filters = st.container(width="content")
+                st.button(
+                    "Mở báo cáo",
+                    key="overview_report",
+                    type="primary",
+                    on_click=navigate_to,
+                    args=("Báo cáo",),
+                )
+        else:
+            title = st.container(gap="xsmall")
+        with title:
+            st.header(page)
+            st.caption(description)
+    return filters
+
+
+def render_sidebar(
+    topic_workspace: bool, discourse_review: bool, personal_assistant: bool = False
+) -> tuple[str, tuple[str, ...]]:
+    """Open any available page directly and keep existing entry links working."""
+    st.sidebar.html(
+        '<div class="sidebar-brand"><strong>BC02</strong>'
+        "<span><b>BC02</b><small>Market Trends</small></span></div>" + MOBILE_DRAWER_SCRIPT,
+        unsafe_allow_javascript=True,
+    )
+    available = set(PAGES)
+    if topic_workspace:
+        available.update(WORKSPACE_PAGES)
+        if not personal_assistant:
+            available.discard(PROFILE_PAGE)
+        if discourse_review:
+            available.add(DISCOURSE_PAGE)
+    sections = {
+        section: tuple(page for page in pages if page in available)
+        for section, pages in PAGE_SECTIONS.items()
+    }
+    page_sections = {page: section for section, pages in sections.items() for page in pages}
+    initial = st.query_params.get("page", "Giới thiệu")
+    initial_page = LEGACY_PAGES.get(initial, initial)
+    if initial_page in sections:
+        initial_page = sections[initial_page][0]
+    previous = st.session_state.get("sidebar_page", initial_page)
+    page: str = st.session_state.pop("active_page", previous)
+    if page not in page_sections:
+        page = "Tổng quan kỳ"
+    if initial == "Xu hướng" and "sidebar_page" not in st.session_state:
+        st.session_state.setdefault("overview_tab", "Xu hướng")
+    st.session_state["sidebar_page"] = page
+    render_navigation_icons(page_sections)
+    if st.session_state.get("sidebar_compact", False):
+        positions = {entry: index for index, entry in enumerate(page_sections)}
+        with st.sidebar.container(key="navigation-rail", gap="small"):
+            for group, (section, pages) in enumerate(sections.items()):
+                with st.container(key=f"rail-group-{group}", gap=None):
+                    st.html(f'<span class="rail-group-heading">{escape(section)}</span>')
+                    for entry in pages:
+                        st.button(
+                            entry,
+                            key=f"rail-entry-{positions[entry]}",
+                            help=entry,
+                            type="secondary" if entry == page else "tertiary",
+                            width="stretch",
+                            on_click=navigate_to,
+                            args=(entry,),
+                        )
+    else:
+        render_navigation_groups([(name, len(pages)) for name, pages in sections.items() if pages])
+        if st.session_state.get("navigation") != page:
+            st.session_state["navigation"] = page
+        st.sidebar.radio(
+            "Trang làm việc",
+            tuple(page_sections),
+            key="navigation",
+            index=None,
+            width="stretch",
+            on_change=sync_sidebar_page,
+            label_visibility="collapsed",
+        )
+    return page, tuple(page_sections)
 
 
 def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:
@@ -181,35 +492,51 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
             "Chưa có tin phù hợp để hiển thị",
             "Kiểm tra bộ lọc hoặc mở Vận hành để chạy pipeline. Scope chưa đạt giữ kỳ trước.",
         )
+        st.info(NOTICE)
         return
-    for column, label, value in zip(
-        st.columns(4),
-        ["Tin đã xuất bản", "Tin cần kiểm tra", "Quốc gia", "Scope có dữ liệu"],
+    coverage = {row["domain_id"] for row in rows}
+    metric_cards(
         [
-            len(rows),
-            sum(bool(row["flags"]) for row in rows),
-            len({row["country"] for row in rows}),
-            len({row["domain_id"] for row in rows}),
-        ],
-        strict=True,
-    ):
-        column.metric(label, value)
-    st.subheader("Phân bố tin đã xuất bản")
-    with st.container(key="section-overview-charts", border=True):
-        for column, (field, label) in zip(
-            st.columns(3),
-            [
-                ("domain_id", "Theo scope"),
-                ("dimension", "Theo chiều thông tin"),
-                ("country", "Theo quốc gia"),
-            ],
-            strict=True,
-        ):
-            with column:
-                st.markdown(f"**{label}**")
-                bar_chart(field_counts(rows, config, field), "Số tin", limit=8)
-    st.subheader("Tin nổi bật của kỳ")
-    with st.container(key="section-overview-stories", border=True):
+            ("Tin đã xuất bản", len(rows)),
+            ("Tin cần kiểm tra", sum(bool(row["flags"]) for row in rows)),
+            (
+                "Quốc gia xác định",
+                len({row["country"] for row in rows if row["country"] != "[Chưa có thông tin]"}),
+            ),
+            ("Scope có tin trong bộ lọc", f"{len(coverage)}/{len(config.domains)}"),
+        ]
+    )
+    with st.container(key="overview-panels"):
+        left, right = st.columns([7, 5])
+        with left, st.container(key="section-overview-scopes", border=True):
+            st.subheader("Tin đã xuất bản theo scope")
+            st.caption("Số tin trong kỳ và phạm vi đang chọn.")
+            counts = field_counts(rows, config, "domain_id")
+            scope_chart({pack.name: counts[pack.name] for pack in config.domains})
+        with right, st.container(key="section-overview-ranked", border=True):
+            st.subheader("Tin nổi bật")
+            st.caption("Các tin được chọn có điểm xếp hạng cao nhất.")
+            render_ranked_news(rows, config)
+
+    st.info(NOTICE)
+    with st.expander("Chi tiết phân bố và kỳ báo cáo"):
+        shown_periods = list(period_options(rows, config.pipeline.timezone).values())
+        st.caption(" · ".join(shown_periods))
+        countries, dimensions, sources = st.columns(3)
+        with countries:
+            st.markdown("**Theo quốc gia**")
+            bar_chart(field_counts(rows, config, "country"), "Số tin", limit=8)
+        with dimensions:
+            st.markdown("**Theo chiều thông tin**")
+            bar_chart(field_counts(rows, config, "dimension"), "Số tin")
+        with sources:
+            hosts: Counter[str] = Counter()
+            for row in rows:
+                hosts.update({host for url in row["links"] if (host := urlsplit(url).hostname)})
+            st.markdown("**Theo tên miền nguồn**")
+            st.caption("Tối đa 8 tên miền. Mỗi tin được đếm một lần tại mỗi tên miền đã dẫn.")
+            bar_chart(dict(hosts.most_common(8)), "Số tin")
+    with st.expander("Xem và phản hồi tin nổi bật theo scope"):
         note, reviewer = st.columns([3, 1], vertical_alignment="bottom")
         note.caption(
             "Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope. "
@@ -227,40 +554,57 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
                 f"#### {pack.name} · {len(selected)} tin"
                 + (f" · {flagged} cần kiểm tra" if flagged else "")
             )
-            for start in range(0, len(selected), CARDS_PER_ROW):
-                columns = st.columns(CARDS_PER_ROW)
-                for offset, row in enumerate(selected[start : start + CARDS_PER_ROW]):
-                    with columns[offset]:
-                        render_story_card(engine, row, config, sender, start + offset + 1)
+            render_story_grid(engine, selected, config, sender)
 
 
-def render_report(engine: Engine, rows: list[dict[str, Any]], config: Configuration) -> None:
-    if not any(row["current"] for row in rows):
+def render_report(
+    engine: Engine,
+    rows: list[dict[str, Any]],
+    config: Configuration,
+    *,
+    topic_preview: bool = False,
+    demo: bool = False,
+) -> None:
+    if not rows:
         empty_state(
             "Chưa có báo cáo để tải",
             "Chạy pipeline ở Vận hành và xem Kiểm tra xuất bản. Scope chưa đạt giữ kỳ cũ nếu có.",
         )
         return
-    bundle = published_report(engine, config)
-    st.subheader(f"Báo cáo đang hiển thị · {bundle.stories} tin")
+    weeks = sorted({row["week"] for row in rows}, reverse=True)
+    has_current = any(row["current"] for row in rows)
+    week = st.selectbox(
+        "Kỳ báo cáo",
+        ([""] if has_current else []) + weeks,
+        format_func=lambda value: f"Tuần {week_range(value)}" if value else "Kỳ hiện hành",
+        key="report_week",
+    )
+    bundle = published_report(engine, config, week=week or None, snapshots=rows, demo=demo)
+    title = f"Tuần {week_range(week)}" if week else "Kỳ hiện hành"
+    st.subheader(title)
+    metric_cards([("Tin trong báo cáo", bundle.stories), ("Scope có báo cáo", len(bundle.periods))])
     with st.container(key="section-report-download", border=True):
         st.dataframe(
             [
                 {
                     "Scope": pack.name,
-                    "Kỳ xuất bản": bundle.periods.get(pack.domain_id, "Chưa có kỳ đạt gate"),
+                    "Kỳ xuất bản (giờ Việt Nam)": period_label(
+                        bundle.period_dates[pack.domain_id], config.pipeline.timezone
+                    ),
                 }
                 for pack in config.domains
+                if pack.domain_id in bundle.period_dates
             ],
             hide_index=True,
             use_container_width=True,
         )
         left, right = st.columns(2)
         left.download_button(
-            "Tải Excel · 2 sheet",
+            "Tải Excel · 3 sheet",
             bundle.workbook,
             bundle.filename,
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            on_click="ignore",
             type="primary",
             use_container_width=True,
         )
@@ -269,29 +613,109 @@ def render_report(engine: Engine, rows: list[dict[str, Any]], config: Configurat
             bundle.email,
             bundle.filename.replace(".xlsx", ".eml"),
             mime="message/rfc822",
+            on_click="ignore",
             use_container_width=True,
         )
-        st.caption(
-            "File gồm kỳ hiện hành của từng scope, không dùng bộ lọc và không gửi email. "
-            "Email xem trước không có người nhận và không chiếm lượt gửi của tuần. "
-            "Email hằng tuần do job báo cáo gửi; SMTP lần đầu và người nhận cần được xác nhận."
+    render_delivery_status(engine, demo=demo, week=week, periods=bundle.periods)
+    st.subheader("Xem trước email tổng hợp")
+    st.caption("Bản xem trước không gửi email hoặc ghi nhận lượt gửi.")
+    with st.container(key="section-report-email", border=True):
+        st.html(
+            f'<div class="report-email-subject"><strong>Tiêu đề</strong> '
+            f'{escape(bundle.subject)}</div><div class="report-email-body">'
+            f"{escape(bundle.email_body.rstrip())}</div>"
         )
+    if topic_preview:
+        selected = [row for row in rows if bundle.periods.get(row["domain_id"]) == row["run_id"]]
+        with st.expander("Chủ đề và thay đổi trong kỳ"):
+            delta = changes(rows, catalogue(config).values(), selected)
+            if not delta:
+                st.caption("Chưa ghi nhận thay đổi trong các snapshot của báo cáo.")
+            for item in paginate(
+                delta, "report-topic-page", config.pipeline.dashboard.stories_per_page
+            ):
+                st.caption(f"{item.topic.scope_name} · {item.topic.name} · {item.kind}")
+                st.text(item.row["summary"])
+                for number, url in enumerate(item.row["links"], 1):
+                    st.link_button(f"Mở nguồn {number}", url)
+        st.caption(NOTICE)
 
 
-def main() -> None:
-    st.set_page_config(page_title="BC02 | Market Trends", layout="wide")
+def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> None:
+    st.set_page_config(
+        page_title="BC02 | Market Trends", layout="wide", initial_sidebar_state="auto"
+    )
     apply_theme()
-    page = render_sidebar()
-    render_header(page)
+    try:
+        config = configuration.load_config()
+    except (OSError, ValueError):
+        st.error("Không thể đọc cấu hình BC02.")
+        st.stop()
+    product = config.pipeline.dashboard.topic_workspace
+    demo = os.getenv("BC02_FIXTURE_DEMO") == "1"
+    if demo and not product:
+        st.info("Bật workspace chủ đề để mở chế độ fixture.")
+        return
+    review = product and config.pipeline.dashboard.discourse_review
+    personal = product and config.pipeline.dashboard.personal_assistant
+    page, pages = render_sidebar(product, review, personal)
+    # Keep the selected tab or report week while its widget is off-screen.
+    for owner, key in (
+        ("Cập nhật của tôi", "update_date_picker"),
+        ("Báo cáo", "report_week"),
+        ("Thu thập dữ liệu", "collection_tab"),
+        ("Vận hành", "operations_tab"),
+        ("Tổng quan kỳ", "overview_tab"),
+    ):
+        if page != owner and key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+    for key in (
+        "update_mode",
+        "update_scope",
+        "update_topics",
+        "update_country",
+        "update_page",
+        "topic_search",
+        "topic_scope",
+        "catalogue_page",
+        "brief_title",
+        "brief_note",
+    ):
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+    if personal:
+        for key in ("chat_user", "update_kind", "market_scope", "market_kind", "market_country"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+    overview_filters = render_header(page, pages)
     if page == "Giới thiệu":
-        render_about()
+        render_about([pack.name for pack in config.domains])
+        if personal:
+            st.caption(IDENTITY_NOTE)
         render_system()
         return
     try:
-        config = load_config()
-        engine = engine_for()
-        rows = published_rows(engine, False, include_history=True)
-        periods = period_status(engine, False)
+        database = database_url()
+        if demo:
+            from bc02.db.session import fixture_database_url
+
+            database = fixture_database_url()
+        engine = dashboard_engine(database)
+        rows, periods = (
+            reader_data(
+                database,
+                publication_revision(engine, demo=demo),
+                demo,
+                product,
+                config.pipeline.timezone,
+            )
+            if page in READER_PAGES
+            or page in WORKSPACE_PAGES
+            or page == DISCOURSE_PAGE
+            # Chat answers in the workspace show verified facts and follow-ups from these rows.
+            or (product and page == "Hỏi đáp")
+            else ([], [])
+        )
     except (OSError, ValueError, SQLAlchemyError):
         logger.exception("Dashboard initialization failed")
         st.error(
@@ -300,8 +724,38 @@ def main() -> None:
         )
         st.stop()
     timezone = config.pipeline.timezone
+    if demo:
+        st.warning("Dữ liệu fixture · Demo cục bộ")
+        if page not in DEMO_PAGES:
+            st.info("Chế độ fixture chỉ mở các trang đọc.")
+            return
+    if page == DISCOURSE_PAGE:
+        render_discourse(rows, config)
+        return
+    if page == PROFILE_PAGE:
+        render_user_profile(engine, config, rows)
+        return
+    assistant_engine = engine if personal else None
+    if page in ("Cập nhật của tôi", "Chủ đề"):
+        follows = Follows(
+            config.pipeline.dashboard.topic_workspace_db,
+            sha256(database.encode()).hexdigest(),
+        )
+        if page == "Cập nhật của tôi":
+            render_updates(rows, periods, config, follows, navigate_to, assistant_engine)
+        else:
+            render_topics(rows, config, follows, navigate_to, assistant_engine)
+        return
+    if page == "Số liệu thị trường":
+        render_market(rows, config, navigate_to, assistant_engine)
+        return
+    if page == "Bản tổng hợp":
+        render_draft(rows, config)
+        return
     if page == "Hỏi đáp":
-        render_chat(engine, config)
+        render_chat(
+            engine, config, rows=rows, demo=demo, fixture_clients=fixture_clients if demo else None
+        )
         return
     if page == "Kho bài đã cào":
         render_hub(DatabaseFlowData(engine, config), config)
@@ -312,13 +766,18 @@ def main() -> None:
         with st.container(key="section-collection-run", border=True):
             render_collection_controls(engine, config)
             render_filter_controls(engine, config)
-        results, inventory, sources = st.tabs(["Kết quả thu thập", "Kho đầu vào", "Nguồn"])
-        with results, st.container(key="section-collection-results", border=True):
-            render_collection_stats(data, timezone)
-        with inventory, st.container(key="section-collection-inventory", border=True):
-            render_inventory(data)
-        with sources, st.container(key="section-collection-sources", border=True):
-            render_sources(data)
+        results, inventory, sources = st.tabs(
+            ["Kết quả thu thập", "Kho đầu vào", "Nguồn"], key="collection_tab", on_change="rerun"
+        )
+        if results.open:
+            with results, st.container(key="section-collection-results", border=True):
+                render_collection_stats(data, timezone)
+        elif inventory.open:
+            with inventory, st.container(key="section-collection-inventory", border=True):
+                render_inventory(data)
+        elif sources.open:
+            with sources, st.container(key="section-collection-sources", border=True):
+                render_sources(data)
         next_page("Tiếp tục xử lý AI", "Xử lý AI")
         return
     if page == "Xử lý AI":
@@ -341,55 +800,84 @@ def main() -> None:
         next_page("Mở báo cáo đã xuất bản", "Báo cáo")
         return
     if page == "Vận hành":
-        pipeline, logs = st.tabs(["Chạy pipeline", "Nhật ký"])
-        with pipeline:
-            data = DatabaseFlowData(engine, config)
-            st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
-            with st.container(key="e2e-run", border=True):
-                render_workflow_controls(engine, config)
-                render_readiness(data)
-            st.subheader("Tiến độ theo bước")
-            with st.container(key="section-pipeline-progress", border=True):
-                render_stage_overview(data)
-            st.subheader("Kết quả xuất bản theo scope")
-            render_scope_status(data, timezone)
-        with logs:
-            render_operations(engine, periods)
+        pipeline, logs = st.tabs(
+            ["Chạy pipeline", "Nhật ký"], key="operations_tab", on_change="rerun"
+        )
+        if pipeline.open:
+            with pipeline:
+                data = DatabaseFlowData(engine, config)
+                st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
+                with st.container(key="e2e-run", border=True):
+                    render_workflow_controls(engine, config)
+                    render_readiness(data)
+                st.subheader("Tiến độ theo bước")
+                with st.container(key="section-pipeline-progress", border=True):
+                    render_stage_overview(data)
+                st.subheader("Kết quả xuất bản theo scope")
+                render_scope_status(data, timezone)
+        elif logs.open:
+            with logs:
+                render_operations(engine, period_status(engine, False), timezone)
         return
     for item in periods:
         shown = (
-            f"đang hiển thị kỳ tuần {item['shown_week']}"
-            if item["shown_week"]
+            f"đang hiển thị {period_label(item['shown_at'], timezone)}"
+            if item["shown_at"]
             else "chưa có kỳ nào được xuất bản"
         )
         if item["no_news"]:
-            st.info(f"{item['name']}: tuần {item['latest_week']} không có tin mới; {shown}.")
+            st.info(
+                f"{item['name']} · Tuần {week_range(item['latest_week'])} không có tin mới. "
+                f"Dashboard {shown}."
+            )
         elif not item["published"]:
             st.warning(
-                f"{item['name']}: kỳ tuần {item['latest_week']} chưa đạt publish gate; {shown}."
+                f"{item['name']} · {period_label(item['latest_at'], timezone)} "
+                f"chưa đạt publish gate. Dashboard {shown}."
             )
     if page == "Báo cáo":
-        render_report(engine, rows, config)
+        render_report(engine, rows, config, topic_preview=product, demo=demo)
         return
-    rows, history = filter_rows(rows, config, page)
-    st.info(NOTICE)
     if page == "Danh sách tin":
-        if rows:
-            render_reader(engine, rows, config)
-        else:
-            empty_state(
-                "Chưa có tin phù hợp để hiển thị",
-                "Kiểm tra bộ lọc hoặc mở Vận hành để chạy pipeline. Scope chưa đạt giữ kỳ trước.",
+        with st.container(key="reader-toolbar", horizontal=True, vertical_alignment="center"):
+            query = st.text_input(
+                "Tìm trong tin đã xuất bản",
+                key="story_search",
+                placeholder="Tìm tiêu đề, tóm tắt hoặc quốc gia…",
+                label_visibility="collapsed",
+                width=300,
             )
+            order = st.selectbox(
+                "Sắp xếp",
+                ["Điểm cao nhất", "Mới nhất", "Cần kiểm tra trước"],
+                label_visibility="collapsed",
+                width=148,
+            )
+            rows, _ = filter_rows(rows, config, page)
+            with st.popover("Người phản hồi"):
+                sender = st.text_input("Người phản hồi", key="reviewer_name")
+        render_reader(engine, rows, config, query, order, sender)
+        st.info(NOTICE)
         return
-    current, trends = st.tabs(["Kỳ hiện tại", "Xu hướng"])
-    with current:
-        render_overview(engine, rows, config)
-    with trends:
-        if history:
-            render_trends(history)
-        else:
-            empty_state("Chưa có kỳ đã xuất bản", "Xu hướng cần ít nhất một kỳ đạt publish gate.")
+    assert overview_filters is not None
+    with overview_filters:
+        rows, history = filter_rows(rows, config, page)
+    with st.container(key="overview-views"):
+        current, trends = st.tabs(
+            ["Kỳ hiện tại", "Xu hướng"], key="overview_tab", on_change="rerun"
+        )
+        if current.open:
+            with current:
+                render_overview(engine, rows, config)
+        elif trends.open:
+            with trends:
+                if history:
+                    render_trends(history)
+                else:
+                    empty_state(
+                        "Chưa có kỳ đã xuất bản", "Xu hướng cần ít nhất một kỳ đạt publish gate."
+                    )
+                st.info(NOTICE)
 
 
 if __name__ == "__main__":

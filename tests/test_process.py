@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -121,15 +121,17 @@ def test_llm_budget_gives_another_source_stream_a_turn(engine) -> None:
             assert next(check["value"] for check in checks if check["id"] == "source_streams") == 2
 
 
-def test_three_streams_without_community_are_held(engine) -> None:
-    seed(engine, {key: value for key, value in STREAMS.items() if value != "social_community"})
+@pytest.mark.parametrize("missing_stream", STREAMS.values())
+def test_any_three_streams_can_publish(engine, missing_stream: str) -> None:
+    seed(engine, {key: value for key, value in STREAMS.items() if value != missing_stream})
     run_id = process(engine)
     with Session(engine) as session:
         run = session.get(CrawlRun, run_id)
-        assert run is not None and run.status == "held"
+        assert run is not None and run.status == "published"
+        assert all(run.metrics["publication"].values())
         for checks in run.metrics["gate"].values():
             streams = next(check for check in checks if check["id"] == "source_streams")
-            assert (streams["value"], streams["passed"]) == (3, False)
+            assert (streams["value"], streams["threshold"], streams["passed"]) == (3, ">= 3", True)
 
 
 def test_verified_stories_publish_with_topics(engine) -> None:
@@ -276,18 +278,20 @@ def test_quiet_week_keeps_previous_period_with_notice(engine) -> None:
     seed(engine)
     first = process(engine)
     second = process(engine)
-    started_at = datetime(2026, 10, 5, 12, tzinfo=UTC)
+    started_at = datetime(2026, 10, 4, 18, tzinfo=UTC)
     with Session(engine) as session:
         session.get(CrawlRun, first).started_at = started_at
         session.get(CrawlRun, second).started_at = started_at + timedelta(minutes=1)
         session.commit()
-    status = period_status(engine, demo=False, today=started_at.date())
+    local_day = date(2026, 10, 5)
+    status = period_status(engine, demo=False, today=local_day)
     assert {item["domain_id"] for item in status} == {
         pack.domain_id for pack in load_config().domains
     }
-    week = week_start(started_at.date())
+    week = week_start(local_day)
     for item in status:
         assert item["no_news"] and not item["published"]
+        assert item["latest_week"] == week
         assert item["shown_week"] == week
         assert (item["covered_weeks"], item["total_weeks"]) == (1, 1)
 

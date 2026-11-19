@@ -1,10 +1,11 @@
-"""Chatbot: index, retrieval, guardrails, history, context and memory, all offline."""
+"""Chatbot: index, retrieval, guardrails, answer logs, context and memory, all offline."""
 
 import json
 from datetime import timedelta
 
 import httpx
 import pytest
+from dashboard_helpers import choose_page
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from test_openai import openai_env  # noqa: F401
@@ -18,8 +19,18 @@ from bc02.chat.guard import allowed_memories, mask_pii, refusal_kind
 from bc02.chat.index import build_index, chunk_text
 from bc02.chat.retrieval import bm25, rrf, tokens
 from bc02.config import load_config
-from bc02.db.models import ChatMemory, ChatMessage, CrawlRun, RagChunk, RawDocument, utcnow
+from bc02.dashboard.repository import published_rows
+from bc02.db.models import (
+    ChatMemory,
+    ChatMessage,
+    ChatSession,
+    CrawlRun,
+    RagChunk,
+    RawDocument,
+    utcnow,
+)
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.runner import run_fixture
 
 QUESTION = "Có tin nào về gói lưu trú ở cữ mới không?"
 
@@ -42,9 +53,9 @@ def citation_ids(schema) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def say(text: str):
+def say(*texts: str):
     return lambda ids: {
-        "sentences": [{"text": text, "citations": [ids[0]]}],
+        "sentences": [{"text": text, "citations": [ids[0]]} for text in texts],
         "missing_information": False,
         "contradictions": [],
     }
@@ -60,6 +71,7 @@ class ScriptedModel:
         self.answers = list(answers or [say("Một chuỗi dịch vụ công bố gói lưu trú mới.")])
         self.checks = list(checks or [True])
         self.calls: list[tuple[str, str]] = []
+        self.verified: list[list[int]] = []
         self.cost = 0.0
 
     def request(self, prompt, schema, stage, max_output_tokens=None):
@@ -78,19 +90,25 @@ class ScriptedModel:
         if stage == "chat_answer":
             answer = self.answers[0] if len(self.answers) == 1 else self.answers.pop(0)
             return answer(citation_ids(schema))
-        supported = self.checks[0] if len(self.checks) == 1 else self.checks.pop(0)
+        # A check is True/False for every sentence, or {index: bool} with True as default.
+        check = self.checks[0] if len(self.checks) == 1 else self.checks.pop(0)
         sentences = prompt.split("<sentences>", 1)[1].split("</sentences>", 1)[0]
-        count = len(json.loads(sentences.replace("&lt;", "<").replace("&gt;", ">")))
-        return {
-            "checks": [
+        indexes = [
+            item["index"]
+            for item in json.loads(sentences.replace("&lt;", "<").replace("&gt;", ">"))
+        ]
+        self.verified.append(indexes)
+        result = []
+        for i in indexes:
+            supported = check.get(i, True) if isinstance(check, dict) else check
+            result.append(
                 {
                     "index": i,
                     "supported": supported,
                     "problem": "none" if supported else "unsupported",
                 }
-                for i in range(count)
-            ]
-        }
+            )
+        return {"checks": result}
 
     def stages(self) -> list[str]:
         return [stage for stage, _ in self.calls]
@@ -104,8 +122,17 @@ def published(engine):
     return engine
 
 
-def chat(engine, model, question=QUESTION, user="lan", session_id=None, config=None, now=None):
-    session_id = session_id or store.new_session(engine, user, question)
+def chat(
+    engine,
+    model,
+    question=QUESTION,
+    user="lan",
+    session_id=None,
+    config=None,
+    now=None,
+    turns=(),
+):
+    session_id = session_id or store.new_session(engine, user)
     reply = ask(
         engine,
         config or load_config(),
@@ -115,6 +142,7 @@ def chat(engine, model, question=QUESTION, user="lan", session_id=None, config=N
         session_id,
         question,
         now=now,
+        turns=turns,
     )
     return reply, session_id
 
@@ -141,8 +169,9 @@ def test_keyword_tokens_and_fusion() -> None:
 
 def test_index_holds_published_stories_only_and_reruns_safely(engine) -> None:
     seed(engine)
-    run_id = process(engine)
     config = load_config()
+    config.pipeline.dashboard.topic_workspace = False
+    run_id = process(engine, config=config)
     first = build_index(engine, config, FakeEmbeddingClient())
     assert first["story_docs"] > 0 and first["chunks"] > 0
     again = build_index(engine, config, FakeEmbeddingClient())
@@ -163,10 +192,14 @@ def test_answer_cites_sources_and_carries_the_notice(published) -> None:
     assert "[1]" in reply.text and NOTICE in reply.text
     assert reply.sources and reply.sources[0]["n"] == 1
     assert all(len(s.get("excerpt", "")) <= 240 for s in reply.sources)
-    saved = store.messages(published, session_id)
-    assert [m.role for m in saved] == ["user", "assistant"]
-    assert saved[1].model == "test-chat" and saved[1].cost == pytest.approx(0.003)
-    assert saved[1].payload["sources"] == reply.sources
+    # One log row per answer: model, cost and context, but no question or answer text.
+    saved = store.answer_logs(published, session_id)
+    assert [(m.role, m.content) for m in saved] == [("assistant", "")]
+    assert saved[0].model == "test-chat" and saved[0].cost == pytest.approx(0.003)
+    assert saved[0].prompt_version == load_config().pipeline.chatbot.prompt_version
+    assert saved[0].payload["source_count"] == len(reply.sources)
+    assert saved[0].payload["context"] and all("text" not in e for e in saved[0].payload["context"])
+    assert QUESTION not in json.dumps(saved[0].payload, ensure_ascii=False)
 
 
 @pytest.mark.parametrize(
@@ -181,7 +214,7 @@ def test_rule_refusals_never_call_the_model(published, question, intent) -> None
     model = ScriptedModel()
     reply, session_id = chat(published, model, question)
     assert reply.intent == intent and model.calls == []
-    assert len(store.messages(published, session_id)) == 2
+    assert len(store.answer_logs(published, session_id)) == 1
 
 
 def test_router_refusal_skips_the_answer(published) -> None:
@@ -193,7 +226,7 @@ def test_router_refusal_skips_the_answer(published) -> None:
 def test_ask_reports_each_model_stage_before_it_runs(published) -> None:
     seen: list[str] = []
     model = ScriptedModel()
-    session_id = store.new_session(published, "lan", QUESTION)
+    session_id = store.new_session(published, "lan")
     ask(
         published,
         load_config(),
@@ -204,7 +237,8 @@ def test_ask_reports_each_model_stage_before_it_runs(published) -> None:
         QUESTION,
         on_stage=seen.append,
     )
-    assert seen == model.stages() == ["chat_route", "chat_answer", "chat_verification"]
+    assert seen == ["chat_route", "chat_retrieval", "chat_answer", "chat_verification"]
+    assert model.stages() == ["chat_route", "chat_answer", "chat_verification"]
 
 
 def test_typing_stream_keeps_the_text_and_caps_total_time(monkeypatch) -> None:
@@ -220,7 +254,7 @@ def test_typing_stream_keeps_the_text_and_caps_total_time(monkeypatch) -> None:
 def test_router_out_of_scope_with_a_known_scope_still_searches(published) -> None:
     # The router named a scope but still said out_of_scope: the question is answered.
     model = ScriptedModel(route={"intent": "out_of_scope", "domain_ids": ["o_cu"]})
-    reply, _ = chat(published, model, "Ở cữ ở Hàn Quốc như thế nào?")
+    reply, _ = chat(published, model, "Ở cữ có tin gì?")
     assert model.stages() == ["chat_route", "chat_answer", "chat_verification"]
     assert reply.intent == "article" and "[1]" in reply.text
 
@@ -267,14 +301,47 @@ def test_verifier_rejection_falls_back(published) -> None:
     assert reply.text.startswith(MISSING) and reply.problems
 
 
-def test_contact_data_is_masked_before_the_model_and_storage(published) -> None:
+def test_sentences_that_still_fail_are_dropped_and_the_rest_kept(published) -> None:
+    # 12/11/2026: one rejected sentence replaced the whole answer with the fallback.
+    good, bad = "Nguồn mô tả một gói lưu trú mới.", "Gói này được nhiều người chọn nhất."
+    model = ScriptedModel(answers=[say(good, bad)], checks=[{1: False}])
+    reply, session_id = chat(published, model)
+    assert model.stages().count("chat_verification") == 2
+    assert good in reply.text and bad not in reply.text
+    assert "Đã bỏ 1 câu" in reply.text and "Cần kiểm tra" in reply.text
+    assert not reply.text.startswith(MISSING) and NOTICE in reply.text
+    assert reply.problems and "sentence 1" in reply.problems[0]
+    assert store.answer_logs(published, session_id)[0].payload["dropped"] == [1]
+    assert bad not in json.dumps(store.answer_logs(published, session_id)[0].payload)
+
+
+def test_last_attempt_checks_the_sentences_without_code_problems(published) -> None:
+    # Sentence 1 keeps a number the source lacks; sentence 0 is still verified and kept.
+    good, bad = "Nguồn mô tả một gói lưu trú mới.", "Gói lưu trú có giá 999 triệu đồng."
+    model = ScriptedModel(answers=[say(good, bad)])
+    reply, _ = chat(published, model)
+    assert model.stages() == [
+        "chat_route",
+        "chat_answer",
+        "chat_answer",
+        "chat_verification",
+    ]
+    assert model.verified == [[0]]
+    assert good in reply.text and "999" not in reply.text and "Đã bỏ 1 câu" in reply.text
+
+
+def test_contact_data_is_masked_and_conversation_text_is_not_stored(published) -> None:
     model = ScriptedModel()
     question = "Gửi giúp lan@example.com hoặc 0912 345 678 tin về gói lưu trú ở cữ"
-    _, session_id = chat(published, model, question)
-    stored = store.messages(published, session_id)[0].content
-    assert "lan@example.com" not in stored and "0912" not in stored
-    assert "[email]" in stored and "[số điện thoại]" in stored
-    assert all("lan@example.com" not in prompt for _, prompt in model.calls)
+    earlier = [("user", "Email tôi là minh@example.com"), ("assistant", "Đã ghi nhận.")]
+    _, session_id = chat(published, model, question, turns=earlier)
+    logs = store.answer_logs(published, session_id)
+    stored = json.dumps([(m.content, m.payload) for m in logs], ensure_ascii=False)
+    assert "example.com" not in stored and "0912" not in stored and "gói lưu trú ở cữ" not in stored
+    with Session(published) as session:
+        assert session.scalar(select(ChatSession.title)) == ""
+    assert all("example.com" not in prompt for _, prompt in model.calls)
+    assert "[email]" in dict(model.calls)["chat_route"]
     assert mask_pii("CCCD 001203004567") == "CCCD [số định danh]"
 
 
@@ -297,11 +364,53 @@ def test_memory_filter_drops_health_and_contact_data() -> None:
 
 
 def test_conversation_context_reaches_the_next_question(published) -> None:
-    _, session_id = chat(published, ScriptedModel())
+    first, session_id = chat(published, ScriptedModel())
     second = ScriptedModel()
-    chat(published, second, "Nguồn đó ở nước nào?", session_id=session_id)
+    turns = [("user", QUESTION), ("assistant", first.text)]
+    chat(published, second, "Nguồn đó ở nước nào?", session_id=session_id, turns=turns)
     route_prompt = dict(second.calls)["chat_route"]
     assert QUESTION in route_prompt and "assistant:" in route_prompt
+
+
+def test_only_the_recent_turns_are_sent_as_context(published) -> None:
+    config = load_config()
+    config.pipeline.chatbot.context_turns = 1
+    turns = [("user", "Câu hỏi cũ"), ("assistant", "Trả lời cũ"), ("user", "Câu mới")]
+    turns += [("assistant", "Trả lời mới")]
+    model = ScriptedModel()
+    chat(published, model, config=config, turns=turns)
+    route_prompt = dict(model.calls)["chat_route"]
+    assert "Câu mới" in route_prompt and "Câu hỏi cũ" not in route_prompt
+
+
+def test_router_is_told_the_current_weeks_for_this_period(published) -> None:
+    model = ScriptedModel()
+    chat(published, model, "Cho tôi các thông tin về chăm sóc sau sinh kì này")
+    current = {str(row["week"]) for row in published_rows(published, False) if row["current"]}
+    route_prompt = dict(model.calls)["chat_route"]
+    assert (
+        current
+        and f"latest published snapshot weeks are {json.dumps(sorted(current))}" in route_prompt
+    )
+
+
+def test_a_story_published_in_several_periods_is_retrieved_once(engine) -> None:
+    # 12/11/2026: the same story from several runs filled the sources five times.
+    config = load_config()
+    run_fixture(engine, config)
+    run_fixture(engine, config)
+    build_index(engine, config, FakeEmbeddingClient(), demo=True)
+    rows = published_rows(engine, True, include_history=True)
+    assert len({row["run_id"] for row in rows}) == 2
+    model = ScriptedModel()
+    session_id = store.new_session(engine, "lan")
+    reply = ask(
+        engine, config, model, FakeEmbeddingClient(), "lan", session_id, QUESTION, demo=True
+    )
+    context = store.answer_logs(engine, session_id)[0].payload["context"]
+    stories = [entry["story_id"] for entry in context if entry["kind"] == "story"]
+    assert stories and len(stories) == len(set(stories))
+    assert reply.sources and not reply.problems
 
 
 def test_history_and_memory_expire_after_retention(published) -> None:
@@ -311,8 +420,9 @@ def test_history_and_memory_expire_after_retention(published) -> None:
         session.execute(update(ChatMessage).values(created_at=old))
         session.execute(update(ChatMemory).values(updated_at=old))
         session.commit()
-    assert store.purge(published, 30) == 2
-    assert store.messages(published, session_id) == [] and store.memories(published, "lan") == []
+    assert store.purge(published, 30) == 1
+    assert store.answer_logs(published, session_id) == []
+    assert store.memories(published, "lan") == []
 
 
 def test_daily_cap_blocks_further_answers(published) -> None:
@@ -338,13 +448,14 @@ def test_router_values_outside_the_lists_are_ignored(published) -> None:
     assert reply.sources and not reply.problems
 
 
-def test_article_question_without_index_returns_missing(engine) -> None:
-    # Published stories exist but the index was never built: nothing may be invented.
+def test_article_question_without_index_uses_published_lexical_fallback(engine) -> None:
     seed(engine)
-    process(engine)
+    config = load_config()
+    config.pipeline.dashboard.topic_workspace = False
+    process(engine, config=config)
     model = ScriptedModel()
     reply, _ = chat(engine, model)
-    assert reply.text.startswith(MISSING) and model.stages() == ["chat_route"]
+    assert reply.status == "index_pending" and reply.sources
 
 
 def test_refusal_patterns_do_not_block_market_questions() -> None:
@@ -391,12 +502,6 @@ def test_chat_stage_uses_the_chat_model_without_tools(openai_env, monkeypatch) -
     assert "const" not in json.dumps(schema)
 
 
-def test_sessions_belong_to_their_user(engine) -> None:
-    store.new_session(engine, "lan", "x" * 100)
-    assert len(store.sessions(engine, "lan")[0].title) == 60
-    assert store.sessions(engine, "khac") == []
-
-
 def open_chat_page(engine, monkeypatch):
     from pathlib import Path
 
@@ -404,9 +509,10 @@ def open_chat_page(engine, monkeypatch):
 
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    return app.sidebar.radio[0].set_value("Hỏi đáp").run()
+    return choose_page(app, "Hỏi đáp")
 
 
+@pytest.mark.usefixtures("legacy_dashboard")
 def test_chat_page_is_locked_without_real_ai_settings(engine, monkeypatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "fake")
     app = open_chat_page(engine, monkeypatch)
@@ -415,12 +521,14 @@ def test_chat_page_is_locked_without_real_ai_settings(engine, monkeypatch) -> No
     assert not app.get("chat_input") and not app.text_input
 
 
-def test_chat_page_shows_history_memory_and_index(published, monkeypatch, openai_env) -> None:  # noqa: F811
+@pytest.mark.usefixtures("legacy_dashboard")
+def test_chat_page_shows_the_open_conversation_memory_and_index(
+    published,
+    monkeypatch,
+    openai_env,  # noqa: F811
+) -> None:
     monkeypatch.setenv("EMBEDDING_PROVIDER", "bge_m3")
     monkeypatch.setenv("BGE_M3_URL", "http://embedding.invalid")
-    session_id = store.new_session(published, "lan", QUESTION)
-    store.add_message(published, session_id, "user", QUESTION)
-    store.add_message(published, session_id, "assistant", "Trả lời [1]", {"sources": []})
     store.remember(published, "lan", ["Theo dõi Hàn Quốc"], 20)
     app = open_chat_page(published, monkeypatch)
     app.text_input(key="chat_user").set_value("lan").run()
@@ -428,6 +536,17 @@ def test_chat_page_shows_history_memory_and_index(published, monkeypatch, openai
     assert "chat-thread" in {block.key for block in app.get("flex_container")}
     assert any("Chỉ mục" in e.label for e in app.expander)
     assert any(NOTICE in item.value for item in app.caption)
-    app.selectbox(key="chat_session").set_value(session_id).run()
-    assert [m.avatar for m in app.chat_message] == ["user", "assistant"]
+    assert not app.selectbox and not app.chat_message
     assert any("Memory của lan · 1 mục" in e.label for e in app.expander)
+    # The open conversation lives in the page session; a new conversation clears it.
+    app.session_state["chat-conversation-lan"] = {
+        "session_id": "",
+        "messages": [
+            {"role": "user", "content": QUESTION, "payload": {}},
+            {"role": "assistant", "content": "Trả lời [1]", "payload": {"sources": []}},
+        ],
+    }
+    app.run()
+    assert [m.avatar for m in app.chat_message] == ["user", "assistant"]
+    app.button(key="chat_new").click().run()
+    assert not app.chat_message

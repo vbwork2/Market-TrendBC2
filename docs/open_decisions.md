@@ -1,6 +1,6 @@
 # Quyết định và phần còn chờ
 
-Cập nhật ngày 10/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
+Cập nhật ngày 12/11/2026. Code làm theo cột "Cách MVP đang làm" cho đến khi có quyết định khác.
 
 Các dòng "người dùng chốt" là quyết định trong phiên làm việc, **không phải phê duyệt chính thức
 của BO/DPO**. Không tự đổi D1–D6; quyết định mới phải có người chốt, ngày, phạm vi, bằng chứng và
@@ -9,6 +9,18 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 [bảng truy vết BRD](requirements_traceability.md).
 
 ## Quyết định đã chốt
+
+Ngày 18/11/2026, người dùng dự án kiêm DPO xác nhận ba mục trong phiên triển khai Phase 0–1 theo [spec trợ lý](personal_assistant_spec.md#2-ràng-buộc-chung).
+
+| Mục | Phạm vi được duyệt |
+| --- | --- |
+| Dữ liệu gắn tên tự khai | Giữ hồ sơ, lượt ghé và lượt đọc đến khi người dùng xóa. Giữ sự kiện 30 ngày, câu hỏi đã che PII theo hạn 60 ngày và bản tóm tắt chủ đề theo chính sách `retention`. |
+| A4: chạy lại câu hỏi chờ | Dùng chatbot hiện có và tính vào hạn mức chatbot theo ngày. Triển khai ở Phase 3. |
+| A3: bước tóm tắt chủ đề | Trần `assistant.summary.max_cost_usd_per_run` là 0,50 USD mỗi lượt xử lý. Triển khai ở Phase 5. Cấu hình mặc định tắt. |
+
+Ngày 14/11/2026, người dùng giao triển khai local luồng theo dõi chủ đề, hỏi đáp theo ngữ cảnh và bản tổng hợp nháp trong Streamlit. Theo dõi là trạng thái chung trên máy và bản nháp ở trong phiên. Mẫu Excel/email định kỳ vẫn theo D2. Phần diễn ngôn phục vụ nghiên cứu và review local; phát hành cho người đọc cần có bằng chứng và kết quả review. Xem [hướng dẫn workspace](product_workspace.md).
+
+Ngày 15/11/2026, người dùng duyệt các đề xuất P3, P1, P2, P7 trong [giá trị sản phẩm đợt 2](product_value_v2.md#5-đề-xuất-tiếp-theo-xếp-theo-giá-trị): báo số liệu thay đổi giữa các kỳ; mục "Điều đáng chú ý" do code chọn theo quy tắc trên dashboard, sheet Tổng hợp kỳ và email; Excel thêm sheet thứ 3 "Số liệu thị trường"; chatbot có intent tra cứu số liệu (`chat-v6`). "Điều đáng chú ý" chưa dùng LLM viết lại câu. Lịch gửi, người nhận và quy tắc SMTP không đổi. Đây là duyệt của người dùng dự án, chưa phải phê duyệt BO cho mẫu gửi chính thức (D2).
 
 | Ngày | Quyết định của người dùng | Hệ quả trong code và cấu hình |
 | --- | --- | --- |
@@ -27,7 +39,7 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 | 09/11 | **MVP có đúng 2 scope và bắt buộc cả dashboard Streamlit lẫn Excel/email** | `o_cu`, `cham_soc_sau_sinh`; hai đầu ra dùng chung dữ liệu đã qua publish gate |
 | 09/11 | Dòng nhắc AI chỉ hiện ở Tổng quan kỳ và Danh sách tin | Dùng chung hằng `NOTICE`; Excel và email giữ nguyên |
 | 09/11 | Mở rộng nguồn công khai đa quốc gia trong hai scope | Thêm 5 nguồn cơ quan nhà nước; HardwareZone và SingaporeMotherhood chưa bật vì điều khoản |
-| 10/11 | **Publish gate cần đủ cả 4 luồng nguồn cho mỗi scope** | `min_source_streams_per_scope: 4` |
+| 10/11 | Publish gate cần đủ cả 4 luồng nguồn cho mỗi scope | Ngưỡng lịch sử, được thay bằng quyết định ngày 12/11 |
 | 10/11 | Trang Xu hướng thuộc dashboard bắt buộc; nhãn Tăng/Giảm là thử nghiệm E6 | Chỉ đếm tin |
 | 10/11 | Bỏ tiêu chí "không có URL bị cấm trong đầu ra" khỏi nghiệm thu MVP | Lệch FR-04 vẫn ghi nhận |
 | 10/11 | `BRD_BC02_requirements.md` là bản BRD chính, PDF là bản lưu | Không sửa nội dung BRD |
@@ -35,7 +47,7 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 | 10/11 | Giảm lỗi LLM: phân loại ngắn trước, sửa một lần khi verifier bác; gate giữ ngưỡng < 10% | `max_calls_per_run: 200`, `max_repair_attempts: 1`, prompt `source-review-v9` |
 | 10/11 | E5 dùng nhãn LLM thay nhãn người; khảo sát cặp bằng LLM đóng vai | `make ranking-llm-label`, `make survey-llm`; nhãn `llm_proxy` không đủ điều kiện duyệt D3 |
 | 10/11 | Kiểm tra và sửa lỗi luồng cào, lọc, AI; cho phép chạy thật cả luồng (không SMTP) | Prompt `source-review-v11`: schema chỉ nhận mã `dimension`/`topics` của scope. Kết quả ở [trạng thái MVP](mvp_status.md) |
-| 10/11 | Gate vẫn cần đủ 4 luồng, nhưng đếm trên tin đã xác minh của scope đăng trong 42 ngày trước kỳ, không chỉ trong một lượt | `publish_gate.source_stream_window_days: 42`; ngưỡng 4 luồng và lỗi LLM < 10% giữ nguyên |
+| 10/11 | Đếm luồng trên tin đã xác minh của scope đăng trong 42 ngày trước kỳ, kể cả từ các lượt trước | `publish_gate.source_stream_window_days: 42`; tỷ lệ lỗi LLM < 10% |
 | 10/11 | Hạn mức AI 25 → 60 tin/scope | `max_stories_per_scope: 60`, `max_calls_per_run: 450`, trần 5 USD/lượt giữ nguyên |
 | 10/11 | Backfill: tải lại link tới 84 ngày cho riêng lượt backfill; dựng lại kỳ tuần quá khứ, mỗi kỳ dùng mốc thứ Hai 01:00 của tuần đó; không tạo Excel/email cho kỳ quá khứ | `make backfill-crawl`, `make backfill-periods`; kỳ quá khứ không thay kỳ mới hơn đã xuất bản. Thu thập định kỳ và xử lý tuần giữ cửa sổ 42 ngày |
 | 10/11 | Prompt `source-review-v12`: tóm tắt tối đa 3 câu, mỗi claim một đoạn trích; claim không khớp chữ được sửa một lần | Giảm verifier bác do tóm tắt quá rộng |
@@ -51,20 +63,27 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 | 11/11 | **Thêm scope `thai_san` (Dịch vụ thai sản) và `ho_tro_sinh_san` (Hỗ trợ sinh sản, IVF)** theo [nghiên cứu scope](scope_expansion_research.md) | Domain pack, rubric v1 (nháp, chờ Khối Kinh doanh rà soát); thêm từ khóa vào 5 nguồn Bing News RSS (không thêm host); `max_calls_per_run` 450 → 810, `max_cost_usd_per_run` 5 → 10; Excel/email có 4 scope, tiêu đề email đổi thành "mẹ và bé" |
 | 11/11 | Người dùng yêu cầu bổ sung nguồn cho cả 4 scope, ưu tiên `thai_san` và `ho_tro_sinh_san`. Thêm 5 nguồn đã dò: Mamari 妊活, Hello Bacsi cộng đồng mang thai (cộng đồng); BioNews, Gia đình & Xã hội SKĐS, Health Chosun (`web_crawl`) | `terms_status: pending`. Rà soát và ứng viên bị loại ở [archive/source_review_2026-11-11.md](archive/source_review_2026-11-11.md) |
 | 11/11 | **Chatbot hỏi đáp RAG** theo [nghiên cứu chatbot](chatbot_rag_research.md): chỉ tìm trong DB, bỏ chức năng chạy công cụ cào; model `gpt-4o-mini` qua API; lưu lịch sử, context và memory người dùng 30 ngày. Người dùng kiêm vai DPO duyệt việc gửi câu hỏi và nội dung bài tới LLM và việc lưu lịch sử | Trang "Hỏi đáp", `make index`, `make chat`, mục `chatbot` trong `pipeline.yaml`, `OPENAI_CHAT_MODEL`. Nếu quy trình quản trị cần văn bản DPO/BO riêng, bổ sung chứng cứ |
-| 12/11 | Lượt backfill đọc sâu hơn danh sách của nguồn cộng đồng đã duyệt để có lịch sử kỳ cho bảng xu hướng. Gate 4 luồng giữ nguyên | `backfill_max_pages` theo nguồn, chỉ dùng ở `make backfill-crawl`: Mamari cat. 1 = 100 trang (site chỉ giữ khoảng 4 tuần), Mamari cat. 6 = 60 trang (khoảng 84 ngày). Thu thập 2 giờ/lần giữ `max_pages` |
+| 12/11 | Lượt backfill đọc sâu hơn danh sách của nguồn cộng đồng đã duyệt để có lịch sử kỳ cho bảng xu hướng | `backfill_max_pages` theo nguồn, chỉ dùng ở `make backfill-crawl`: Mamari cat. 1 = 100 trang (site chỉ giữ khoảng 4 tuần), Mamari cat. 6 = 60 trang (khoảng 84 ngày). Thu thập 2 giờ/lần giữ `max_pages` |
 | 12/11 | Thêm 3 RSS chuyên mục của ibabynews (출산, 임신, 테마칼럼), cùng host đã duyệt, để Ở cữ có luồng newsletter trong các kỳ quá khứ. Người dùng duyệt sau khi dò cả nguồn cộng đồng và newsletter | `ibabynews_birth`, `ibabynews_pregnancy`, `ibabynews_theme_columns`. Rà soát và ứng viên bị loại ở [archive/source_review_2026-11-12.md](archive/source_review_2026-11-12.md) |
 | 12/11 | **Benchmark E5 trên 2 tháng dữ liệu, 4 scope; giữ trọng số runtime** 0,7/0,15/0,15, phạt 0,07/0,21. Người dùng duyệt nâng trần chi phí chấm nhãn và sửa cách dựng pool E5 | `ranking_labels.max_cost_usd` 1 → 2. Độ đo báo cáo: NDCG@10, P@5, ERR@10 (Chapelle và cộng sự, CIKM 2009); "tin 0 top 5" chỉ còn là chẩn đoán. `build_pool`: một tuần cho mỗi sự kiện, bỏ snapshot và bài đăng sau mốc chốt, chọn snapshot theo `run_id` khi trùng `started_at`. Nhãn `listwise_20261112_071752` (843 tin, α 0,64, $1,12; lượt đầu `listwise_20261112_064105` $1,40 bị thay). Kết quả ở [ranking_rationale.md](ranking_rationale.md#63-chạy-lại-trên-11-tuần-4-scope-12112026). Nhãn `llm_proxy`, D3 vẫn chờ BO khi có nhãn người. Chưa sửa: `published_date` lưu ngày UTC trong khi kỳ chốt theo giờ Việt Nam |
+| 12/11 | **Người dùng chốt ngưỡng xuất bản MVP từ 4 xuống ít nhất 3 trong 4 luồng nguồn cho mỗi scope** | `min_source_streams_per_scope: 3`. Tính trên tin đã xác minh trong cửa sổ 42 ngày. Kiểm thử bằng fixture và client giả cho các ca 3 luồng đạt và 2 luồng bị giữ. D4 chờ BO xác nhận |
+| 12/11 | Người dùng yêu cầu xem báo cáo theo kỳ và xem trực tiếp email tổng hợp | Trang Báo cáo đặt tên tuần theo khoảng ngày giờ Việt Nam, dùng lượt đã xuất bản gần nhất của mỗi scope trong tuần. Email tổng hợp theo kỳ kèm nội dung tóm tắt tin nổi bật. Việc mở kỳ quá khứ chỉ tạo file xem trước theo yêu cầu. Mẫu chính thức vẫn chờ D2 |
+| 12/11 | **Sửa theo rà soát đầu ra các kỳ đã xuất bản** (379 dòng tin được chọn; người dùng duyệt toàn bộ đề xuất) | Xu hướng: mỗi tuần mỗi scope chỉ đếm snapshot mới nhất (`unique_rows`); trước đó 11 lượt chạy lại trong tuần 09/11 làm 6/7 chủ đề Chăm sóc sau sinh hiện "Tăng". Chọn tin: `ranking.min_selected_relevance: 2`, `max_selected_age_days: 14`, bỏ tin thiếu tiêu đề; tin không có ngày vẫn được chọn; công thức điểm giữ nguyên. Lọc: link bài là trang tag/tìm kiếm bị loại (`listing_url_patterns`, lý do `listing_page`, bộ lọc `scope-market-v3`). Rubric `thai_san`, `ho_tro_sinh_san` v1.1 nêu rõ điểm 0 cho tin ở cữ, sau sinh, IVF ngoài scope. `myriad_unit` bắt thêm 억/亿/億 đọc thành tỷ. Dịch `translate-vi-v2`: dùng `glossary`, quy đổi 만/万/억 thành số đầy đủ, dịch chữ nước ngoài ngoài ngoặc. `make up` luôn build lại image vì lượt `6bfb59db` chạy image cũ còn trọng số 0,4/0,3/0,3. Ngưỡng chọn tin là giả định ban đầu, đo lại ở E5/E6; D3 vẫn chờ BO |
+| 13/11 | **Chatbot không lưu lịch sử hội thoại, chỉ giữ context** (người dùng yêu cầu; thay phần "lưu lịch sử" của quyết định 11/11) | Cuộc trò chuyện đang mở chỉ nằm trong phiên trang, mất khi tải lại hoặc bấm "Cuộc trò chuyện mới"; `context_turns` lượt gần nhất gửi kèm câu hỏi. DB chỉ ghi nhật ký mỗi câu trả lời: intent, các bước, ID context, nguồn, lỗi, câu bị bỏ, model, phiên bản prompt, chi phí; không có câu hỏi hay câu trả lời. Memory giữ nguyên. Nhật ký và memory tự xóa sau 30 ngày. Dòng hội thoại cũ trong `chat_messages` chưa xóa, tự hết hạn theo `history_days` |
+| 13/11 | **Sửa lỗi RAG chatbot** sau câu hỏi "thông tin về chăm sóc sau sinh kì này" trả fallback | `chat-v3`: (1) sau lần sửa cuối, bỏ câu không qua kiểm chứng và giữ câu đúng, kèm dòng "Đã bỏ n câu… Cần kiểm tra"; fallback chỉ khi không còn câu nào; (2) bộ định tuyến nhận tuần hiện tại cho "kỳ này/tuần này/mới nhất" và xếp yêu cầu tổng hợp một scope theo kỳ vào `report`; (3) truy xuất `article` chỉ giữ bản mới nhất của mỗi tin + scope (chỉ mục có 2990 story doc cho 957 tin + scope), context mỗi tin một thẻ. Chưa đo lại golden set |
+| 16/11 | **Giao diện dashboard giữ trạng thái ngày 13/11; phần mới chỉ thêm vào** (người dùng yêu cầu) | Menu, trang mở đầu (Giới thiệu), Tổng quan kỳ, Báo cáo, Kiểm tra xuất bản và bố cục Hỏi đáp trở lại như 13/11. Cập nhật của tôi, Chủ đề, Số liệu thị trường, Bản tổng hợp (và Rà soát diễn ngôn khi bật) là nhóm "Theo dõi thị trường" thêm ở cuối thanh bên. Phạm vi hỏi đáp, bảng số liệu, câu hỏi tiếp và nút thử lại nằm trong trang Hỏi đáp cũ; câu gợi ý từ trang khác chỉ gửi khi bấm. Thay đổi mới cần người dùng xem lại trước khi thay phần đã có |
 
 ## MVP khác BRD
 
 | # | BRD | Cách MVP đang làm | Người chốt |
 | --- | --- | --- | --- |
 | 1 | Đầu ra là Excel qua email. Dashboard để giai đoạn sau. | **Chốt MVP 09/11/2026:** Excel 2 sheet qua email (FR-07) **và** dashboard Streamlit, cùng đọc dữ liệu đã qua publish gate. Khác BRD nhưng là output bắt buộc của MVP | BO / project user (confirmed scope) |
+| 1b | Excel 2 sheet (BRD 3.2). | **Từ 15/11/2026:** thêm sheet 3 "Số liệu thị trường" (số liệu đã kiểm chứng và số liệu thay đổi), sheet Tổng hợp kỳ và email thêm mục "Điều đáng chú ý". Hai sheet gốc giữ nguyên cột | Project user 15/11/2026; BO chưa duyệt (D2) |
 | 2 | Pilot chỉ có chủ đề ở cữ. | **Chốt MVP 09/11/2026:** chạy đúng 2 scope `o_cu` (Ở cữ) và `cham_soc_sau_sinh` (Chăm sóc sau sinh) | BO / project user (confirmed scope) |
 | 3 | Thu thập theo 4 luồng. | Cấu hình có 4 luồng. `social_community` chỉ gồm 4 nguồn cộng đồng công khai được người dùng cho phép thử ngày 06/11/2026 (Mamari QA, Hello Bacsi x2, MarryBaby), `terms_status: pending`; không có Xiaohongshu, Douyin, Reddit, Naver Cafe. Naver API vẫn tắt. | BO, DPO |
 | 4 | Điểm gồm độ mới, số nguồn, điểm trừ. | Thêm điểm độ liên quan R. V1 vẫn giữ công thức gốc để so sánh. | BO (D3) |
 | 5 | Không có bước phân tích xu hướng; "phân tích chuyên sâu" ngoài phạm vi (Mục 2.3). | Trang Xu hướng trên dashboard đếm tin đã publish theo tuần và `topics`, không kết luận hay khuyến nghị. Excel không có cột xu hướng. | BO |
-| 6 | Ngưỡng chất lượng tối thiểu ở Mục 7.2 (D4); file BRD thiếu mục này. | Publish gate theo từng scope tạm thay D4, cần đủ 4 luồng từ 10/11/2026; scope không đạt thì giữ kỳ cũ. | BO (D4) |
+| 6 | Ngưỡng chất lượng tối thiểu ở Mục 7.2 (D4); file BRD thiếu mục này. | Publish gate theo từng scope tạm thay D4. Từ 12/11/2026, cần ít nhất 3 trong 4 luồng có tin đã xác minh trong 42 ngày trước kỳ. Scope không đạt thì giữ kỳ cũ. | Người dùng chốt cho MVP; chờ BO xác nhận D4 |
 | 7 | Không có EDA. | EDA chỉ đọc kho, chạy ngoài luồng tuần, chỉ tạo đề xuất chỉnh nguồn/luật lọc (`eda_plan.md`). | Người dùng |
 | 8 | Luồng 1 gồm RSS và email đăng ký nhận tin; luồng search gồm Sogou WeChat, Baidu, Google. | Chỉ RSS; search qua Bing News RSS theo từ khóa, Naver API và một web search API chờ duyệt. Không làm email newsletter, Sogou WeChat, Baidu (AGENTS.md). | BO, DPO |
 | 9 | Thu thập "không giới hạn trong một danh sách nền tảng hay đường link cố định". | Nguồn phải được người dùng xác nhận trước khi thêm; search API theo từ khóa là phần mở rộng ngoài danh sách. | BO |
@@ -88,7 +107,7 @@ Không mặc định provider web search được chọn sẽ cung cấp kết q
 - DPO đọc điều khoản của Exa và Firecrawl. Sau đó so sánh bằng 100 truy vấn thật. Đề xuất ngày 03/11/2026 đổi sang Tavily và Exa, xem `docs/web_search_proposal.md`.
 - Chốt nhà cung cấp LLM API đã được duyệt. Ngày 03/11/2026, người dùng chọn OpenAI cho bước trích xuất và kiểm chứng (`LLM_PROVIDER=openai`). Vẫn cần DPO xác nhận điều khoản dữ liệu và chốt model, đơn giá.
 - Khối Kinh doanh rà soát danh sách `topics` của 2 domain pack. Đây là từ vựng cố định cho trang Xu hướng.
-- Từ 05/11/2026 cấu hình có đủ ba luồng: `newsletter_website` (RSS), `web_crawl` (sitemap) và `search_engine` (Bing News RSS); từ 06/11/2026 thêm `social_community`. Đối chiếu config ngày 09/11/2026: 57 nguồn bật (32 `newsletter_website`, 16 `web_crawl`, 5 `search_engine`, 4 `social_community`). Publish gate cần đủ bốn luồng có bài qua xử lý phù hợp từng scope (từ 10/11/2026); lượt `make process` thật ngày 09/11 mỗi scope mới có hai luồng nên cả hai scope bị giữ (`implementation/07_mvp_review.md`).
+- Từ 05/11/2026 cấu hình có đủ ba luồng: `newsletter_website` (RSS), `web_crawl` (sitemap) và `search_engine` (Bing News RSS); từ 06/11/2026 thêm `social_community`. Đối chiếu config ngày 09/11/2026: 57 nguồn bật (32 `newsletter_website`, 16 `web_crawl`, 5 `search_engine`, 4 `social_community`). Lượt `make process` thật ngày 09/11 mỗi scope có hai luồng nên cả hai scope bị giữ ([nhật ký rà soát](archive/07_mvp_review.md)).
 - Khối Kinh doanh cử 2 người gán nhãn.
 - Khối Kinh doanh xác nhận danh sách nguồn và từ khóa ban đầu.
 

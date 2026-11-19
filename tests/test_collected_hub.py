@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from dashboard_helpers import active_view
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
@@ -117,7 +118,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     app = open_hub(engine, monkeypatch)
     assert not app.exception
-    assert app.header[0].value == "Kho bài đã cào"
+    assert active_view(app) == "Kho bài đã cào"
     assert app.metric[0].value == "4"
     assert app.multiselect(key="hub_statuses").value == []
     assert any(

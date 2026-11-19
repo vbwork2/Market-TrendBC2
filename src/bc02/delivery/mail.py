@@ -2,12 +2,15 @@
 
 import os
 import smtplib
+from collections import Counter, defaultdict
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Protocol
 
 from bc02.config import Configuration
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.insights import SIGNAL_NOTE
+from bc02.pipeline.trends import week_range
 
 XLSX = ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 DEMO_RECIPIENT = "bc02-demo@example.invalid"
@@ -83,16 +86,17 @@ def compose(
     to: list[str],
     attachment: Path | None = None,
     monthly_minimum: bool = False,
+    signals: list[dict[str, Any]] | None = None,
 ) -> EmailMessage:
     settings = config.pipeline.delivery
     names = {pack.domain_id: pack.name for pack in config.domains}
     message = EmailMessage()
-    message["Subject"] = settings.subject.format(week=week)
+    message["Subject"] = settings.subject.format(week=week_range(week))
     message["From"] = os.getenv("REPORT_SENDER", "bc02-report@example.invalid")
     message["To"] = ", ".join(to)
     if kind == "notice":
         body = [
-            f"Tuần {week} không có tin mới đạt kiểm tra chất lượng.",
+            f"Tuần {week_range(week)} không có tin mới đạt kiểm tra chất lượng.",
             "Tin mới sẽ được gộp sang kỳ sau.",
         ]
     else:
@@ -103,13 +107,56 @@ def compose(
                 "Tuần này không có tin mới; file tổng hợp các tin đang hiển thị để bảo đảm "
                 "tối thiểu 1 file mỗi tháng."
             )
-        body.append(f"{len(top)} tin có điểm cao nhất:")
-        for index, row in enumerate(top, 1):
-            link = row["links"][0] if row["links"] else config.pipeline.extraction["missing_value"]
-            body.append(
-                f"{index}. [{names.get(row['domain_id'], row['domain_id'])}] {row['title']} "
-                f"(điểm {float(row['score']):.3f})\n   {link}"
-            )
+        periods: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            periods[row.get("week", week)].append(row)
+        labels = config.pipeline.dimension_labels
+        missing = config.pipeline.extraction["missing_value"]
+        if signals:
+            # Rule-based items from the same snapshots as the attached workbook.
+            body.extend(["", "Điều đáng chú ý", SIGNAL_NOTE])
+            for index, item in enumerate(signals, 1):
+                scope = names.get(item["domain_id"], item["domain_id"])
+                gap = f" · Còn thiếu: {item['gap']}" if item["gap"] else ""
+                body.extend(
+                    [
+                        f"{index}. [{scope}] {item['kind']}: {item['headline']}",
+                        f"   Độ chắc: {item['certainty']}{gap}",
+                        f"   Nguồn: {item['links'][0] if item['links'] else missing}",
+                    ]
+                )
+            body.append("")
+        body.append(
+            f"Email tóm tắt {len(top)} tin có điểm cao nhất. File đính kèm có sheet "
+            "Danh sách tin, Tổng hợp kỳ và Số liệu thị trường."
+        )
+        for period, period_rows in sorted(periods.items(), reverse=True):
+            scopes = Counter(row["domain_id"] for row in period_rows)
+            body.extend(["", f"Tóm tắt kỳ {week_range(period)}"])
+            for scope, count in sorted(scopes.items()):
+                body.append(f"- {names.get(scope, scope)} · {count} tin")
+            dimensions = Counter(row["dimension"] for row in period_rows if row.get("dimension"))
+            if dimensions:
+                breakdown = ", ".join(
+                    f"{labels.get(dimension, dimension)} ({count} tin)"
+                    for dimension, count in dimensions.most_common()
+                )
+                body.append(f"Nội dung theo nhóm: {breakdown}.")
+            for index, row in enumerate(top, 1):
+                if row.get("week", week) != period:
+                    continue
+                scope = row["domain_id"]
+                link = row["links"][0] if row["links"] else missing
+                summary = row.get("summary") or missing
+                body.extend(
+                    [
+                        "",
+                        f"{index}. [{names.get(scope, scope)}] {row['title']} "
+                        f"(điểm {float(row['score']):.3f})",
+                        f"   Nội dung tóm tắt: {summary}",
+                        f"   Nguồn: {link}",
+                    ]
+                )
     message.set_content("\n".join([*body, "", NOTICE]))
     if attachment is not None:
         message.add_attachment(

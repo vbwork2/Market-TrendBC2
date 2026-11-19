@@ -1,7 +1,10 @@
-"""Chat history (sessions, messages), conversation context and per-user memory.
+"""Answer logs and per-user memory of the chatbot.
 
-Everything expires after chatbot.history_days (30 days, approved 11/11/2026). Users can also
-delete a memory at any time. Stored user text is masked before it reaches this module.
+Conversation text is not stored (13/11/2026): the open conversation lives in the page session
+and only its recent turns are sent as context. Each answer leaves one log row (intent, context
+item IDs, problems, model, prompt version, cost) under a conversation ID, with no question or
+answer text. Logs and memory expire after chatbot.history_days (30 days, approved 11/11/2026);
+users can also delete a memory at any time.
 """
 
 from datetime import datetime, timedelta
@@ -12,30 +15,30 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
-from bc02.db.models import ChatMemory, ChatMessage, ChatSession, utcnow
+from bc02.config import AssistantSettings
+from bc02.db.models import (
+    ChatMemory,
+    ChatMessage,
+    ChatSession,
+    SummaryRead,
+    UserEvent,
+    UserProfile,
+    UserVisit,
+    WatchedQuestion,
+    utcnow,
+)
 
-TITLE_CHARS = 60
 
-
-def new_session(engine: Engine, user: str, title: str) -> str:
+def new_session(engine: Engine, user: str) -> str:
+    """A conversation ID for answer logs; the title stays empty so no question is stored."""
     with Session(engine) as session:
-        item = ChatSession(id=str(uuid4()), user_name=user, title=title[:TITLE_CHARS])
+        item = ChatSession(id=str(uuid4()), user_name=user, title="")
         session.add(item)
         session.commit()
         return item.id
 
 
-def sessions(engine: Engine, user: str) -> list[ChatSession]:
-    with Session(engine) as session:
-        query = (
-            select(ChatSession)
-            .where(ChatSession.user_name == user)
-            .order_by(ChatSession.updated_at.desc())
-        )
-        return list(session.scalars(query))
-
-
-def messages(engine: Engine, session_id: str) -> list[ChatMessage]:
+def answer_logs(engine: Engine, session_id: str) -> list[ChatMessage]:
     with Session(engine) as session:
         query = (
             select(ChatMessage)
@@ -45,32 +48,24 @@ def messages(engine: Engine, session_id: str) -> list[ChatMessage]:
         return list(session.scalars(query))
 
 
-def recent_turns(engine: Engine, session_id: str, turns: int) -> list[tuple[str, str]]:
-    """Last user/assistant messages of the conversation, oldest first."""
-    if turns <= 0:
-        return []
-    return [(item.role, item.content) for item in messages(engine, session_id)[-2 * turns :]]
-
-
-def add_message(
+def log_answer(
     engine: Engine,
     session_id: str,
-    role: str,
-    content: str,
-    payload: dict[str, Any] | None = None,
+    payload: dict[str, Any],
     model: str = "",
     prompt_version: str = "",
     cost: float = 0.0,
 ) -> None:
+    """One assistant row per answer; content stays empty, payload holds the context log."""
     with Session(engine) as session:
         now = utcnow()
         session.add(
             ChatMessage(
                 id=str(uuid4()),
                 session_id=session_id,
-                role=role,
-                content=content,
-                payload=payload or {},
+                role="assistant",
+                content="",
+                payload=payload,
                 model=model,
                 prompt_version=prompt_version,
                 cost=cost,
@@ -143,6 +138,28 @@ def purge(engine: Engine, days: int, now: datetime | None = None) -> int:
         session.execute(delete(ChatMemory).where(ChatMemory.updated_at < cutoff))
         session.commit()
         return int(getattr(removed, "rowcount", 0) or 0)
+
+
+def purge_personal_data(engine: Engine, user: str) -> None:
+    """Delete the assistant records for one self-declared name in a single transaction."""
+    user = user.strip()
+    if not user:
+        return
+    with engine.begin() as connection:
+        for model in (UserProfile, UserEvent, UserVisit, WatchedQuestion, SummaryRead):
+            connection.execute(delete(model).where(model.user_name == user))
+
+
+def purge_assistant(
+    engine: Engine, settings: AssistantSettings, now: datetime | None = None
+) -> None:
+    """Enforce retention for assistant events and questions, including after a feature rollback."""
+    at = now or utcnow()
+    with engine.begin() as connection:
+        connection.execute(
+            delete(UserEvent).where(UserEvent.created_at < at - timedelta(days=settings.event_days))
+        )
+        connection.execute(delete(WatchedQuestion).where(WatchedQuestion.expires_at <= at))
 
 
 def usage_today(engine: Engine, timezone: str, now: datetime | None = None) -> tuple[float, int]:

@@ -42,7 +42,7 @@ def design_color(name: str) -> str:
 
 def apply_theme() -> None:
     # Only packaged project CSS reaches this renderer, never article or model text.
-    st.markdown(design_styles(), unsafe_allow_html=True)
+    st.html(design_styles())
 
 
 def empty_state(title: str, description: str) -> None:
@@ -50,6 +50,18 @@ def empty_state(title: str, description: str) -> None:
         f'<div class="empty-state"><strong>{escape(title)}</strong>'
         f"<p>{escape(description)}</p></div>"
     )
+
+
+def badge_html(label: str, tone: str = "neutral") -> str:
+    return (
+        f'<span class="status-badge" data-tone="{escape(tone, quote=True)}">{escape(label)}</span>'
+    )
+
+
+def metric_cards(items: list[tuple[str, int | float | str]]) -> None:
+    with st.container(key="layout-metrics"):
+        for label, value in items:
+            st.metric(label, value)
 
 
 def loading_html(label: str) -> str:
@@ -61,34 +73,28 @@ def loading_html(label: str) -> str:
 
 
 def step_cards(states: list[tuple[str, str, str]]) -> None:
+    tones = {"Đạt": "success", "Một phần": "warning", "Chưa đạt": "neutral"}
     cards = "".join(
-        f'<div class="step-card" data-state="{escape(state, quote=True)}">'
-        f'<div class="step-state">Bước {number:02d} · {escape(state)}</div>'
+        f'<div class="step-card"><div class="step-state">{badge_html(state, tones[state])}</div>'
         f'<div class="step-label">{escape(label)}</div>'
         f'<div class="step-note">{escape(note)}</div></div>'
-        for number, (label, state, note) in enumerate(states, start=1)
+        for label, state, note in states
     )
     st.html(f'<div class="pipeline-grid">{cards}</div>')
 
 
-def story_card(title: str, summary: str, kicker: str, meta: str, score: str, flag: str) -> None:
-    """Compact overview card text; long title and summary are clamped by dashboard.css."""
+def story_card(
+    title: str, summary: str, kicker: str, meta: str, published: str, score: str, flag: str
+) -> None:
+    """Compact story card text with title and summary clamped by dashboard.css."""
     # Article and model output must never be interpreted as HTML.
-    badge = f'<span class="story-card-flag">{escape(flag)}</span>' if flag else ""
+    badge = f'<span class="story-card-flag">{badge_html(flag, "warning")}</span>' if flag else ""
     st.html(
         f'<div class="story-card-head">'
         f'<span class="story-kicker">{escape(kicker)}</span>{badge}</div>'
         f'<div class="story-card-title" title="{escape(title, quote=True)}">{escape(title)}</div>'
         f'<div class="story-card-summary">{escape(summary)}</div>'
-        f'<div class="story-card-meta"><span>{escape(meta)}</span>'
+        f'<div class="story-card-meta"><span>{escape(meta)} · '
+        f'<span class="story-card-date">{escape(published)}</span></span>'
         f'<span class="story-card-score">{escape(score)}</span></div>'
-    )
-
-
-def story_content(title: str, summary: str, kicker: str) -> None:
-    # Article and model output must never be interpreted as HTML.
-    st.html(
-        f'<div class="story-kicker">{escape(kicker)}</div>'
-        f'<div class="story-title">{escape(title)}</div>'
-        f'<div class="story-summary">{escape(summary)}</div>'
     )

@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from dashboard_helpers import choose_page
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
@@ -74,6 +75,68 @@ def test_held_scope_explains_failed_checks(engine) -> None:
     assert (streams.value, streams.passed) == (1, False)
 
 
+def test_publication_filter_shows_checks_and_effective_period_for_selected_run(
+    engine, monkeypatch
+) -> None:
+    with Session(engine) as session:
+        for run_id, day, streams, fixture, executed_hour in [
+            ("earliest", 2, 3, False, 5),
+            ("held", 3, 1, False, 5),
+            ("latest-first", 4, 3, False, 5),
+            ("latest", 4, 4, False, 6),
+            ("fixture", 5, 4, True, 5),
+        ]:
+            passed = streams >= 3
+            started = datetime(2026, 11, day, 5, tzinfo=UTC)
+            check = {
+                "id": "source_streams",
+                "label": "Số luồng nguồn",
+                "value": streams,
+                "threshold": ">= 3",
+                "passed": passed,
+            }
+            session.add(
+                CrawlRun(
+                    id=run_id,
+                    started_at=started,
+                    status="published" if passed else "held",
+                    fixture=fixture,
+                    metrics={
+                        "executed_at": started.replace(hour=executed_hour).isoformat(),
+                        "gate": {"o_cu": [check]},
+                        "publication": {"o_cu": passed},
+                    },
+                )
+            )
+        session.commit()
+
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    choose_page(app, "Kiểm tra xuất bản")
+    picker = app.selectbox(key="publication_period")
+    assert picker.options == [
+        "Kỳ 04/11/2026 12:00:00 · Bản 2",
+        "Kỳ 04/11/2026 12:00:00 · Bản 1",
+        "Kỳ 03/11/2026 12:00:00",
+        "Kỳ 02/11/2026 12:00:00",
+    ]
+    assert picker.value == "latest"
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["4"]
+    assert any("Kỳ 04/11/2026 12:00:00 · Bản 2" in item.value for item in app.markdown)
+
+    picker.set_value("held").run()
+    assert not app.exception
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["1"]
+    assert any("giữ kỳ cũ" in item.value for item in app.markdown)
+    assert any("Kỳ 02/11/2026 12:00:00" in item.value for item in app.markdown)
+    assert all("Kỳ 04/11/2026 12:00:00" not in item.value for item in app.markdown)
+
+    app.selectbox(key="publication_period").set_value("earliest").run()
+    assert not app.exception
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["3"]
+    assert any("· xuất bản" in item.value for item in app.markdown)
+
+
 def test_fixture_runs_do_not_count_as_live_publication(engine) -> None:
     run_fixture(engine, load_config())
     seed(engine)
@@ -93,7 +156,11 @@ def test_readiness_reports_secret_presence_only(engine, monkeypatch) -> None:
     assert all("secret-key-value" not in item.detail for item in readiness.values())
 
 
-def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch) -> None:
+def test_flow_page_shows_collected_metadata_without_raw_text(
+    engine,
+    monkeypatch,
+    legacy_dashboard,
+) -> None:
     seed_collection(engine)
     process(engine, llm=FakeLLMClient())
     with Session(engine) as session:
@@ -111,7 +178,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
     assert not app.exception
     assert app.header[0].value == "Giới thiệu"
-    app.sidebar.radio[0].set_value("Kho bài đã cào").run()
+    choose_page(app, "Kho bài đã cào")
     app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
     app.selectbox(key="hub_sort").set_value("published").run()
     assert not app.exception
@@ -140,7 +207,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     ]:
         assert row[column].strftime("%d/%m/%Y %H:%M:%S") == expected
         assert columns[column]["type_config"]["format"] == "DD/MM/YYYY HH:mm:ss"
-    app.sidebar.radio[0].set_value("Kiểm tra xuất bản").run()
+    choose_page(app, "Kiểm tra xuất bản")
     rendered = "\n".join(str(element.value) for element in app.markdown)
     assert "giữ kỳ cũ" in rendered
 
@@ -178,7 +245,7 @@ def test_processing_page_lists_held_reasons_without_changing_gate(engine, monkey
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
     app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.sidebar.radio[0].set_value("Xử lý AI").run()
+    choose_page(app, "Xử lý AI")
     assert not app.exception
     tables = [element.value.to_string() for element in app.dataframe]
     assert any("Kiểm tra cục bộ" in table for table in tables)

@@ -14,7 +14,7 @@ BC02 gom, tóm tắt và xếp hạng tin công khai để Khối Kinh doanh đ�
 
 - Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`, mở rộng so với pilot ở cữ của BRD. Một tin có thể thuộc nhiều scope, với điểm và kỳ xuất bản riêng.
 - Ngày 11/11/2026 người dùng mở thêm `thai_san` (Dịch vụ thai sản) và `ho_tro_sinh_san` (Hỗ trợ sinh sản, IVF). Lý do và số đo ở [nghiên cứu scope](scope_expansion_research.md).
-- Đầu ra bắt buộc gồm **dashboard Streamlit nội bộ và Excel hai sheet qua email hằng tuần**. Dashboard là phần bổ sung so với BRD, dùng cùng dữ liệu đã qua publish gate với Excel/email.
+- Đầu ra bắt buộc gồm **dashboard Streamlit nội bộ và Excel qua email hằng tuần** (hai sheet BRD; từ 15/11/2026 thêm sheet "Số liệu thị trường" và mục "Điều đáng chú ý" theo quyết định của người dùng). Dashboard là phần bổ sung so với BRD, dùng cùng dữ liệu đã qua publish gate với Excel/email.
 - Thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ). Kỳ tuần thực hiện trích xuất, lọc, gộp, tóm tắt, xếp hạng, kiểm tra xuất bản và tạo báo cáo. EDA chỉ đọc kho, chạy riêng để đánh giá nguồn và luật lọc.
 - Chatbot hỏi đáp (trang "Hỏi đáp", `make index`, `make chat`) được thêm ngày 11/11/2026: chỉ đọc tin đã publish và bài gốc của các tin đó, trích dẫn nguồn, không gọi công cụ; xem [nghiên cứu chatbot](chatbot_rag_research.md).
 - Ngoài MVP gồm scope chưa duyệt, công cụ cào từ chatbot, Word/PDF, phân tích chuyên sâu, tư vấn y khoa hoặc chiến lược, email newsletter, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat và toàn văn Naver Cafe. Search dùng adapter API. LLM không có quyền gọi công cụ.
@@ -47,15 +47,15 @@ Chi tiết thay đổi và cách kiểm chứng ở [quyết định ngày 10/11
 
 ## 6. Ranking và xu hướng
 
-Baseline MVP V2 dùng `0.4R + 0.3F + 0.3S - P` (liên quan, độ mới, nguồn độc lập, điểm trừ), đa dạng hóa theo chiều. V1 BRD dùng `F + S - P`. Đọc công thức chi tiết, giả định và E5 ở [ranking rationale](ranking_rationale.md). Kết quả `llm_proxy` là bằng chứng nghiên cứu. Đổi trọng số runtime cần số đo và phê duyệt D3.
+MVP V2 dùng `0.7R + 0.15F + 0.15S - P` (liên quan, độ mới, nguồn độc lập, điểm trừ; duyệt 10/11/2026), đa dạng hóa theo chiều, tối đa 3 tin mỗi chiều và 10 tin mỗi scope. Từ 12/11/2026 danh sách đã chọn bỏ tin R=1, tin đăng quá 14 ngày trước kỳ và tin thiếu tiêu đề, kể cả khi còn chỗ trống (`ranking.min_selected_relevance`, `max_selected_age_days`). V1 BRD dùng `F + S - P`. Đọc công thức chi tiết, giả định và E5 ở [ranking rationale](ranking_rationale.md). Kết quả `llm_proxy` là bằng chứng nghiên cứu. Đổi trọng số runtime cần số đo và phê duyệt D3.
 
 Tab Xu hướng trong Tổng quan kỳ bắt buộc đếm tin đã publish theo tuần, scope và chủ đề, kèm nguồn đối chiếu. Nhãn Tăng/Giảm là thử nghiệm E6. Excel không có cột xu hướng.
 
 ## 7. Publish gate và tính nhất quán đầu ra
 
-Mỗi scope phải có tin đạt relevance và đã xác minh, 100% tin có link, lỗi LLM dưới 10% và có bài hợp lệ từ **đủ cả bốn luồng** (chốt 10/11/2026). Luồng được đếm trên tin đã xác minh của scope trong lượt này cộng các lượt trước, với ngày đăng trong `publish_gate.source_stream_window_days` (42 ngày) trước kỳ. Chỉ đếm luồng có bài thuộc tin hợp lệ của scope.
+Mỗi scope phải có tin đạt relevance và đã xác minh, 100% tin có link, lỗi LLM dưới 10% và có bài hợp lệ từ **ít nhất 3 trong 4 luồng** (chốt 12/11/2026). Luồng được đếm trên tin đã xác minh của scope trong lượt này cộng các lượt trước, với ngày đăng trong `publish_gate.source_stream_window_days` (42 ngày) trước kỳ. Chỉ đếm luồng có bài thuộc tin hợp lệ của scope.
 
-Kỳ quá khứ dựng bằng `make backfill-periods` dùng mốc thứ Hai 01:00 của tuần đó cho bộ lọc tuổi, điểm xếp hạng và cửa sổ luồng; chỉ dùng bài có ngày đăng trước mốc. Kỳ quá khứ qua gate được ghi là đã xuất bản nhưng không thay kỳ mới hơn và không tạo Excel/email. Scope không đạt giữ kỳ cũ và hiện lý do. Mỗi scope có thể giữ một kỳ khác nhau. Dashboard báo cáo, Excel và email truy vết về các snapshot đã qua gate.
+Kỳ quá khứ dựng bằng `make backfill-periods` dùng mốc thứ Hai 01:00 của tuần đó cho bộ lọc tuổi, điểm xếp hạng và cửa sổ luồng; chỉ dùng bài có ngày đăng trước mốc. Kỳ quá khứ qua gate được ghi là đã xuất bản, không thay kỳ mới hơn và không tự tạo Excel/email. Có thể mở kỳ đó trên trang Báo cáo để xem trước và tải file. Scope không đạt giữ kỳ cũ và hiện lý do. Mỗi scope có thể giữ một kỳ khác nhau. Dashboard báo cáo, Excel và email truy vết về các snapshot đã qua gate.
 
 Tuần không có tin liên quan và không có lỗi LLM ghi nhận là tuần không có tin mới. Kỳ bị giữ do lỗi vẫn mang trạng thái lỗi. Trang vận hành chỉ xem metadata của bài chưa xuất bản.
 
@@ -69,6 +69,8 @@ Dòng nhắc dưới đây xuất hiện ở Tổng quan kỳ, Danh sách tin, E
 
 Các trang tin xem/lọc tóm tắt đã xuất bản và ghi phản hồi Hữu ích, Không hữu ích hoặc Chọn dùng. Các trang vận hành xem metadata kho thô, kết quả nguồn, lỗi AI, chi phí, trạng thái gate và giao báo cáo. Có thao tác từng bước hoặc toàn luồng theo [hướng dẫn vận hành](../README.md#web-app-và-luồng-e2e). Giao diện hiển thị lý do thao tác bị khóa, không hiện toàn văn hoặc tự nạp fixture.
 
+Dashboard ghi tên từng kỳ theo mốc kỳ giờ Việt Nam, ví dụ `Kỳ 12/11/2026 14:30:00`. Nếu nhiều bản cùng mốc, bộ lọc hiện số bản và xếp bản thực hiện gần nhất trước. Các mục tổng hợp theo tuần ghi khoảng ngày từ thứ Hai đến Chủ nhật. Mã lượt chạy dùng để truy vết trong số liệu thô của trang Vận hành.
+
 Điều hướng chia thành dashboard và vận hành, pipeline chi tiết, kho và hệ thống; thanh bên chỉ chứa điều hướng. Trang Giới thiệu gộp phần tài liệu và cài đặt: cấu hình đang áp dụng (chỉ đọc, không hiện bí mật hoặc địa chỉ nhận email), tài liệu dự án và URL nhúng đã xuất bản của Google Slides hoặc Canva để xem trong phiên.
 
 ## 9. Excel và email hằng tuần
@@ -77,10 +79,12 @@ Các trang tin xem/lọc tóm tắt đã xuất bản và ghi phản hồi Hữu
 | --- | --- |
 | Sheet **Danh sách tin** | Một dòng mỗi tin theo scope, giảm dần theo điểm. Có tóm tắt, phân loại, nguồn, ngày, điểm, thông số/phản hồi, mâu thuẫn và cờ. [Schema cột hiện tại](../src/bc02/delivery/excel.py) |
 | Sheet **Tổng hợp kỳ** | Kỳ, tổng tin, phân bố chiều/quốc gia và số liệu thu thập, loại, còn lại theo luồng. Số liệu vận hành là metadata |
-| Email | Kỳ mới đính kèm Excel, số tin và top 5 kèm link. Tuần không có kỳ mới gửi thông báo. Chính sách khởi đầu gửi tối thiểu một file/tháng nếu còn snapshot hợp lệ vào tuần cuối tháng |
+| Email | Kỳ mới đính kèm Excel, tổng hợp số tin theo kỳ và scope, tóm tắt top 5 kèm link. Tuần không có kỳ mới gửi thông báo. Chính sách khởi đầu gửi tối thiểu một file/tháng nếu còn snapshot hợp lệ vào tuần cuối tháng |
 | Xem trước | Tải Excel và `.eml` trên dashboard từ snapshot, độc lập bộ lọc thư viện, không gửi thư hoặc chiếm lượt giao tuần |
 
 Tối đa một email/tuần, có ledger chống gửi trùng và đối soát trạng thái giao chưa rõ. SMTP chỉ cho dữ liệu thật khi `EMAIL_PROVIDER=smtp`, lần đầu và đổi người nhận cần xác nhận riêng. Các trường hợp khác ghi outbox. Lịch, cột và mẫu chính thức còn chờ D2/D5. Xem [quy trình đối soát](mvp_status.md#quy-trình-đối-soát-email).
+
+Trang Báo cáo có lựa chọn kỳ hiện hành và tuần đã xuất bản, đặt tên theo khoảng ngày thứ Hai đến Chủ nhật giờ Việt Nam. Một tuần lấy lượt đạt gần nhất của mỗi scope trong chính tuần đó. Email xem trực tiếp và file `.eml` dùng cùng nội dung, kèm Excel của kỳ đã chọn. Sheet tổng hợp của báo cáo theo tuần chỉ đếm lượt thu thập trong tuần đó. Việc xem và tải file không ghi sổ giao báo cáo.
 
 ## 10. Kiến trúc, dữ liệu và vận hành
 

@@ -4,12 +4,15 @@ The language model never counts: it only rephrases these facts and must cite the
 labels come from the E6 rule in trends.py, so fewer observed weeks means counts only.
 """
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
 from bc02.config import Configuration, DomainPack
-from bc02.pipeline.trends import topic_signals, unique_rows, weekly_topic_counts
+from bc02.pipeline.insights import fact_changes, fact_rows, latest_versions, plain
+from bc02.pipeline.topic_profiles import story_version
+from bc02.pipeline.trends import topic_signals, unique_rows, week_range, weekly_topic_counts
 
 STORIES_PER_SCOPE = 5
 
@@ -52,7 +55,9 @@ def trend_facts(
         )
         shown = weeks[-settings.min_observed_weeks :]
         for label, per_week in weekly_topic_counts(rows, pack.domain_id, config).items():
-            series = ", ".join(f"tuần {week}: {per_week.get(week, 0)} tin" for week in shown)
+            series = ", ".join(
+                f"tuần {week_range(week)}: {per_week.get(week, 0)} tin" for week in shown
+            )
             signal = signals.get((pack.domain_id, label))
             status = f" Trạng thái: {signal['status']}." if signal else ""
             facts.append(f"{pack.name} · chủ đề {label}: {series}.{status}")
@@ -79,15 +84,15 @@ def compare_facts(
         }
         for week, items in by_week.items():
             facts.append(
-                f"{pack.name} · tuần {week}: {len(items)} tin; theo chiều: "
+                f"{pack.name} · tuần {week_range(week)}: {len(items)} tin; theo chiều: "
                 f"{breakdown(items, 'dimension', labels)}; theo chủ đề: "
                 f"{topic_breakdown(items, pack)}; theo quốc gia: {breakdown(items, 'country', {})}."
             )
         before = {row["story_id"] for row in by_week[previous]}
         new = [row for row in by_week[latest] if row["story_id"] not in before]
         facts.append(
-            f"{pack.name}: tuần {latest} có {len(new)} tin mới so với tuần {previous} và "
-            f"{len(by_week[latest]) - len(new)} tin đã có từ tuần {previous}."
+            f"{pack.name}: tuần {week_range(latest)} có {len(new)} tin mới và "
+            f"{len(by_week[latest]) - len(new)} tin đã có từ tuần {week_range(previous)}."
         )
         stories += top(new)
     return facts, stories
@@ -102,16 +107,72 @@ def report_facts(
     for pack in scoped_packs(config, domain_ids):
         scoped = [row for row in unique_rows(rows) if row["domain_id"] == pack.domain_id]
         period = [row for row in scoped if str(row["week"]) in weeks] if weeks else []
-        period = period or [row for row in scoped if row["current"]]
+        if not weeks:
+            period = [row for row in scoped if row["current"]] or scoped
         if not period:
             facts.append(f"{pack.name}: chưa có kỳ nào đạt publish gate.")
             continue
-        week = ", ".join(sorted({str(row["week"]) for row in period}))
+        weeks_shown = ", ".join(
+            week_range(week) for week in sorted({row["week"] for row in period})
+        )
         facts.append(
-            f"{pack.name} · kỳ tuần {week}: {len(period)} tin đã xuất bản, "
+            f"{pack.name} · tuần {weeks_shown}: {len(period)} tin đã xuất bản, "
             f"{sum(bool(row['flags']) for row in period)} tin gắn cờ Cần kiểm tra; theo chiều: "
             f"{breakdown(period, 'dimension', labels)}; theo quốc gia: "
             f"{breakdown(period, 'country', {})}."
         )
         stories += top(period)
     return facts, stories
+
+
+# Entity words too common to tell one fact from another.
+COMMON_WORDS = {"cua", "cac", "nhung", "trong", "dich", "vu", "goi", "gia", "nam", "thang"}
+
+
+def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str], Rows]:
+    """Verified facts that match the question's fact kinds or named entities, as cited lines.
+
+    Rows are already narrowed to the resolved scopes, countries and weeks. An empty result
+    means no fact matched, and the caller falls back to the usual news search.
+    """
+    chat = config.pipeline.chatbot
+    names = {pack.domain_id: pack.name for pack in config.domains}
+    text = plain(query)
+    words = set(text.split())
+    kinds = {
+        kind
+        for kind, terms in chat.fact_kind_terms.items()
+        if any(re.search(rf"(?<!\w){re.escape(plain(term))}(?!\w)", text) for term in terms)
+    }
+
+    def overlap(fact: dict[str, Any]) -> int:
+        # Entity names only: story titles share common words with almost any question.
+        tokens = set(plain(fact["entity"]).split()) - COMMON_WORDS
+        return len({token for token in tokens if len(token) > 2} & words)
+
+    candidates = [fact for fact in fact_rows(rows, names) if not kinds or fact["kind"] in kinds]
+    scored = sorted(candidates, key=lambda fact: -overlap(fact))
+    if not kinds:
+        scored = [fact for fact in scored if overlap(fact) > 0]
+    chosen = scored[: chat.max_fact_items]
+    if not chosen:
+        return [], []
+    lines = [
+        f"Số liệu đã kiểm chứng · {fact['scope']} · {fact['country']} · {fact['kind_label']} · "
+        f"{fact['entity']}: {fact['value']} {fact['unit']} · áp dụng {fact['as_of']} · "
+        f"tin: {fact['title']}"
+        for fact in chosen
+    ]
+    keys = {(fact["kind"], plain(fact["entity"]), fact["country"]) for fact in chosen}
+    lines += [
+        f"Số liệu thay đổi · {change['scope']} · {change['country']} · {change['entity']}: "
+        f"{change['before']} (tuần {week_range(change['before_week'])}) → {change['after']} "
+        f"{change['unit']} (tuần {week_range(change['after_week'])})"
+        + (f", {change['direction']}" if change["direction"] else "")
+        for change in fact_changes(rows, names)
+        if (change["kind"], plain(change["entity"]), change["country"]) in keys
+    ]
+    versions = {fact["version"] for fact in chosen}
+    stories = [row for row in latest_versions(rows) if story_version(row) in versions]
+    stories.sort(key=lambda row: -float(row["score"]))
+    return lines, stories[: chat.chunk_top_k]

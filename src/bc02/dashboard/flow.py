@@ -6,8 +6,8 @@ import streamlit as st
 
 from bc02.dashboard.charts import bar_chart
 from bc02.dashboard.data import CollectionView, FlowData, ProcessingView, RawInventory
-from bc02.dashboard.theme import step_cards
-from bc02.dashboard.time_display import display_time, local_time
+from bc02.dashboard.theme import badge_html, empty_state, metric_cards, step_cards
+from bc02.dashboard.time_display import display_time, period_label, period_labels
 from bc02.pipeline.filtering import FILTER_LABELS
 
 DONE, PARTIAL, MISSING = "Đạt", "Một phần", "Chưa đạt"
@@ -127,46 +127,85 @@ def render_readiness(data: FlowData) -> None:
 
 def render_scope_status(data: FlowData, timezone: str, detailed: bool = False) -> None:
     """One card per scope: gate verdict, shown period and, when detailed, every check."""
-    processing = data.latest_processing()
-    if processing:
-        st.caption(
-            f"Lượt xử lý gần nhất {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
-        )
-    elif detailed:
-        streams = next(item for item in data.readiness() if item.id == "streams")
-        st.info(
-            "Chưa có kết quả publish gate cho dữ liệu thật. Với cấu hình hiện tại, luồng nguồn "
-            f"đang là {streams.detail}" + ("." if streams.ready else ", nên scope sẽ bị giữ lại.")
-        )
-    publications = data.publications()
-    for column, item in zip(st.columns(len(publications) or 1), publications, strict=False):
+    labels: dict[str, str] = {}
+    is_latest = True
+    if detailed:
+        history = data.processing_history()
+        if history:
+            labels = period_labels(
+                {run.run_id: run.started_at for run in reversed(history)}, timezone
+            )
+            selected = st.selectbox(
+                "Kỳ xử lý",
+                list(reversed(labels)),
+                format_func=labels.__getitem__,
+                key="publication_period",
+            )
+            selected_index = next(
+                index for index, run in enumerate(history) if run.run_id == selected
+            )
+            is_latest = selected_index == 0
+            history = history[selected_index:]
+        else:
+            streams = next(item for item in data.readiness() if item.id == "streams")
+            st.info(
+                f"Chưa có kết quả publish gate cho dữ liệu thật. {streams.detail}."
+                + ("" if streams.ready else " Cấu hình nguồn hiện tại chưa đạt ngưỡng.")
+            )
+        processing = history[0] if history else None
+        publications = data.publications(history)
+    else:
+        processing = data.latest_processing()
+        if processing:
+            st.caption(
+                f"Lượt xử lý gần nhất {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
+            )
+        publications = data.publications()
+
+    run_label = "lượt gần nhất" if is_latest else "lượt này"
+    for index, item in enumerate(publications):
+        if index % 2 == 0:
+            columns = st.columns(2)
         checks = processing.gate.get(item.domain_id, ()) if processing else ()
         passed = bool(processing and processing.publication.get(item.domain_id))
-        with column, st.container(key=f"section-scope-{item.domain_id}", border=True):
+        with columns[index % 2], st.container(key=f"section-scope-{item.domain_id}", border=True):
             verdict = (" · xuất bản" if passed else " · giữ kỳ cũ") if checks else ""
             st.markdown(f"**{item.name}**{verdict}")
+            label, tone = (
+                ("Chưa có kết quả", "neutral")
+                if not checks
+                else ("Đạt", "success")
+                if passed
+                else ("Bị giữ", "warning")
+            )
+            st.html(badge_html(label, tone))
             failed = [check for check in checks if not check.passed]
             st.caption(
-                "Chưa có kết quả publish gate ở lượt gần nhất"
+                f"Chưa có kết quả publish gate ở {run_label}"
                 if not checks
                 else "Bị giữ · " + " · ".join(f"{c.label} ({c.value})" for c in failed)
                 if failed
-                else "Qua publish gate ở lượt gần nhất"
+                else f"Qua publish gate ở {run_label}"
                 if passed
-                else "Chưa có kỳ xuất bản từ lượt gần nhất"
+                else f"Chưa có kỳ xuất bản từ {run_label}"
             )
             if item.published_at:
-                st.write(
-                    f"Đang hiển thị kỳ {local_time(item.published_at, timezone):%d/%m/%Y}"
-                    f" ({item.published_run_id}) trên dashboard và Excel."
+                label = labels.get(item.published_run_id or "") or period_label(
+                    item.published_at, timezone
                 )
+                if is_latest:
+                    st.write(f"Đang hiển thị {label} trên dashboard và Excel.")
+                else:
+                    st.write(f"Dashboard và Excel dùng {label} sau lượt này.")
+            elif not is_latest:
+                st.write("Chưa có kỳ xuất bản tính đến lượt này.")
             else:
                 st.write("Chưa có kỳ thật để hiển thị hoặc đưa vào Excel.")
             if detailed and checks:
                 st.dataframe(
                     [
                         {
-                            "": DONE if check.passed else MISSING,
+                            "Kết quả": DONE if check.passed else MISSING,
                             "Điều kiện": check.label,
                             "Giá trị": str(check.value),
                             "Ngưỡng": check.threshold,
@@ -186,6 +225,19 @@ def render_sources(data: FlowData) -> None:
     left.metric("Nguồn đang bật", f"{len(enabled)}/{len(sources)}")
     middle.metric("Luồng nguồn", len(streams), help=", ".join(streams))
     right.metric("Feed theo từ khóa", sum(source.query_feeds for source in enabled))
+    stream, availability = st.columns(2)
+    selected_streams = stream.multiselect("Luồng thu thập", sorted({s.stream for s in sources}))
+    status = availability.selectbox("Trạng thái nguồn", ["Tất cả", "Đang bật", "Đã tắt"])
+    shown = [
+        source
+        for source in sources
+        if (not selected_streams or source.stream in selected_streams)
+        and (status == "Tất cả" or source.enabled == (status == "Đang bật"))
+    ]
+    if not shown:
+        empty_state("Không có nguồn khớp", "Thử mở rộng bộ lọc nguồn.")
+        return
+    st.caption(f"{len(shown):,} nguồn phù hợp / {len(sources):,} nguồn cấu hình")
     st.dataframe(
         [
             {
@@ -195,12 +247,13 @@ def render_sources(data: FlowData) -> None:
                 "Khu vực": source.region,
                 "Ngôn ngữ": ", ".join(source.languages),
                 "Tier": source.tier,
-                "Bật": source.enabled,
+                "Trạng thái": "Đang bật" if source.enabled else "Đã tắt",
                 "Feed từ khóa": source.query_feeds,
             }
-            for source in sources
+            for source in shown
         ],
         hide_index=True,
+        width="stretch",
     )
 
 
@@ -209,9 +262,16 @@ def render_collection_stats(data: FlowData, timezone: str) -> None:
     if collection is None:
         st.info("Chưa có lần thu thập thật. Dùng nút Chạy thu thập thật ở phía trên để bắt đầu.")
     else:
+        st.caption(f"Lần gần nhất · {display_time(collection.started_at, timezone)} (giờ Hà Nội)")
+        metric_cards(
+            [
+                ("Link đã phát hiện", collection.total("discovered")),
+                ("Bài đã tải", collection.total("fetched")),
+                ("Bài đã lưu", collection.total("saved")),
+            ]
+        )
         st.caption(
-            f"Lần gần nhất: {display_time(collection.started_at, timezone)} (giờ Hà Nội)"
-            f" · {collection.run_id}"
+            "Số liệu thu thập và sàng lọc đầu vào. Kết quả xuất bản nằm ở Kiểm tra xuất bản."
         )
         bar_chart(
             {
@@ -276,6 +336,15 @@ def render_inventory(data: FlowData) -> None:
 def render_processing_stats(data: FlowData, timezone: str) -> None:
     processing = data.latest_processing()
     readiness = data.readiness()
+    with st.container(horizontal=True, gap="small"):
+        for item in readiness:
+            if item.id in {"llm", "embedding"}:
+                st.html(
+                    badge_html(
+                        f"{item.label} · {'Cấu hình đạt' if item.ready else 'Cần cấu hình'}",
+                        "success" if item.ready else "warning",
+                    )
+                )
     if processing is None:
         llm = next(item for item in readiness if item.id == "llm")
         st.warning(
@@ -284,21 +353,22 @@ def render_processing_stats(data: FlowData, timezone: str) -> None:
         )
     else:
         metrics: dict[str, Any] = processing.metrics
-        st.caption(
-            f"Kỳ gần nhất: {display_time(processing.started_at, timezone)} (giờ Hà Nội)"
-            f" · {processing.run_id}"
-        )
-        for column, (label, key) in zip(
-            st.columns(4),
+        st.caption(f"Gần nhất · {period_label(processing.started_at, timezone)} (giờ Hà Nội)")
+        status = {
+            "processing": ("Đang xử lý AI", "info"),
+            "processing_failed": ("Xử lý AI thất bại", "error"),
+            "published": ("Đã xuất bản", "success"),
+            "held": ("Giữ kỳ cũ", "warning"),
+        }
+        st.html(badge_html(*status.get(processing.status, (processing.status, "neutral"))))
+        metric_cards(
             [
-                ("Bài mới", "articles"),
-                ("Lần gọi LLM", "llm_attempts"),
-                ("Lỗi LLM", "llm_errors"),
-                ("Chi phí (USD)", "llm_cost"),
-            ],
-            strict=True,
-        ):
-            column.metric(label, metrics.get(key, 0))
+                ("Bài mới", metrics.get("articles", 0)),
+                ("Lần gọi LLM", metrics.get("llm_attempts", 0)),
+                ("Lỗi LLM", metrics.get("llm_errors", 0)),
+                ("Chi phí (USD)", metrics.get("llm_cost", 0)),
+            ]
+        )
         st.caption(
             " · ".join(
                 f"{label}: {metrics.get(key, 0)}"

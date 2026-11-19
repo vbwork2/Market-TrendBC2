@@ -1,6 +1,7 @@
-# Rubric độ liên quan: Dịch vụ thai sản, phiên bản 1.0
+# Rubric độ liên quan: Dịch vụ thai sản, phiên bản 1.1
 
 11/11/2026: bản đầu, theo `docs/scope_expansion_research.md`.
+12/11/2026: nêu rõ điểm 0 cho tin ngoài scope (rà soát đầu ra: tin ở cữ, IVF, nghỉ kết hôn bị chấm 3).
 
 Dùng cho cả LLM và người gán nhãn. Bản này là nháp, cần Khối Kinh doanh rà soát trước khi gán nhãn.
 
@@ -26,6 +27,8 @@ Dịch vụ thai sản gồm khám thai, sàng lọc trước sinh, gói sinh, d
 - Phân vân giữa hai mức thì chọn mức thấp hơn.
 - Tin về dịch vụ sau sinh thuộc `cham_soc_sau_sinh`; tin về lưu trú ở cữ thuộc `o_cu`. Gói trọn gói trước và sau sinh có thể thuộc nhiều scope. Khi đó chấm riêng cho từng scope.
 - Tin về điều trị hiếm muộn, IVF thuộc `ho_tro_sinh_san`, không thuộc scope này.
+- Chấm 0 ở scope này khi tin chỉ nói về: trung tâm ở cữ (산후조리원, 月子中心, 産後ケア施設), dịch vụ chăm sóc mẹ và bé sau khi sinh tại nhà hoặc khách sạn, chi phí hay trợ cấp ở cữ; điều trị hiếm muộn, IVF, trữ đông trứng, trợ cấp hiếm muộn, kể cả khi bài dùng chữ "mang thai"; nghỉ kết hôn, trợ cấp nuôi con không gắn với thai kỳ hoặc ca sinh.
+- Gói chính sách gồm nhiều mục chỉ được điểm ở scope này theo phần nói về thai kỳ và sinh nở. Không có chi tiết cho phần đó thì tối đa 1.
 
 ## Chiều thông tin
 

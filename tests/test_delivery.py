@@ -13,7 +13,14 @@ from bc02.config import load_config
 from bc02.dashboard.repository import published_rows
 from bc02.db.models import ReportDelivery
 from bc02.delivery import mail
-from bc02.delivery.excel import HEADERS, NOTICE, STORIES_SHEET, SUMMARY_SHEET, build_workbook
+from bc02.delivery.excel import (
+    FACTS_SHEET,
+    HEADERS,
+    NOTICE,
+    STORIES_SHEET,
+    SUMMARY_SHEET,
+    build_workbook,
+)
 from bc02.delivery.job import deliver_week, delivery_status
 from bc02.delivery.mail import OutboxTransport, compose, mail_transport, recipients
 from bc02.pipeline.runner import run_fixture
@@ -40,13 +47,14 @@ def outbox_message(config, result: dict) -> email.message.EmailMessage:
     return email.message_from_bytes(path.read_bytes(), policy=email.policy.default)
 
 
-def test_workbook_has_both_sheets_sorted_by_score(engine, config, tmp_path) -> None:
+def test_workbook_has_three_sheets_sorted_by_score(engine, config, tmp_path) -> None:
     run_fixture(engine, config)
     rows = published_rows(engine, demo=True)
     streams = {"web_crawl": {"collected": 4, "rejected": 1, "kept": 3, "rejected_rate": 25.0}}
     path = build_workbook(rows, streams, config, "2026-11-02", tmp_path / "w.xlsx")
     book = load_workbook(path)
-    assert book.sheetnames == [STORIES_SHEET, SUMMARY_SHEET]
+    # 15/11/2026: the user approved a third sheet with verified market facts.
+    assert book.sheetnames == [STORIES_SHEET, SUMMARY_SHEET, FACTS_SHEET]
     stories = book[STORIES_SHEET]
     assert stories["A1"].value == NOTICE
     assert [cell.value for cell in stories[2]] == HEADERS
@@ -110,6 +118,8 @@ def test_email_lists_at_most_the_configured_top_stories(config) -> None:
     row = {
         "domain_id": "o_cu",
         "title": "Tin",
+        "summary": "Trung tâm công bố gói lưu trú mới.",
+        "week": "2026-10-26",
         "score": 0.5,
         "links": ["https://a.example.invalid/x"],
     }
@@ -117,6 +127,8 @@ def test_email_lists_at_most_the_configured_top_stories(config) -> None:
     message = compose("file", [row, {**row, "title": "Tin hai"}], "2026-11-02", config, ["a@x"])
     body = message.get_content()
     assert "1 tin có điểm cao nhất" in body and "Tin hai" not in body
+    assert "Tóm tắt kỳ 26/10/2026" in body
+    assert row["summary"] in body and row["links"][0] in body
 
 
 @pytest.mark.parametrize(

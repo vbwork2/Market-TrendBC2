@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from bc02.db.models import CrawlRun, RawDocument, utcnow
 from bc02.pipeline.topics import contains_normalized_term, normalize
 from bc02.policy.gate import PolicyDenied, check_url
 
-FILTER_VERSION = "scope-market-v2"
+FILTER_VERSION = "scope-market-v3"
 FILTER_LABELS = {
     "candidate": "Ứng viên thị trường",
     "review": "Cần rà soát",
@@ -188,6 +189,12 @@ def screen_raw(
     except PolicyDenied:
         result.status = "excluded"
         result.reasons = ["invalid_url"]
+        result.eligible_scopes = []
+        return result
+    path = unquote(urlsplit(raw.canonical_url).path).lower()
+    if any(re.search(pattern, path) for pattern in config.pipeline.listing_url_patterns):
+        result.status = "excluded"
+        result.reasons = ["listing_page"]
         result.eligible_scopes = []
     return result
 

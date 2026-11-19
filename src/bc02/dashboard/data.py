@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from bc02.config import Configuration
 from bc02.dashboard.time_display import publication_sort_key
@@ -140,8 +140,11 @@ class FlowData(Protocol):
         newest_published: bool = False,
     ) -> list[CollectedDocument]: ...
     def latest_processing(self) -> ProcessingView | None: ...
+    def processing_history(self) -> list[ProcessingView]: ...
     def readiness(self) -> list[Readiness]: ...
-    def publications(self) -> list[ScopePublication]: ...
+    def publications(
+        self, history: list[ProcessingView] | None = None
+    ) -> list[ScopePublication]: ...
 
 
 class DatabaseFlowData:
@@ -329,25 +332,42 @@ class DatabaseFlowData:
         )
 
     def latest_processing(self) -> ProcessingView | None:
-        run = self.latest_run(PROCESSING_STATUSES)
-        if run is None:
-            return None
-        gate = {
-            scope: tuple(GateCheck(**check) for check in checks)
-            for scope, checks in run.metrics.get("gate", {}).items()
-        }
-        return ProcessingView(
-            run_id=run.id,
-            started_at=run.started_at,
-            status=run.status,
-            metrics={
-                key: value
-                for key, value in run.metrics.items()
-                if key not in {"gate", "publication"}
-            },
-            publication=dict(run.metrics.get("publication", {})),
-            gate=gate,
-        )
+        history = self.processing_history(limit=1)
+        return history[0] if history else None
+
+    def processing_history(self, *, limit: int | None = None) -> list[ProcessingView]:
+        with Session(self.engine) as session:
+            runs = session.scalars(
+                select(CrawlRun)
+                .options(
+                    load_only(CrawlRun.id, CrawlRun.started_at, CrawlRun.status, CrawlRun.metrics)
+                )
+                .where(CrawlRun.fixture.is_(False), CrawlRun.status.in_(PROCESSING_STATUSES))
+                .order_by(
+                    CrawlRun.started_at.desc(),
+                    CrawlRun.metrics["executed_at"].as_string().desc().nulls_last(),
+                    CrawlRun.id.desc(),
+                )
+                .limit(limit)
+            )
+            return [
+                ProcessingView(
+                    run_id=run.id,
+                    started_at=run.started_at,
+                    status=run.status,
+                    metrics={
+                        key: value
+                        for key, value in run.metrics.items()
+                        if key not in {"gate", "publication"}
+                    },
+                    publication=dict(run.metrics.get("publication", {})),
+                    gate={
+                        scope: tuple(GateCheck(**check) for check in checks)
+                        for scope, checks in run.metrics.get("gate", {}).items()
+                    },
+                )
+                for run in runs
+            ]
 
     def readiness(self) -> list[Readiness]:
         required = self.config.pipeline.publish_gate.min_source_streams_per_scope
@@ -381,33 +401,27 @@ class DatabaseFlowData:
             Readiness(
                 "streams",
                 "Đủ luồng nguồn đang bật",
-                f"{len(streams)}/{required}: {', '.join(streams) or 'không có'}",
+                f"Đang bật {len(streams)}, cần ít nhất {required}. "
+                f"{', '.join(streams) or 'Không có luồng đang bật'}",
                 len(streams) >= required,
             ),
         ]
 
-    def publications(self) -> list[ScopePublication]:
+    def publications(self, history: list[ProcessingView] | None = None) -> list[ScopePublication]:
+        """Use the latest successful publication per scope in newest-first history."""
         # The domains pointer is shared with fixture runs, so read live publication history.
-        with Session(self.engine) as session:
-            runs = list(
-                session.scalars(
-                    select(CrawlRun)
-                    .where(CrawlRun.fixture.is_(False), CrawlRun.status.in_(PROCESSING_STATUSES))
-                    .order_by(CrawlRun.started_at.desc())
-                )
-            )
+        if history is None:
+            history = self.processing_history()
         result = []
         for pack in self.config.domains:
             if pack.status != "active":
                 continue
-            run = next(
-                (r for r in runs if r.metrics.get("publication", {}).get(pack.domain_id)), None
-            )
+            run = next((run for run in history if run.publication.get(pack.domain_id)), None)
             result.append(
                 ScopePublication(
                     pack.domain_id,
                     pack.name,
-                    run.id if run else None,
+                    run.run_id if run else None,
                     run.started_at if run else None,
                 )
             )

@@ -20,7 +20,7 @@ def input_signature(
 ) -> str:
     value = {
         "documents": sorted((doc.id, doc.content_hash, doc.canonical_url) for doc in documents),
-        "scope": pack.model_dump(mode="json"),
+        "scope": pack.model_dump(mode="json", exclude={"topic_aliases", "topic_descriptions"}),
         "rubric": config.rubrics[pack.domain_id].text,
         # Scheduling and remaining budgets do not change an already verified output.
         "llm_settings": config.pipeline.llm.model_dump(

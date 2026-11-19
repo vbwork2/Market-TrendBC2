@@ -198,7 +198,6 @@ def chat(user: str, question: str) -> None:
     from bc02.adapters.clients import embedding_client
     from bc02.chat import store
     from bc02.chat.assistant import ask, live_chat_model
-    from bc02.chat.guard import mask_pii
 
     if os.getenv("EMBEDDING_PROVIDER") != "bge_m3":
         raise SystemExit("Cần EMBEDDING_PROVIDER=bge_m3 cho chatbot.")
@@ -210,7 +209,7 @@ def chat(user: str, question: str) -> None:
         model = live_chat_model(config)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    session_id = store.new_session(engine, user, mask_pii(question))
+    session_id = store.new_session(engine, user)
     reply = ask(engine, config, model, embedding_client(), user, session_id, question)
     print(reply.text)
     print(
@@ -244,6 +243,17 @@ def scheduled_job() -> None:
     report(demo=False)
 
 
+def purge_assistant_data() -> None:
+    from bc02.chat.store import purge_assistant
+
+    config = load_config()
+    engine = engine_for()
+    try:
+        purge_assistant(engine, config.pipeline.assistant)
+    finally:
+        engine.dispose()
+
+
 def scheduler(weekly: bool) -> None:
     from apscheduler.schedulers.blocking import BlockingScheduler
     from apscheduler.triggers.interval import IntervalTrigger
@@ -257,6 +267,12 @@ def scheduler(weekly: bool) -> None:
         poll,
         IntervalTrigger(minutes=config.pipeline.crawler.poll_interval_minutes, timezone=timezone),
         next_run_time=datetime.now(ZoneInfo(timezone)),
+        max_instances=1,
+        coalesce=True,
+    )
+    jobs.add_job(
+        purge_assistant_data,
+        IntervalTrigger(hours=24, timezone=timezone),
         max_instances=1,
         coalesce=True,
     )

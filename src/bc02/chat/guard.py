@@ -83,30 +83,41 @@ def sentence_problems(
     cited_text: Mapping[str, str],
     settings: ChatbotSettings,
     max_foreign_ratio: float,
-) -> list[str]:
-    """Problems the answer model must fix: citations, numbers, language and advice."""
-    problems = []
+) -> list[tuple[int, str]]:
+    """(sentence index, problem) the answer model must fix: citations, numbers, language, advice."""
+    problems: list[tuple[int, str]] = []
     for index, sentence in enumerate(sentences):
         text = str(sentence["text"])
         citations = [str(item) for item in sentence["citations"]]
         if not citations:
-            problems.append(f"sentence {index} has no citation: cite the item that states it.")
+            problems.append(
+                (index, f"sentence {index} has no citation: cite the item that states it.")
+            )
             continue
         sources = "\n".join(cited_text.get(item, "") for item in citations)
         missing = numbers(text) - numbers(sources)
         if missing and not MYRIAD.search(sources):
             problems.append(
-                f"sentence {index} states numbers {sorted(missing)} that its cited items do not "
-                "contain: use only numbers from the cited items."
+                (
+                    index,
+                    f"sentence {index} states numbers {sorted(missing)} that its cited items do "
+                    "not contain: use only numbers from the cited items.",
+                )
             )
         if foreign_ratio(text) > max_foreign_ratio:
             problems.append(
-                f"sentence {index} must be written in Vietnamese; keep an original term only "
-                "in parentheses."
+                (
+                    index,
+                    f"sentence {index} must be written in Vietnamese; keep an original term "
+                    "only in parentheses.",
+                )
             )
         if any(re.search(p, text, re.IGNORECASE) for p in settings.advice_patterns):
             problems.append(
-                f"sentence {index} gives advice or a recommendation: report what the source "
-                "says instead, without advising."
+                (
+                    index,
+                    f"sentence {index} gives advice or a recommendation: report what the "
+                    "source says instead, without advising.",
+                )
             )
     return problems

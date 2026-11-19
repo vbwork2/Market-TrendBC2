@@ -1,6 +1,7 @@
-# Rubric độ liên quan: Hỗ trợ sinh sản (IVF), phiên bản 1.0
+# Rubric độ liên quan: Hỗ trợ sinh sản (IVF), phiên bản 1.1
 
 11/11/2026: bản đầu, theo `docs/scope_expansion_research.md`.
+12/11/2026: nêu rõ điểm 0 cho tin ở cữ, sau sinh (rà soát đầu ra: tin dừng trợ cấp ở cữ bị chấm 3).
 
 Dùng cho cả LLM và người gán nhãn. Bản này là nháp, cần Khối Kinh doanh rà soát trước khi gán nhãn.
 
@@ -26,6 +27,8 @@ Hỗ trợ sinh sản gồm điều trị hiếm muộn, thụ tinh ống nghi�
 - Không chuyển nội dung y khoa thành lời khuyên điều trị.
 - Phân vân giữa hai mức thì chọn mức thấp hơn.
 - Tin về dịch vụ khám thai và gói sinh thuộc `thai_san`, không thuộc scope này.
+- Chấm 0 ở scope này khi tin chỉ nói về: trung tâm ở cữ (산후조리원, 月子中心), chi phí hay trợ cấp ở cữ, dịch vụ chăm sóc sau sinh, khám thai, gói sinh.
+- Gói chính sách gồm nhiều mục chỉ được điểm ở scope này theo phần nói về hiếm muộn, hỗ trợ sinh sản. Không có chi tiết cho phần đó thì tối đa 1.
 
 ## Chiều thông tin
 

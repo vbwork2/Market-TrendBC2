@@ -184,7 +184,15 @@ def review_samples(
             status = scope.get("status", "unassessed")
             # Global age/length/date restrictions override a lexical match in one scope.
             if assessment.get("reasons") and any(
-                reason in {"too_old", "too_short", "invalid_url", "blocked_url", "invalid_date"}
+                reason
+                in {
+                    "too_old",
+                    "too_short",
+                    "invalid_url",
+                    "listing_page",
+                    "blocked_url",
+                    "invalid_date",
+                }
                 for reason in assessment["reasons"]
             ):
                 status = assessment.get("status", "unassessed")

@@ -47,7 +47,7 @@ lưới R/F/S và báo các phép bỏ từng hạng R/F/S trên dev. Phần hol
 phương án đã chọn với baseline. Dữ liệu có nhãn người cho E5 và kiểm tra lại
 đầu ra sau MMR vẫn là điều kiện để đề xuất cấu hình vận hành.
 
-Publish gate runtime giữ cấu hình hiện hành: đủ 4 luồng/scope (từ 10/11/2026), link coverage 100%, tỷ lệ lỗi LLM < 10% và có tin đạt điều kiện. Tiêu chí URL cấm đã bỏ khỏi nghiệm thu MVP ngày 10/11/2026 vì blocklist bị bỏ từ 05/11. Không thêm ngưỡng học máy vào gate trong đợt tài liệu này.
+Publish gate runtime yêu cầu mỗi scope có tin hợp lệ từ ít nhất 3 trong 4 luồng trong cửa sổ 42 ngày (từ 12/11/2026), 100% tin có link và tỷ lệ lỗi LLM < 10%. Tiêu chí URL cấm đã bỏ khỏi nghiệm thu MVP ngày 10/11/2026 vì blocklist bị bỏ từ 05/11. Không thêm ngưỡng học máy vào gate trong đợt tài liệu này.
 
 Mục tiêu nghiên cứu đề xuất: recall lọc >= 95%; P@5 >= 80%; NDCG@10 >= 0,80; >= 95% claim được nguồn hỗ trợ; không có lỗi nghiêm trọng về tên/số/ngày trong mẫu nghiệm thu. Các mục tiêu cần BO chốt, kèm số mẫu và CI; đạt trên vài bài không đủ chứng nhận. Chỉ chọn cấu hình mới khi cải thiện có bằng chứng trên test và không tăng tin 0 điểm top 5, theo `research_plan.md`.
 

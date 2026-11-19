@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -21,6 +21,7 @@ from bc02.adapters.clients import (
     myriad_errors,
 )
 from bc02.config import DomainPack, LLMSettings, StrictModel
+from bc02.observability import observation
 
 QUOTE_MARKS = "\"'“”‘’「」『』«»"
 # Hangul, kana and Han characters; Vietnamese output may hold them only as quoted terms.
@@ -278,6 +279,8 @@ class OpenAIClient:
         schema: type[StrictModel],
         stage: str,
         max_output_tokens: int | None = None,
+        *,
+        prompt_version: str | None = None,
     ) -> dict[str, Any]:
         settings = self.settings
         model = self.verifier_model if stage == "verification" else self.model
@@ -325,6 +328,45 @@ class OpenAIClient:
         self.audit.append(entry)
         # Reserve before sending so timeouts cannot silently consume an unlimited budget.
         self.cost += reserve
+        if stage == "connection_check":
+            prompt_version = settings.check_prompt_version
+        elif stage in {"triage", "extraction", "verification"} or stage.startswith("chat_"):
+            prompt_version = settings.prompt_version
+        with observation(
+            f"openai.{stage}", kind="generation", model=model, version=prompt_version
+        ) as generation:
+            try:
+                return self.send_request(payload, schema, entry, pricing)
+            finally:
+                if generation.span is not None:
+                    usage = entry.get("usage")
+                    if usage is not None:
+                        input_tokens = int(usage["input_tokens"])
+                        output_tokens = int(usage["output_tokens"])
+                        generation.update(
+                            model=entry["model"],
+                            usage_details={"input": input_tokens, "output": output_tokens},
+                            cost_details={"total": entry["cost"]},
+                        )
+                    status = entry.get("http_status")
+                    generation.update(
+                        output={"schema_valid": entry["valid"], "http_status": status}
+                    )
+                    if not entry["valid"]:
+                        reason = entry.get("failure_code") or (
+                            f"http_{status}" if status else "request_failed"
+                        )
+                        generation.update(level="ERROR", status_message=reason)
+
+    def send_request(
+        self,
+        payload: dict[str, Any],
+        schema: type[StrictModel],
+        entry: dict[str, Any],
+        pricing: Pricing,
+    ) -> dict[str, Any]:
+        settings = self.settings
+        stage, model, reserve = entry["stage"], entry["model"], entry["cost"]
         try:
             if self.http is None:
                 with httpx.Client(timeout=settings.timeout_seconds) as http:
@@ -415,17 +457,28 @@ class OpenAIClient:
         return self.complete_request(prompt, domain, source_url)
 
     def translate(
-        self, texts: Sequence[str], prompt_version: str, max_output_tokens: int
+        self,
+        texts: Sequence[str],
+        prompt_version: str,
+        max_output_tokens: int,
+        glossary: Mapping[str, str],
     ) -> TranslationResult:
         """Translate published reader-facing strings; every index must come back once."""
         items = json.dumps(
             [{"index": index, "text": text} for index, text in enumerate(texts)],
             ensure_ascii=False,
         )
+        # Audit 12/11/2026: 산후조리원 came out as three different Vietnamese terms.
+        terms = "\n".join(f"{source} = {target}" for source, target in glossary.items())
         prompt = (
             "Translate each item's text into natural Vietnamese for a business reader in "
             "maternity and postpartum care. Translate meaning only: add, remove or judge "
-            "nothing. Keep numbers, units, dates, prices and URLs exactly. For a brand, product, "
+            "nothing. Keep the value of every number, date, price and URL. Write an amount "
+            "with 만, 万 or 萬 (10,000) or 억, 亿 or 億 (100,000,000) as a full number with "
+            "Vietnamese grouping, never with vạn: 400만원 = 4.000.000 won, 18万円 = 180.000 "
+            "yên, 1억 8000만원 = 180 triệu won. Use these fixed Vietnamese terms:\n"
+            + terms
+            + "\nTranslate every foreign word outside parentheses. For a brand, product, "
             "organisation or place name, write the Vietnamese reading or meaning and keep the "
             "original in parentheses once. Keep the marker [Chưa có thông tin] and the label "
             "Cần kiểm tra: unchanged. An item already in Vietnamese is returned unchanged. "
@@ -435,7 +488,13 @@ class OpenAIClient:
         )
         before = self.cost
         result = Translations.model_validate(
-            self.request(prompt, Translations, "translation", max_output_tokens=max_output_tokens)
+            self.request(
+                prompt,
+                Translations,
+                "translation",
+                max_output_tokens=max_output_tokens,
+                prompt_version=prompt_version,
+            )
         )
         by_index = {item.index: item.text.strip() for item in result.items}
         if sorted(by_index) != list(range(len(texts))) or not all(by_index.values()):
@@ -696,9 +755,10 @@ class OpenAIClient:
         if wrong_units:
             reject(
                 "myriad_unit",
-                "A 만/万/萬 amount was read as triệu",
+                "A 만/万/萬 amount was read as triệu or a 억/亿/億 amount as tỷ",
                 [
-                    "만, 万 and 萬 mean 10,000. Write the amount given here and correct every "
+                    "만, 万 and 萬 mean 10,000; 억, 亿 and 億 mean 100,000,000 (100 triệu, not 1 "
+                    "tỷ). Write the amount given here and correct every "
                     f"field that repeats it: {error}"
                     for error in dict.fromkeys(wrong_units)
                 ],

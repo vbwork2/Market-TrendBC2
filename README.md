@@ -54,13 +54,12 @@ DB cũ dùng trực tiếp qua API cần `make migrate` trước khi xử lý/b�
 
 ## Web app và luồng E2E
 
-Thanh bên chỉ có điều hướng, chia ba nhóm: Dashboard & vận hành (Tổng quan kỳ,
-Danh sách tin, Báo cáo, Vận hành), Pipeline chi tiết (Thu thập dữ liệu, Xử lý AI,
-Kiểm tra xuất bản) và Kho & hệ thống (Kho bài đã cào, Giới thiệu). Bộ lọc và ô người
-phản hồi nằm trong trang. Link cũ `?page=Xu hướng`, `Tài liệu hệ thống`, `Cài đặt` mở
-trang đã gộp.
+Thanh bên mở trực tiếp từng trang trong bốn nhóm **Theo dõi thị trường**,
+**Hỏi đáp & báo cáo**, **Vận hành hệ thống** và **Tài liệu**. Bộ lọc và ô người
+phản hồi nằm trong trang. Các liên kết `?page=` tiếp tục mở đúng chức năng.
+[Cách dùng và rollback](docs/product_workspace.md).
 
-- **Giới thiệu**: trang mở đầu mô tả phạm vi, đối tượng sử dụng, đầu ra và các
+- **Giới thiệu**: mô tả phạm vi, đối tượng sử dụng, đầu ra và các
   chức năng; cấu hình đang áp dụng (chỉ đọc, không hiện bí mật), tài liệu và slide nhúng.
 - **Vận hành → Chạy pipeline**: bấm **Chạy toàn bộ luồng E2E** để thu thập từ nguồn đã duyệt,
   xử lý bằng OpenAI/BGE-M3 thật, kiểm tra publish gate và chuẩn bị báo cáo. Cả lượt
@@ -72,27 +71,33 @@ trang đã gộp.
   đầu vào và danh sách nguồn được cấu hình. Bảng từng bài nằm ở **Kho bài đã cào**. Không gọi AI. Nút tiếp tục mở trang Xử lý AI.
 - **Xử lý AI**: chỉ xử lý các bài đã thu; xem kết quả, lỗi, chi phí và kiểm tra kết nối
   BGE-M3. Không tự thu thập lại. Nút tiếp tục mở trang Kiểm tra xuất bản.
-- **Kiểm tra xuất bản**: xem kết quả gate, lý do bị giữ, điều kiện cấu hình và kỳ đang
-  hiển thị của từng scope; không có thao tác bỏ qua gate hay xuất bản thủ công.
+- **Kiểm tra xuất bản**: chọn **Kỳ xử lý** để xem kết quả gate, lý do bị giữ và kỳ mà
+  dashboard/Excel dùng sau lượt đó cho từng scope. Trang chỉ xem, mặc định là kỳ mới nhất.
 - **Tổng quan kỳ**: tab Kỳ hiện tại (chỉ số, biểu đồ, tin nổi bật từ snapshot đã xuất
   bản) và tab Xu hướng (số tin theo tuần và chủ đề qua các kỳ).
 - **Danh sách tin**: tìm kiếm không dấu trong tiêu đề/tóm tắt/quốc gia, bộ lọc scope,
-  kỳ, chiều, quốc gia, ngôn ngữ, tầng nguồn; sắp xếp và phân trang. Các thẻ tin có
-  link đối chiếu, cờ kiểm tra và phản hồi lưu DB. Số tin mỗi trang nằm trong
+  kỳ, chiều, quốc gia, ngôn ngữ, tầng nguồn; sắp xếp và phân trang. Chọn một dòng
+  trong bảng để mở thẻ tóm tắt, nút Nguồn, mục Chi tiết và nút phản hồi lưu DB.
+  Số tin mỗi trang nằm trong
   `dashboard.stories_per_page` tại `config/pipeline.yaml`.
 - **Vận hành → Nhật ký**: số liệu, lịch sử thật trong DB.
-- **Báo cáo**: tải Excel hai sheet và email `.eml` đính kèm cùng file, chỉ lấy kỳ
-  hiện hành đã qua publish gate của từng scope. Tải xuống không dùng bộ lọc thư viện,
-  không gửi SMTP và không chiếm lượt gửi email hằng tuần. Email xem trước không có
-  người nhận. Job gửi báo cáo hằng tuần vẫn dùng `make report` và quy tắc hiện có.
+- **Báo cáo**: chọn kỳ hiện hành hoặc một tuần đã xuất bản theo giờ Việt Nam. Mỗi
+  scope dùng lượt đã xuất bản gần nhất trong tuần được chọn. Xem email tổng hợp
+  ngay trên trang, hoặc tải `.eml` cùng Excel hai sheet. Email nêu số tin theo kỳ và
+  tóm tắt tin nổi bật kèm link. Bản xem trước không có người nhận và không chiếm
+  lượt gửi của job báo cáo hằng tuần (`make report`).
 
 Các nút bị khóa có lý do cụ thể. Không có dữ liệu đạt gate thì hiện trạng thái trống;
 không tự nạp dữ liệu mẫu. Thu thập/xử lý trong giao diện hiện chạy đồng bộ: giữ trang
 mở khi đang chạy. Từ A5 ngày 06/11, thu thập/xử lý/delivery dùng khóa DB chung cho
 CLI, scheduler và các tiến trình dashboard; từng loại job có khóa riêng.
-Các chức năng có trang riêng trong sidebar. Vận hành điều phối chạy toàn bộ và
+Vận hành điều phối chạy toàn bộ và
 hiển thị tiến trình. Chuyển trang không tự chạy job. Kết quả đã thu/xử lý vẫn nằm trong
 DB và có thể xem khi mở trang tương ứng.
+
+Dashboard chỉ dựng nội dung của tab đang mở. Các trang đọc tin dùng lại dữ liệu
+đã xuất bản tối đa 30 giây và làm mới khi có lượt xử lý hoàn tất hoặc bản dịch mới.
+Tab và kỳ Báo cáo đã chọn được giữ khi đổi trang trong cùng phiên.
 
 ### BGE-M3 chạy local trên Windows
 
@@ -131,9 +136,8 @@ sau khi đổi `.env`, rồi chạy `run.cmd embedding-check` hoặc nút **Ki�
 BGE-M3** trên trang Xử lý AI. Lệnh gửi một chuỗi kiểm tra cố định đến endpoint và
 kiểm tra vector 1024 chiều hữu hạn; không crawl hay gọi OpenAI.
 
-Cấu hình hiện có bốn luồng nguồn đang bật. Publish gate cần đủ cả bốn luồng có tin
-qua xử lý phù hợp **cho từng scope**; bật đủ connector chưa chứng minh đạt gate.
-BGE-M3 hoạt động không thay đổi điều kiện xuất bản; kỳ thiếu luồng vẫn bị giữ.
+Cấu hình hiện có bốn luồng nguồn đang bật. Để qua publish gate, **từng scope** cần có tin
+đã xác minh từ ít nhất 3 trong 4 luồng, với ngày đăng trong 42 ngày trước kỳ.
 
 ## Chạy bằng CMD trên Windows
 
@@ -192,19 +196,17 @@ Lọc trên toàn bộ metadata trong DB trước khi phân trang, không giới
 Nút làm mới chỉ đọc lại DB; nút xóa bộ lọc trả về toàn kho. Không tự chạy crawler hay AI.
 Link trực tiếp: `http://127.0.0.1:8501/?page=Kho%20b%C3%A0i%20%C4%91%C3%A3%20c%C3%A0o`.
 
-Giao diện demo dùng phong cách editorial đo từ phần công khai của
-[demo.edufun.ai](https://demo.edufun.ai): nền kem, chữ xanh mực, điểm nhấn đỏ,
-Inter Tight và Bricolage Grotesque. Quy tắc và giới hạn phép đo nằm trong
-[DESIGN.md](DESIGN.md); token và CSS nằm trong `design-system/`.
-Demo dùng khung bo tròn cho từng nhóm nội dung và thẻ số liệu nền xanh mực,
-chữ số lớn để dễ đọc lướt.
+Giao diện BC02 áp dụng khung Inset, màu slate và font Inter từ
+[Shadcn Admin](https://shadcn-admin.netlify.app/). Nút **Bố cục** cho phép chọn
+Inset, Floating hoặc Sidebar và chọn chế độ mở, thu thành icon hoặc toàn màn hình.
+Dùng `Ctrl+B` để thu/mở thanh bên và `Ctrl+K` để tìm trang. Quy tắc và phép đo
+nằm trong [DESIGN.md](DESIGN.md), token và CSS nằm trong `design-system/`.
 Mở menu ba chấm góc trên bên phải để chọn **Dark**, **Light** hoặc **System**
 theo cài đặt của thiết bị.
 Font có giấy phép OFL và được đóng gói cục bộ. Khi sửa theme, khởi động lại
 Streamlit để tránh module/CSS còn trong cache của phiên cũ.
-Mở `design-system/preview.html` để xem token và thành phần;
-`design-system/comparison.html` đặt ảnh nguồn cạnh demo thật sau khi chụp QA.
-Ảnh và dữ liệu đo trong `design-system/source/` chỉ lưu local, không đưa vào Git/Docker.
+Mở `design-system/preview.html` để thử các kiểu bố cục và xem token, thành phần.
+`design-system/comparison.html` lưu đối chiếu từ phiên bản thiết kế trước.
 
 Để xem riêng 1.200 bài thật từ lượt kiểm tra crawler ngày 05/11 (không gộp vào DB cũ):
 
@@ -237,8 +239,42 @@ BGE_M3_URL=http://127.0.0.1:8080
 
 Endpoint này phải là server BGE-M3 đang chạy, hỗ trợ `POST /embed` và trả vector 1024 chiều.
 Sau đó chạy `run.cmd process` để xử lý bài đã thu, hoặc `run.cmd live` để crawl rồi xử lý.
-`openai-check` thành công chưa xác nhận BGE-M3 hoặc publish gate. Cấu hình nguồn đã có đủ 4 luồng
-nhưng scope chỉ publish khi cả 4 luồng có bài phù hợp qua xử lý. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
+`openai-check` kiểm tra riêng kết nối OpenAI. Publish gate cần ít nhất 3 luồng có bài hợp lệ
+cho từng scope trong 42 ngày trước kỳ. Pipeline chính theo Docker/PostgreSQL ở phần dưới.
+
+## Giám sát BC02 trên Windows
+
+Tác vụ `BC02 Local Monitor` trong Task Scheduler chạy mỗi 5 phút khi Windows hoạt động
+và tài khoản cài tác vụ đang đăng nhập. Tác vụ ghi trạng thái, health check, CPU và RAM
+của dashboard, PostgreSQL, scheduler `pipeline` và BGE-M3. Bộ giám sát đọc metadata của lần
+thu thập, xử lý và giao báo cáo thật gần nhất rồi lưu kết quả trên máy.
+
+```powershell
+Get-Content .\data\monitor\latest.json
+Get-ScheduledTaskInfo -TaskName 'BC02 Local Monitor'
+.\.venv\Scripts\python.exe .\scripts\monitor_bc02.py
+```
+
+Dùng `checked_at` để kiểm tra độ mới của mẫu. Lịch sử nằm trong `data/monitor/YYYY-MM-DD.jsonl`.
+`missing` nghĩa là thiếu container Compose cho dịch vụ đó. `http: unreachable` nghĩa là
+phép kiểm tra cổng loopback từ Windows thất bại.
+
+### Tracing AI bằng Langfuse
+
+Để bật cho bản chạy local, đặt `LANGFUSE_TRACING_ENABLED=true` trong `.env` cùng
+`LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` và `LANGFUSE_SECRET_KEY` của project Langfuse.
+Backend tự host cần Langfuse v4.59.0 trở lên. Docker Compose đọc cùng bộ biến khi tạo
+container `dashboard` và `pipeline` từ bản build có SDK. `LANGFUSE_SAMPLE_RATE` lấy mẫu theo
+tỷ lệ từ 0 đến 1. `LANGFUSE_TRACING_ENVIRONMENT` mặc định là `local`.
+
+Trong Langfuse, lọc theo `bc02.chat.turn` để xem từng lượt hỏi và dùng mã phiên băm để nhóm
+các lượt cùng hội thoại. `bc02.pipeline.process` có mã lượt xử lý và kết quả publish gate.
+Các bước con ghi model, phiên bản prompt, token, chi phí USD, thời lượng, số lượng kết quả
+hoặc mã lỗi tùy bước. BC02 chỉ đưa metadata vận hành vào trace. Prompt, câu hỏi, nội dung
+nguồn, câu trả lời, tên người dùng và vector nằm ngoài dữ liệu trace.
+
+Các test dùng HTTP giả và bộ nhận OpenTelemetry trong bộ nhớ để xác minh trace và kiểm tra
+những trường được xuất. Đặt `LANGFUSE_TRACING_ENABLED=false` để tắt ở lần khởi động sau.
 
 ## Khởi động trên Windows 11
 
@@ -298,8 +334,8 @@ không nội suy biến và không thực thi lệnh shell. Comment bắt đầu
 không đặt comment sau giá trị trên cùng dòng. Compose tự đọc `.env`. Mật khẩu mặc định chỉ cho
 DB local, thay trước khi vận hành. Không commit `.env`.
 
-`make dry-run` mặc định migrate DB SQLite riêng `data/bc02_test.db`, chạy đủ hai
-scope và ghi snapshot. Để kiểm chứng pgvector, đặt `TEST_DATABASE_URL` trỏ đến
+`make dry-run` mặc định migrate DB SQLite riêng `data/bc02_test.db`, chạy các scope
+đang bật và ghi snapshot. Để kiểm chứng pgvector, đặt `TEST_DATABASE_URL` trỏ đến
 PostgreSQL database có tên chứa `test`, rồi chạy lại. CI dùng PostgreSQL thật.
 Không xóa hay reset DB khi chạy lại. `make migrate` tạo 10 bảng nghiệp vụ, frontier
 `crawl_urls`, khóa `job_locks` và bảng quản lý phiên bản `alembic_version`. Sau khi kéo code mới,
@@ -329,7 +365,7 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý, rồi dịch phần chữ tiếng nước ngoài đã publish |
 | `make translate` | Dịch sang tiếng Việt phần chữ tiếng nước ngoài của mọi kỳ đã publish (gọi OpenAI thật, có cache, chạy lại an toàn) |
 | `make index` | Tạo chỉ mục chatbot (BGE-M3 thật) cho tin đã publish và đoạn bài gốc của các tin đó; chạy lại an toàn. Chạy sau mỗi kỳ xuất bản mới, hoặc bấm "Cập nhật chỉ mục" ở trang Hỏi đáp |
-| `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; lưu vào lịch sử của người dùng đó |
+| `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; chỉ ghi nhật ký trả lời, không lưu nội dung hội thoại |
 | `make live` | `crawl` rồi `process` trong một lệnh |
 | `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này. Nguồn có `backfill_max_pages` đọc tới số trang đó thay cho `max_pages` |
 | `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |
@@ -394,7 +430,7 @@ chỉ gửi các bài đủ điều kiện cho scope đang chấm. Công thức 
 (`LLM_PROVIDER=openai`, đặt các biến `OPENAI_*` theo `.env.example`). Client giả
 không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị giữ lại. Mỗi kỳ gọi LLM
 tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
-Scope cần đủ 4 luồng nguồn có bài phù hợp mới được publish.
+Scope cần tin đã xác minh từ ít nhất 3 luồng nguồn trong 42 ngày trước kỳ mới được publish.
 
 Sau publish gate, `make process` dịch sang tiếng Việt tiêu đề, tóm tắt, phản hồi nổi
 bật, lý do cần kiểm tra và thông số sản phẩm còn ở tiếng nước ngoài (cấu hình
@@ -416,7 +452,8 @@ Sheet 2 đếm link duy nhất xuất hiện lần đầu trong 7 ngày gần nh
 `adapters/` chứa protocol AI và fake clients. `pipeline/` thực hiện extract,
 normalize, dedup, embedding/merge, enrich JSON, rank, diversify, publish.
 `story_domains` giữ điểm, chiều và snapshot riêng theo scope/kỳ. Publish pointer
-ở `domains` chỉ đổi khi đủ link, lỗi LLM dưới ngưỡng và đủ 4 luồng nguồn. Không đạt thì snapshot kỳ cũ vẫn nguyên.
+ở `domains` chỉ đổi khi có tin hợp lệ, 100% tin có link, lỗi LLM dưới 10% và có tin từ ít nhất 3 luồng nguồn
+trong cửa sổ 42 ngày. Scope không đạt tiếp tục hiển thị kỳ cũ.
 
 Các trang **Vận hành**, **Thu thập dữ liệu**, **Xử lý AI** và **Kiểm tra xuất bản**
 đọc qua interface `FlowData` trong `dashboard/data.py`: nguồn,

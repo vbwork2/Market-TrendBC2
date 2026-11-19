@@ -1,284 +1,207 @@
 ---
 version: alpha
-name: "demo.edufun.ai-inspired"
-description: "A design system measured from demo.edufun.ai on 2026-11-06. Inspired by it, not affiliated with it."
+name: BC02 Market Trends
+description: Giao diện BC02 dùng bố cục, màu slate và kiểu chữ Inter của Shadcn Admin.
 colors:
-  background: "#f5efe0"
-  text: "#35426e"
-  surface-inverse: "#35426e"
-  text-inverse: "#f5efe0"
-  primary: "#35426e"
-  primary-foreground: "#f5efe0"
-  heading: "#35426e"
-  surface: "#f5efe0"
-  border: "#35426e"
-  text-muted: "#35426e"
-  accent: "#c83538"
-  focus: "#c83538"
+  background: '#FFFFFF'
+  surface: '#FFFFFF'
+  text: '#020618'
+  heading: '#020618'
+  text-muted: '#62748E'
+  border: '#E2E8F0'
+  primary: '#0F172B'
+  primary-hover: '#1D293D'
+  primary-soft: '#F1F5F9'
+  primary-foreground: '#F8FAFC'
+  surface-inverse: '#0F172B'
+  text-inverse: '#F8FAFC'
+  accent: '#62748E'
+  accent-soft: '#F1F5F9'
+  focus: '#62748E'
+  control-border: '#62748E'
+  success: '#215B40'
+  success-soft: '#E6F4EC'
+  warning: '#694314'
+  warning-soft: '#FFF1D7'
+  error: '#982D37'
+  error-soft: '#FCECEF'
+  info: '#204E70'
+  info-soft: '#EBF4FA'
+  card: '#FFFFFF'
 typography:
   h1:
-    fontFamily: "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif"
-    fontSize: 32px
-    fontWeight: 800
-    lineHeight: 1.65
-    letterSpacing: -0.02em
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 24px
+    fontWeight: 700
+    lineHeight: 1.333333
+    letterSpacing: -0.025em
   body-lg:
-    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
     fontSize: 16px
     fontWeight: 400
-    lineHeight: 1.65
+    lineHeight: 1.5
   h2:
-    fontFamily: "\"Bricolage Grotesque\", ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 1.333333
+    letterSpacing: -0.015em
+  body:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.428571
+  overline:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 1.5
+  label:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.428571
+  button:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.428571
+  metric:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
     fontSize: 24px
-    fontWeight: 800
+    fontWeight: 700
     lineHeight: 1.333333
     letterSpacing: -0.02em
-  body:
-    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
-    fontSize: 16px
+  caption:
+    fontFamily: '"Inter", ui-sans-serif, system-ui, sans-serif'
+    fontSize: 12px
     fontWeight: 400
-    lineHeight: 1.65
-  overline:
-    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
-    fontSize: 13px
-    fontWeight: 600
-    lineHeight: 1.5
-    letterSpacing: 0.08em
-  label:
-    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
-    fontSize: 14px
-    fontWeight: 700
-    lineHeight: 1.65
-  button:
-    fontFamily: "\"Inter Tight\", ui-sans-serif, system-ui, sans-serif"
-    fontSize: 15px
-    fontWeight: 700
-    lineHeight: 1.65
+    lineHeight: 1.333333
 rounded:
-  sm: 4px
-  none: 0px
+  sm: 6px
+  control: 8px
+  panel: 14px
+  composer: 24px
+  menu: 10px
 spacing:
-  "1": 4px
-  "2": 8px
-  "3": 12px
-  "4": 16px
-  "5": 20px
-  "6": 24px
-  "8": 32px
-  "12": 48px
-  "16": 64px
+  '1': 4px
+  '2': 8px
+  '3': 12px
+  '4': 16px
+  '5': 20px
+  '6': 24px
+  '8': 32px
+  '12': 48px
+  '16': 64px
 components:
   button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.primary-foreground}"
-    typography: "{typography.button}"
-    rounded: "{rounded.none}"
-    padding: "12px 24px"
-    height: 51px
+    backgroundColor: '{colors.primary}'
+    textColor: '{colors.primary-foreground}'
+    typography: '{typography.button}'
+    rounded: '{rounded.control}'
+    padding: 8px 16px
+    height: 36px
+  card:
+    backgroundColor: '{colors.card}'
+    rounded: '{rounded.panel}'
+    padding: 24px
   input:
-    backgroundColor: transparent
-    textColor: "{colors.text}"
-    typography: "{typography.button}"
-    rounded: "{rounded.none}"
-    padding: "10px 12px"
-    height: 47px
-  band-inverse:
-    backgroundColor: "{colors.surface-inverse}"
-    textColor: "{colors.text-inverse}"
-  page:
-    backgroundColor: "{colors.background}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
+    backgroundColor: '{colors.surface}'
+    textColor: '{colors.text}'
+    typography: '{typography.label}'
+    rounded: '{rounded.control}'
+    padding: 8px 12px
+    height: 36px
   navigation:
-    backgroundColor: transparent
-    height: 60px
+    backgroundColor: '{colors.surface}'
+    height: 32px
 ---
 
-# BC02 editorial design system
+# Hệ thiết kế BC02 Market Trends
 
-Inspired by [demo.edufun.ai](https://demo.edufun.ai), not affiliated with it.
-Reviewed on 06/11/2026 in Asia/Bangkok at 1440px and 390px. The home,
-leaderboard and cohort routes all redirect to the same public sign-in screen.
-Six visits describe viewport and color-scheme variations of that screen, not six
-independent pages. No account, authenticated dashboard or private data was accessed.
+## Tổng quan
 
-## Overview
+BC02 dùng khung Inset mặc định của Shadcn Admin với lề 8px, góc 14px và bóng
+nhẹ. Thanh đầu trang cao 64px, có nút điều khiển thanh bên 28px và ô tìm trang.
+Trang Tổng quan kỳ đặt hàng KPI trước biểu đồ và danh sách tin nổi bật.
+Đo Dashboard, Tasks và thanh bên trên Chrome ở 1440px và 390px ngày 19/11/2026.
+Mã nguồn MIT được đối chiếu ở commit `e16c87f`. [Demo Shadcn Admin](https://shadcn-admin.netlify.app/),
+[mã nguồn tham chiếu](https://github.com/satnaing/shadcn-admin/tree/e16c87f).
 
-Use an ivory page with navy type and distinct rounded sections. The heading is
-Bricolage Grotesque at weight 800; interface text is Inter Tight. The signature is
-a printed-journal rhythm with compact uppercase labels, strong headings and
-fine rules. The sidebar pairs an original BC02 logo with the
-“Market Trends” title. The mark uses ascending ivory bars on the red accent.
+Thanh bên desktop rộng 256px khi mở. Dải icon chiếm 64px ở Inset và Floating,
+48px ở Sidebar. Hàng menu cao 32px và cách nhau 4px. **Bố cục** mở ngăn bên phải
+để chọn Inset, Floating hoặc Sidebar và chọn cách hiển thị Mặc định, Thu gọn hoặc
+Toàn màn hình. Lựa chọn được giữ trong phiên. `Ctrl+B` đổi chế độ thanh bên,
+`Ctrl+K` mở **Tìm trang**. Các chuyển đổi bố cục giữ trang đang mở.
 
-## Colors
+Thiết kế trước đó dùng bảng màu Burgundy và Champagne Gold, tiếp nối khảo sát
+Edufun ngày 06/11/2026. [Bản so sánh lịch sử](design-system/comparison.html).
 
-- `{colors.background}` / `{colors.surface}` = `#f5efe0`: page, sidebar and fields.
-- `{colors.text}` / `{colors.heading}` / `{colors.border}` = `#35426e`: navy ink,
-  body copy, headings, rules and primary buttons. Ink on ivory has 8.49:1 contrast.
-- `{colors.primary-foreground}` / `{colors.text-inverse}` = `#f5efe0`: text on navy.
-- `{colors.accent}` / `{colors.focus}` = `#c83538`: sidebar logo, short section labels,
-  active-tab underline and focus. Red on ivory has 4.55:1 contrast.
-- `{colors.text-muted}` stays navy; preserve readable contrast for metadata.
-- `dashboard.css` derives a 5% ink wash and a 24% ink border tint for dense panels.
-  These are BC02 adaptations, not separately measured source colors.
-- Dark mode uses a deep navy background, pale text, lavender metric
-  cards and a light coral accent. Its tokens live in `tokens.css`. Dashboard
-  recipes follow Streamlit's active color scheme, including the system setting.
+## Màu sắc
 
-The source exposes a gold accent `#d2ae6d` in its stylesheet, but it was not visible
-in the inspected screen; it is not promoted into the working palette. No chart
-palette was measured. Single-series bars use the primary token of each mode.
-Multi-series charts use `--color-chart-1..7` (light) and `--color-dark-chart-1..7`
-(dark) in fixed order, validated for lightness, chroma and colour-vision separation
-on each surface. Light slots 2-5 sit below 3:1 on ivory, so every multi-series
-chart keeps a table view. `charts.py` draws Altair charts from these tokens.
-- The sidebar is a navy band in both modes (`--color-surface-inverse`, dark
-  `--color-dark-sidebar`) with ivory text; it holds only the logo and navigation.
+- `background` và `surface` dùng trắng ở chế độ sáng. `card` tách mặt panel khỏi
+  nền chính của chế độ tối.
+- `primary` là slate đậm cho hành động chính và biểu đồ đơn chuỗi.
+  `primary-soft` là nền cho tab, hover và mục điều hướng đang chọn.
+- `accent` là slate trung tính cho đường nhấn nhẹ. Dùng bảng màu theo chuỗi của
+  Shadcn Admin cho biểu đồ nhiều chuỗi, kèm bảng số liệu đối chiếu.
+- Giữ bốn cặp màu chữ và nền độc lập cho thành công, cảnh báo, lỗi và thông tin.
+  Nhãn luôn viết rõ trạng thái. `focus` tạo viền bàn phím 2px, `control-border` phân định trường nhập,
+  còn `border` dùng cho đường kẻ và viền trang trí.
+- Chế độ tối dùng nền `#020618`. Tuỳ chọn sáng, tối và theo hệ thống nằm trong
+  menu gốc của Streamlit. Streamlit, HTML và Altair đọc cùng nhóm token màu.
 
-## Typography
+## Chữ và khoảng cách
 
-- `{typography.h1}`: 32px, Bricolage Grotesque 800, line-height 1.65,
-  tracking -0.02em, as measured on the sign-in heading.
-- `{typography.body}` / `{typography.body-lg}`: 16px, Inter Tight 400,
-  line-height 1.65, sentence case. The initial heuristic incorrectly treated
-  uppercase navigation as body text; the visible paragraph is the reference.
-- `{typography.overline}`: 13px/600, line-height 1.5, tracking 0.08em, uppercase.
-- `{typography.label}`: 14px/700 for form labels, as measured.
-- `{typography.button}`: 15px/700, line-height 1.65, as measured on the main button.
-- `{typography.h2}`: 24px/800 is a BC02 adaptation using the source stylesheet's
-  24px size step; it was not a rendered secondary heading on the sign-in screen.
-  The initial mobile h2=32px guess was the main heading misclassified, not evidence
-  of a responsive type change.
+Inter dùng trong điều hướng, bảng, biểu mẫu và biểu đồ, gồm subset tiếng Việt
+đóng gói theo giấy phép SIL OFL. Tiêu đề trang và số KPI dùng 24px/700. Tab,
+menu và control dùng 14px, caption dùng 12px. Số KPI dùng tabular numerals.
 
-Both fonts are free under the SIL Open Font License. Local WOFF2 subsets cover
-Latin, extended Latin and Vietnamese. Font files, source URLs and licenses live
-in `design-system/fonts/`. Runtime CSS embeds them; browsers make no font requests.
-Use the same font sizes on phone and desktop. Use tabular numerals for metrics.
+Dùng lưới 4px, lề ngang 16px, panel bo 14px, control bo 8px và viền 1px.
+Thẻ KPI dùng padding 24px. Bảng tin giữ hàng 48px, bộ lọc phía trên và phân
+trang phía dưới. Thứ tự, nhãn và dữ liệu trên thẻ theo nghiệp vụ BC02.
 
-## Layout
+## Thành phần
 
-Use a 4px grid: 4, 8, 12, 16, 20, 24 and 64px were measured. BC02 adds 32 and 48px
-as grid multiples for workspace gutters and sections. The measured desktop
-container is 1392px. Align headings, rules, tables and form edges to one content
-axis. Keep the operational sidebar; the source's centered sign-in layout is not
-a suitable replacement for dashboard navigation. Use 16px phone gutters.
+| Thành phần | Quy ước |
+| --- | --- |
+| Thanh bên và tiêu đề trang | `render_sidebar` hiển thị từng trang dưới nhóm nghiệp vụ. Chế độ mở dùng radio gốc với icon bên trái. Dải thu gọn dùng nút icon và tooltip tên trang. `render_header` chứa nút đổi chế độ, tìm trang, bố cục và hành động của trang. |
+| Đề mục và panel | Dùng `st.subheader` và `st.container(border=True, key="section-…")` cho nhóm nội dung. Mặt panel dùng token bề mặt. |
+| KPI | `metric_cards` bố trí các `st.metric` có label và giá trị đọc được. Các trang dùng metric đơn kế thừa cùng style. |
+| Trạng thái và thông báo | `badge_html` escape nhãn trước khi render. Dùng `empty_state` cho dữ liệu trống và các alert gốc cho thông tin, lỗi và hướng xử lý. |
+| Bảng và bộ lọc | Danh sách tin dùng thanh tìm kiếm, sắp xếp, bộ lọc và người phản hồi phía trên bảng. Phân trang nằm phía dưới. Bảng dùng `st.dataframe` với lựa chọn một dòng và cuộn trong vùng dữ liệu. |
+| Tin và phản hồi | Dòng đang chọn mở thẻ tin ngay dưới bảng. Thẻ dùng lại phần nguồn, mức liên quan, bằng chứng và các hành động phản hồi của Tổng quan kỳ. |
+| Pipeline | `step_cards` dùng trạng thái text từ lượt gần nhất. Publish gate hiển thị kỳ đang dùng, lý do bị giữ và bảng điều kiện. Xử lý AI chạy đồng bộ và dùng chỉ báo tải gốc. |
+| Biểu đồ | `scope_chart` đặt cột số tin theo scope bên trái danh sách xếp hạng. Các biểu đồ đọc token qua `design_color`. Đường xu hướng có nét phân biệt và điểm theo kỳ, kèm bảng chi tiết. |
+| Báo cáo | Panel kỳ, KPI và nút tải dùng snapshot đã xuất bản. Trạng thái giao định kỳ đọc ledger và ghi rõ tuần, kênh và quan hệ với snapshot xem trước. |
+| Workspace chủ đề | Thẻ thay đổi và mốc tin dùng chung viền, panel và metadata dạng chữ. Luồng thông tin và Số liệu thị trường tiếp tục cung cấp bảng dữ liệu và liên kết đối chiếu. |
+| Hỏi đáp và trợ lý cá nhân | Thread giới hạn 760px và composer dùng bo 24px. Các khối Phù hợp với bạn, Tình hình hiện tại và nhãn Mới dùng role nhấn và role màu chủ đạo. |
+| Bản tổng hợp | Trình sửa bản nháp dùng panel và các expander gốc. |
 
-## Elevation & Depth
+## Responsive và khả năng tiếp cận
 
-The reference has no measured box shadows. Keep dashboard cards and fields flat;
-separate content with navy rules and a subtle ink wash. Do not introduce floating
-white cards, glossy gradients or decorative shadows.
+Ở viewport dưới 768px, nút Streamlit mở ngăn điều hướng rộng tối đa 288px, có
+icon và tên đầy đủ. Thanh đầu trang rút bớt các lối tắt. Tùy chọn bố cục desktop
+được giữ khi đổi kích thước cửa sổ.
+Lưới thẻ và KPI tự tính số cột
+theo chiều rộng nội dung, dựa trên chiều rộng tối thiểu của thẻ. Phạm vi nghiệm thu
+giao diện gồm desktop, laptop và tablet.
+Nút nghiệp vụ và trạng thái có nhãn chữ. Các bảng cuộn độc lập với trang. Biểu đồ
+có nhãn, số trực tiếp hoặc bảng dữ liệu tương ứng. Focus dùng viền đậm. CSS tôn trọng
+`prefers-reduced-motion` cho các hiệu ứng tải. Các grid và widget do Streamlit
+quản lý vẫn chịu giới hạn của phiên bản framework đang cài.
 
-## Shapes
+## Mở rộng và đối chiếu
 
-The measured button and text input are square. The demo adapts the reference
-with 16px panels and native fields, plus 10px buttons and navigation rows.
-Use 1px borders and retain a 2px accent rule where needed.
-
-## Components
-
-Primary buttons use navy fill and ivory text, with a 1px navy border, rounded
-corners and a 51px minimum height. The source's 159px horizontal button padding
-comes from a fixed-width login form. BC02 uses 24px horizontal padding so labels
-fit reusable actions; this is an explicit adaptation.
-
-Inputs use an ivory fill, a tinted navy border and a 47px minimum height. Preserve their
-labels and visible red focus outline. Navigation rows retain native radio inputs
-for keyboard use; the selected row has an ivory fill, navy text and a red left rule
-on the navy sidebar. The 232px sidebar uses 34px rows in three labelled groups and
-shows only the logo and navigation; filters and inputs stay on the page.
-Each page has one title (its navigation name) and a one-line caption.
-Place page titles and section headings on the page background. Put each section's
-content in a separate rounded panel with a subtle ink wash and inner padding.
-Use navy metric cards with ivory labels and bold 36px tabular numerals.
-
-Tổng quan kỳ shows highlighted stories as compact story cards (BC02 adaptation, not
-measured) in a three-column grid per scope; columns stack on phones. Each card is an
-ivory surface with a 2px navy top rule (red when the story needs review), a rank and
-dimension overline, a 16px display title clamped to two lines (`--card-title-lines`),
-a 14px summary clamped to three lines (`--card-summary-lines`), metadata and a score
-chip. A Nguồn link and a Chi tiết popover hold the source and full verification data.
-Three 36px rating buttons (`--button-height-compact`) with icons and visible labels
-record feedback; the saved choice turns primary and a caption confirms it. Danh sách
-tin keeps the full story view.
-
-The Hỏi đáp page follows a chat layout (BC02 adaptation, not measured). A 760px
-centred thread (`--chat-width`) holds flat assistant answers with the accent avatar
-and right-aligned question bubbles on the ink wash. The composer is a pill
-(`--radius-composer`) pinned to the bottom. Starter questions show only before the
-first message. The conversation picker, user name, index and memory sit in one
-icon-only options popover aligned right above the thread, closed until clicked, and
-the AI notice is a single centred caption under the thread.
-
-Each page's title and caption stay pinned under the 60px Streamlit toolbar
-(`--toolbar-height`) while content scrolls, on the page background with a fine rule.
-
-## Do's and Don'ts
-
-### Do
-
-- Read the provenance before describing which parts were measured.
-- Use CSS tokens for all new colors, fonts, sizes and radii.
-- Keep dashboard article summaries in sentence case with source links.
-- Preserve the existing two scopes, publish gate, navigation and real-data behavior.
-- Use meaningful labels and keyboard focus for every interactive control.
-
-### Don't
-
-- Do not reuse the source's brand assets, copy, logo or texture image.
-- Do not imitate the source's stamp artwork.
-- Do not turn body paragraphs into uppercase captions.
-- Do not present unpublished summaries or fixture records as real reports.
-
-## Motion
-
-No transitions were measured. Controls respond immediately. The Giới thiệu page
-uses a short, staggered entrance for feature cards, with motion disabled when the
-system requests reduced motion.
-
-Loading uses one BC02 adaptation, not measured: a 1200ms pulse cycle
-(`--motion-loading`). Every Streamlit spinner label gets trailing dots that grow in
-steps. In the Hỏi đáp page the pending answer shows three pulsing accent dots
-(`.loading-dots`) beside the current stage, then the verified answer is typed word
-by word. Both effects are static when the system requests reduced motion.
-
-## Iconography & Graphics
-
-No inline SVG icons, imagery, videos or canvases were measured. Giới thiệu and the
-sidebar use local line icons beside visible labels. The sidebar icons inherit the
-label color for selected and unselected states. The icons are decorative.
-Reference screenshots are retained locally only for comparison.
-
-## Responsive Behavior
-
-The public sign-in screen retains its type scale at 390px. BC02 keeps Streamlit's
-sidebar behavior and stacks its existing content on narrow screens. The 760px
-workspace gutter breakpoint is a BC02 adaptation, not a measured source breakpoint.
-Primary actions retain a usable minimum height; long Vietnamese headings wrap.
-
-## Known Gaps
-
-The authenticated site, cohort contents, actual leaderboard and cards behind
-sign-in were unavailable. All three tested routes showed the same sign-in page.
-A dark-mode preference produced the same ivory screen; no dark theme was extracted.
-The source's paper grain is visible but deliberately not copied. No product data
-or business logic can be inferred from this design measurement.
-
-## Files
-
-- `design-system/roles.json`: reviewed roles; regenerate tokens from this file.
-- `design-system/tokens.css`: shared CSS variables, loaded globally by Streamlit.
-- `design-system/theme.css`: Tailwind v4 equivalent for future consumers.
-- `design-system/design.tokens.json`: W3C tokens.
-- `design-system/dashboard.css`: BC02 component recipes and documented adaptations.
-- `design-system/brand-mark.svg`: the sidebar logo, using the accent and inverse text colors.
-- `design-system/fonts.css`, `fonts/`: local licensed fonts.
-- `design-system/preview.html`: token and component catalog.
-- `design-system/comparison.html`: public source and real BC02 screenshots side by side.
-- `design-system/source/`: local measurements and visual QA, excluded from Git/Docker.
-
-The wheel bundles runtime styles, fonts and the logo using Hatch force-include.
-The Docker build copies these assets before building the wheel. CSS does not depend on the
-process working directory. Streamlit's light and dark palettes and chart series
-colors are mirrored in `.streamlit/config.toml` and checked against the tokens
-by offline tests.
+- Cập nhật role ở [roles.json](design-system/roles.json) và đối chiếu các bản xuất
+  [tokens.css](design-system/tokens.css), [theme.css](design-system/theme.css),
+  [design.tokens.json](design-system/design.tokens.json) và theme gốc trong
+  [.streamlit/config.toml](.streamlit/config.toml). Các breakpoint CSS phải đồng bộ với token.
+- Dùng [dashboard.css](design-system/dashboard.css) cho công thức thành phần. Ưu tiên
+  widget gốc hoặc lớp từ `key` của container. Khi cần định kiểu cấu trúc Streamlit,
+  kiểm tra lại bằng trình duyệt sau mỗi lần nâng phiên bản.
+- Mở [preview.html](design-system/preview.html) để đối chiếu các thành phần. Các số
+  và nội dung tại preview là mẫu kiểm tra kiểu hiển thị. Ảnh chụp từ ứng dụng
+  được kiểm tra riêng bằng DB test và client giả.
+- Gói wheel chứa CSS và font của workspace. `brand-mark.svg` là tài sản nhận diện
+  từ phiên bản cũ được giữ trong kho.

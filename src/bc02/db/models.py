@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -229,7 +229,7 @@ class ChatSession(Base):
 
 
 class ChatMessage(Base):
-    """One turn; user text is stored after masking emails, phone and ID numbers."""
+    """One answer log. Since 13/11/2026 content is empty; payload keeps the context log."""
 
     __tablename__ = "chat_messages"
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -252,6 +252,82 @@ class ChatMemory(Base):
     text: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    user_name: Mapped[str] = mapped_column(String, primary_key=True)
+    roles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    domains: Mapped[list[str]] = mapped_column(JSON, default=list)
+    countries: Mapped[list[str]] = mapped_column(JSON, default=list)
+    fact_kinds: Mapped[list[str]] = mapped_column(JSON, default=list)
+    detail: Mapped[str | None] = mapped_column(String)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UserEvent(Base):
+    __tablename__ = "user_events"
+    __table_args__ = (Index("ix_user_events_user_time", "user_name", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_name: Mapped[str]
+    kind: Mapped[str]
+    target: Mapped[str]
+    facets: Mapped[dict[str, list[str]]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+class UserVisit(Base):
+    __tablename__ = "user_visits"
+
+    user_name: Mapped[str] = mapped_column(String, primary_key=True)
+    previous_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    current_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WatchedQuestion(Base):
+    __tablename__ = "watched_questions"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_name: Mapped[str] = mapped_column(index=True)
+    question: Mapped[str] = mapped_column(Text)
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(default="waiting")
+    answer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    answer_digest: Mapped[str] = mapped_column(default="")
+    checked_run_id: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class TopicSummary(Base):
+    __tablename__ = "topic_summaries"
+    __table_args__ = (UniqueConstraint("topic_id", "domain_id", "run_id"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    topic_id: Mapped[str]
+    domain_id: Mapped[str]
+    run_id: Mapped[str]
+    week: Mapped[str]
+    sentences: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    status: Mapped[str]
+    model: Mapped[str]
+    prompt_version: Mapped[str]
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SummaryRead(Base):
+    __tablename__ = "summary_reads"
+
+    user_name: Mapped[str] = mapped_column(String, primary_key=True)
+    topic_id: Mapped[str] = mapped_column(String, primary_key=True)
+    summary_id: Mapped[str] = mapped_column(ForeignKey("topic_summaries.id", ondelete="CASCADE"))
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class JobLock(Base):

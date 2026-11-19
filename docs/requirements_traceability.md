@@ -10,7 +10,7 @@ BRD pilot: weekly Vietnamese evidence-grounded market updates for **ở cữ**, 
 
 | ID | BRD § / acceptance criterion | Proposed observation/evidence | Static repo status (2026-11-09) | Required action |
 |---|---|---|---|---|
-| FR-01 | §§3.4,5: scheduled collection; counts per **each of four** streams | run logs with attempted/accepted/rejected by stream, source, language; scheduler logs | **PARTIAL:** config 2026-11-09 has 57 enabled sources across all four streams (32 `newsletter_website` RSS, 16 `web_crawl` sitemap/web_list, 5 `search_engine` Bing News RSS, 4 `social_community` public community pages under user trial approval 06/11, `terms_status: pending`); Naver and web search API disabled. Real `make process` 09/11: each scope had verified stories from only two streams, gate held both. Since 2026-11-10 the gate requires all four streams per scope | Evaluate access/licensing, implement approved adapters, test run coverage and review D1 |
+| FR-01 | §§3.4,5: scheduled collection; counts per **each of four** streams | run logs with attempted/accepted/rejected by stream, source, language; scheduler logs | **PARTIAL:** config 2026-11-09 has 57 enabled sources across all four streams (32 `newsletter_website` RSS, 16 `web_crawl` sitemap/web_list, 5 `search_engine` Bing News RSS, 4 `social_community` public community pages under user trial approval 06/11, `terms_status: pending`); Naver and web search API disabled. Real `make process` 09/11: each scope had verified stories from only two streams, gate held both. See D4 for the separate MVP publication threshold | Evaluate access/licensing, implement approved adapters, test run coverage and review D1 |
 | FR-02 | §§3.2,5: text, original link, published/collected date; product specs and notable feedback when present; **no images/video** | 5-language annotated extraction set; date-field completeness; sample claim-to-span inspection | **PARTIAL:** Trafilatura/Readability exist; no established multilingual gold scores | E2, metadata/date benchmark and source text offsets |
 | FR-03 | §§3.5–3.6,5: reject garbage, stale/off-topic; merge same-story URLs; deweight/flag questionable promotion; do not double-count repost/seeding as independent sources | labeled same-event pairs and near-copy pairs; per-language false merges; source independence audit | **PARTIAL:** canonical URL/hash, BGE-M3 cosine, Jaccard shingles and AI seeding flags; thresholds not proven on BC02. Since 2026-11-10 `social_community` posts need only a direct scope term (user decision; other streams still need a market signal); 09/11 real run filtered 2229/2231 pending documents | E3/E4/E8; distinguish exact repost, same-event reporting, and independent corroboration |
 | FR-04 | §§2.3,3.6,5: DPO/VinSOC prohibited sites | negative policy tests for original URL, redirect, robots; approval evidence for blocklist | **DEVIATION:** blocklist file, flag and gate check were removed by user decision 2026-11-05 (`open_decisions.md`); only public-host, redirect and robots checks remain. No DPO/VinSOC prohibited-domain list is applied | Removed from MVP acceptance on 2026-11-10 (accepted deviation). Obtain DPO/VinSOC position; if FR-04 still applies, reintroduce a domain block with fail-closed tests |
@@ -38,7 +38,7 @@ BRD pilot: weekly Vietnamese evidence-grounded market updates for **ở cữ**, 
 | D1 | **Scope/UI settled for MVP by user 2026-11-09:** two scopes and Streamlit dashboard + Excel/email. **Still unresolved:** four BRD streams vs current reduced MVP connector coverage and any separately required BO/DPO sign-off | User / BO / DPO as applicable | MVP scope and UI **confirmed**; source-stream policy **pending** |
 | D2 | Exact Excel column names/sheet layouts; email composition | BO | Pending sign-off |
 | D3 | Ranking weights, inclusion of relevance R, penalty and source independence | BO | Pending sign-off |
-| D4 | Quality thresholds referenced in **absent BRD §7.2** | BO/QC | Cannot infer from repository or paper scores |
+| D4 | Quality thresholds referenced in **absent BRD §7.2** | BO/QC | User-confirmed MVP gate since 2026-11-12: each scope needs verified stories from at least 3 of the 4 streams in the 42 days before the period, 100% story link coverage and an LLM error rate below 10%. BO/QC sign-off pending |
 | D5 | Delivery times, recipient list referenced in **absent BRD §11** | BO/IT | No live SMTP without approval |
 | D6 | Resources/cost ceilings | BO | Pending |
 | DPO/VinSOC | Banned domains, provider ToS, retention and social access | DPO/VinSOC | Approval required |
@@ -60,3 +60,13 @@ The repo's `docs/open_decisions.md` contains user decisions and prototype defaul
 ## Acceptance evidence bundle
 
 For each FR, store versioned run config, source licenses/approvals, dataset hash, input counts, rejected counts/reasons, output example (redacted), human annotation, metric script, test command + result, known failures and approver. BRD §5 is the acceptance floor; external paper benchmarks inform **comparison**, never substitute for business sign-off.
+# Mở rộng workspace chủ đề ngày 14/11/2026
+
+| Yêu cầu | Phạm vi triển khai local | Bằng chứng và giới hạn |
+| --- | --- | --- |
+| FR-05 | Hồ sơ, chat và Markdown dẫn chiếu nhận định hoặc tóm tắt về phiên bản đã publish | Ca nguồn cùng URL, phiên bản về sau và scope bị giữ trong `tests/test_product_workspace.py`. Quan hệ đính chính cần chứng cứ đã rà soát |
+| FR-06 | Danh mục dùng taxonomy hiện có và đối chiếu thay đổi giữa các snapshot | So sánh mốc tin. Công thức xếp hạng, ngưỡng và E6 tiếp tục theo quyết định hiện hành |
+| FR-07 / D2 | Bản nháp Markdown local và phần xem trước chủ đề theo kỳ | Excel và email xem trước lấy cùng snapshot. Thay mẫu gửi định kỳ vẫn thuộc D2 |
+| FR-07 / D2 (15/11/2026) | Sheet 3 Số liệu thị trường, mục Điều đáng chú ý ở sheet Tổng hợp kỳ và email | **Khác BRD 3.2 (2 sheet).** Người dùng duyệt; BO chưa duyệt. Test: `test_signals.py`, `test_delivery.py`, `test_web_workflow.py`; dry-run outbox 15/11 |
+
+Xem [hướng dẫn và giới hạn đánh giá](product_workspace.md).

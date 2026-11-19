@@ -3,7 +3,7 @@
 import hashlib
 import logging
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -83,15 +83,35 @@ def select_diverse(
     run_id: str,
     vectors: dict[str, list[float]],
     config: Configuration,
+    as_of: datetime,
 ) -> None:
     # Select a bounded diversified list. Snapshot rows preserve older published periods.
-    rows = list(
-        session.scalars(
+    settings = config.pipeline.ranking
+    missing = config.pipeline.extraction["missing_value"]
+    oldest = as_of.date() - timedelta(days=settings["max_selected_age_days"])
+
+    def eligible(row: StoryDomain) -> bool:
+        # Low relevance or old stories must not fill the list just because slots are free.
+        # Undated stories stay eligible: they rank with freshness 0 and carry a review flag.
+        try:
+            recent = date.fromisoformat(row.published_date) >= oldest
+        except ValueError:
+            recent = True
+        return (
+            row.relevance >= settings["min_selected_relevance"]
+            and row.title.strip() not in ("", missing)
+            and recent
+        )
+
+    rows = [
+        row
+        for row in session.scalars(
             select(StoryDomain)
             .where(StoryDomain.domain_id == domain_id, StoryDomain.run_id == run_id)
             .order_by(StoryDomain.score.desc())
         )
-    )
+        if eligible(row)
+    ]
     counts: dict[str, int] = {}
     selected: list[StoryDomain] = []
     weight = config.pipeline.ranking["mmr_lambda"]
@@ -374,7 +394,15 @@ def run_fixture(
                         prompt_version=result.prompt_version,
                         cost=result.cost,
                         valid=True,
-                        result=result.model_dump(),
+                        result={
+                            **result.model_dump(),
+                            "article_ids": [
+                                item.id
+                                for item in [raw, *others][
+                                    : config.pipeline.llm.max_documents_per_story
+                                ]
+                            ],
+                        },
                     )
                 )
                 if result.relevance == 0:
@@ -413,7 +441,7 @@ def run_fixture(
                 )
             session.flush()
             vectors = {key: values[0].embedding for key, values in grouped.items()}
-            select_diverse(session, domain.id, run_id, vectors, config)
+            select_diverse(session, domain.id, run_id, vectors, config, aware(run.started_at))
             gate[domain.id] = []
             publication[domain.id] = publish_scope(
                 session,
@@ -431,6 +459,7 @@ def run_fixture(
             "sources": source_metrics,
             "streams": stream_totals(source_metrics),
             "publication": publication,
+            "published_at": utcnow().isoformat(),
             "gate": gate,
         }
         session.commit()

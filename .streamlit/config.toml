@@ -7,22 +7,23 @@ headless = true
 
 [theme]
 font = "sans serif"
-baseRadius = "16px"
-buttonRadius = "10px"
+baseRadius = "14px"
+buttonRadius = "8px"
 showWidgetBorder = true
+showSidebarBorder = false
 
 [theme.light]
-primaryColor = "#35426e"
-backgroundColor = "#f5efe0"
-secondaryBackgroundColor = "#f5efe0"
-textColor = "#35426e"
-borderColor = "#c7c5c5"
-chartCategoricalColors = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
+primaryColor = "#0F172B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5F9"
+textColor = "#020618"
+borderColor = "#E2E8F0"
+chartCategoricalColors = ["#0F172B", "#F54900", "#009689", "#104E64", "#FFB900", "#FE9A00", "#62748E"]
 
 [theme.dark]
-primaryColor = "#b9c8ff"
-backgroundColor = "#141c30"
-secondaryBackgroundColor = "#202a43"
-textColor = "#f0f2fb"
-borderColor = "#8492bc"
-chartCategoricalColors = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"]
+primaryColor = "#E2E8F0"
+backgroundColor = "#020618"
+secondaryBackgroundColor = "#1D293D"
+textColor = "#F8FAFC"
+borderColor = "#1B1F2F"
+chartCategoricalColors = ["#E2E8F0", "#1447E6", "#00BC7D", "#FE9A00", "#AD46FF", "#FF2056", "#90A1B9"]

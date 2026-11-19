@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Protocol
@@ -149,7 +149,11 @@ class TranslationResult:
 
 class Translator(Protocol):
     def translate(
-        self, texts: Sequence[str], prompt_version: str, max_output_tokens: int
+        self,
+        texts: Sequence[str],
+        prompt_version: str,
+        max_output_tokens: int,
+        glossary: Mapping[str, str],
     ) -> TranslationResult: ...
 
 
@@ -177,7 +181,11 @@ class FakeLLMClient:
         )
 
     def translate(
-        self, texts: Sequence[str], prompt_version: str, max_output_tokens: int
+        self,
+        texts: Sequence[str],
+        prompt_version: str,
+        max_output_tokens: int,
+        glossary: Mapping[str, str],
     ) -> TranslationResult:
         # Deterministic offline stand-in: marks the text instead of calling a provider.
         return TranslationResult([f"[Bản dịch] {text}" for text in texts], "fake-llm-v1", 0.0)
@@ -249,6 +257,8 @@ def unsupported_numbers(claims: Iterable[Claim]) -> list[str]:
 # 만, 万 and 萬 multiply by 10,000; triệu multiplies by 1,000,000.
 MYRIAD = re.compile(r"(\d[\d,.]*)\s*[만万萬]")
 TRIEU = re.compile(r"(\d[\d,.]*)\s*triệu")
+EOK = re.compile(r"(\d[\d,.]*)\s*[억亿億](?:\s*(\d[\d,.]*)\s*[만万萬])?")
+TY = re.compile(r"(\d[\d,.]*)\s*tỷ")
 
 
 def myriad_errors(claims: Iterable[Claim]) -> list[str]:
@@ -278,6 +288,17 @@ def myriad_errors(claims: Iterable[Claim]) -> list[str]:
             value = format((number / 100).normalize(), "f").replace(".", ",")
             count = format(number.normalize(), "f")
             errors.append(f"{count}만/万/萬 = {value} triệu, not {count} triệu: {claim.text}")
+        # 억/亿/億 is 100 triệu, not tỷ. Audit 12/11/2026: 1억 8000만원 became "1,8 tỷ won".
+        billions = {amount(n) for n in TY.findall(claim.text)}
+        for eok, man in EOK.findall(claim.evidence):
+            hundreds, rest = amount(eok), amount(man) if man else Decimal(0)
+            if hundreds is None or rest is None:
+                continue
+            misread = hundreds + rest / 10000
+            if misread in billions:
+                value = format((hundreds * 100 + rest / 100).normalize(), "f").replace(".", ",")
+                wrong = format(misread.normalize(), "f").replace(".", ",")
+                errors.append(f"{eok}억/亿/億 = {value} triệu, not {wrong} tỷ: {claim.text}")
     return errors
 
 

@@ -1,61 +1,107 @@
-/* BC02 Editorial design tokens as a Tailwind CSS v4 theme (measured from https://demo.edufun.ai on 2026-11-06).
-   In your main CSS file, after Tailwind:
-     @import "tailwindcss";
-     @import "./design-system/theme.css";   (adjust the path)
-   Then use bg-primary, text-heading, text-text-muted, font-sans, text-h1, rounded-md, shadow-md, max-w-page…
-   "static" keeps every variable in the CSS, so var(--color-primary) works anywhere, used by a class or not.
-   To allow only these colours (no bg-blue-500 by accident), add  --color-*: initial;  as the first line inside @theme. */
+/* Optional Tailwind v4 export of the BC02 workspace tokens. */
 
 @theme static {
-  /* Colour roles: use these in components */
-  --color-background: #f5efe0;
-  --color-text: #35426e;
-  --color-surface-inverse: #35426e;
-  --color-text-inverse: #f5efe0;
-  --color-primary: #35426e;
-  --color-primary-foreground: #f5efe0;
-  --color-heading: #35426e;
-  --color-surface: #f5efe0;
-  --color-border: #35426e;
-  --color-text-muted: #35426e;
-  --color-accent: #c83538;
-  --color-focus: #c83538;
-
-  /* Palette: every colour measured on the site, by hue and lightness */
-  --color-indigo-800: #35426e;
-  --color-red-600: #c83538;
-  --color-red-600-a50: #c7363880;
-  --color-neutral-100: #f5efe0;
+  /* Semantic colors for light and dark surfaces */
+  --color-background: #FFFFFF;
+  --color-surface: #FFFFFF;
+  --color-text: #020618;
+  --color-heading: #020618;
+  --color-text-muted: #62748E;
+  --color-border: #E2E8F0;
+  --color-primary: #0F172B;
+  --color-primary-hover: #1D293D;
+  --color-primary-soft: #F1F5F9;
+  --color-primary-foreground: #F8FAFC;
+  --color-surface-inverse: #0F172B;
+  --color-text-inverse: #F8FAFC;
+  --color-accent: #62748E;
+  --color-accent-soft: #F1F5F9;
+  --color-focus: #62748E;
+  --color-control-border: #62748E;
+  --color-success: #215B40;
+  --color-success-soft: #E6F4EC;
+  --color-warning: #694314;
+  --color-warning-soft: #FFF1D7;
+  --color-error: #982D37;
+  --color-error-soft: #FCECEF;
+  --color-info: #204E70;
+  --color-info-soft: #EBF4FA;
+  --color-dark-background: #020618;
+  --color-dark-surface: #020618;
+  --color-dark-text: #F8FAFC;
+  --color-dark-heading: #F8FAFC;
+  --color-dark-text-muted: #90A1B9;
+  --color-dark-border: #1B1F2F;
+  --color-dark-primary: #E2E8F0;
+  --color-dark-primary-hover: #CBD5E1;
+  --color-dark-primary-soft: #1D293D;
+  --color-dark-primary-foreground: #0F172B;
+  --color-dark-surface-inverse: #E2E8F0;
+  --color-dark-text-inverse: #0F172B;
+  --color-dark-accent: #90A1B9;
+  --color-dark-accent-soft: #1D293D;
+  --color-dark-focus: #90A1B9;
+  --color-dark-control-border: #90A1B9;
+  --color-dark-success: #A7DFC0;
+  --color-dark-success-soft: #203C30;
+  --color-dark-warning: #F5D495;
+  --color-dark-warning-soft: #493420;
+  --color-dark-error: #FFC0C7;
+  --color-dark-error-soft: #4B272E;
+  --color-dark-info: #B9DCF5;
+  --color-dark-info-soft: #23384A;
+  --color-chart-1: #0F172B;
+  --color-chart-2: #F54900;
+  --color-chart-3: #009689;
+  --color-chart-4: #104E64;
+  --color-chart-5: #FFB900;
+  --color-chart-6: #FE9A00;
+  --color-chart-7: #62748E;
+  --color-dark-chart-1: #E2E8F0;
+  --color-dark-chart-2: #1447E6;
+  --color-dark-chart-3: #00BC7D;
+  --color-dark-chart-4: #FE9A00;
+  --color-dark-chart-5: #AD46FF;
+  --color-dark-chart-6: #FF2056;
+  --color-dark-chart-7: #90A1B9;
 
   /* Type */
-  --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --text-h1: 32px;
-  --text-h1--line-height: 1.65;
-  --text-h1--letter-spacing: -0.02em;
-  --text-h1--font-weight: 800;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --text-h1: 24px;
+  --text-h1--line-height: 1.333333;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: -0.025em;
   --text-body-lg: 16px;
-  --text-body-lg--line-height: 1.65;
+  --text-body-lg--line-height: 1.5;
   --text-body-lg--font-weight: 400;
-  --text-h2: 24px;
+  --text-h2: 18px;
   --text-h2--line-height: 1.333333;
-  --text-h2--letter-spacing: -0.02em;
-  --text-h2--font-weight: 800;
-  --text-body: 16px;
-  --text-body--line-height: 1.65;
+  --text-h2--font-weight: 600;
+  --text-h2--letter-spacing: -0.015em;
+  --text-body: 14px;
+  --text-body--line-height: 1.428571;
   --text-body--font-weight: 400;
-  --text-overline: 13px;
+  --text-overline: 12px;
   --text-overline--line-height: 1.5;
-  --text-overline--letter-spacing: 0.08em;
-  --text-overline--font-weight: 600;
+  --text-overline--font-weight: 500;
+  --text-overline--letter-spacing: 0em;
   --text-label: 14px;
-  --text-label--line-height: 1.65;
-  --text-label--font-weight: 700;
-  --text-button: 15px;
-  --text-button--line-height: 1.65;
-  --text-button--font-weight: 700;
+  --text-label--line-height: 1.428571;
+  --text-label--font-weight: 500;
+  --text-button: 14px;
+  --text-button--line-height: 1.428571;
+  --text-button--font-weight: 500;
+  --text-metric: 24px;
+  --text-metric--line-height: 1.333333;
+  --text-metric--font-weight: 700;
+  --text-metric--letter-spacing: -0.02em;
+  --text-caption: 12px;
+  --text-caption--line-height: 1.333333;
+  --text-caption--font-weight: 400;
 
-  /* Space: a 4px grid. --space-<n> is n × 4px; Tailwind's own --spacing stays 4px, so p-4 is 16px */
+  /* Spacing follows a 4px grid. */
+  --spacing: 4px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -65,15 +111,50 @@
   --space-8: 32px;
   --space-12: 48px;
   --space-16: 64px;
-  --space-section-phone: 64px;
 
-  /* Shape */
-  --radius-sm: 4px;
-  --radius-none: 0px;
+  /* Shape and layout */
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-composer: 24px;
   --border-width: 1px;
+  --container-page: 1280px;
+  /* Keep CSS media queries in sync with these breakpoint values. */
+  --breakpoint-compact: 760px;
+  --breakpoint-sidebar: 768px;
+  --breakpoint-tablet: 960px;
 
-  /* Layout */
-  --container-page: 1392px;
-
-  /* Motion */
+  /* Control sizes and workspace layout */
+  --rule-strong: 2px;
+  --control-height: 36px;
+  --button-height: 36px;
+  --button-height-compact: 36px;
+  --card-title-lines: 2;
+  --card-summary-lines: 3;
+  --sidebar-width: 256px;
+  --sidebar-rail-width: 64px;
+  --sidebar-item-height: 32px;
+  --sidebar-item-gap: 4px;
+  --content-width: 960px;
+  --chat-width: 760px;
+  --toolbar-height: 64px;
+  --pipeline-step-width: 140px;
+  --metric-card-width: 152px;
+  --story-card-width: 292px;
+  --motion-loading: 1200ms;
+  --size-loading-dot: 6px;
+  --shadow-panel: 0 1px 3px rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+  --color-card: #FFFFFF;
+  --color-dark-card: #020919;
+  --radius-menu: 10px;
+  --sidebar-mobile-width: 288px;
+  --sidebar-plain-rail-width: 48px;
+  --toolbar-toggle-size: 28px;
+  --layout-drawer-width: 384px;
+  --motion-sidebar: 200ms;
+  --text-body-lg--letter-spacing: 0em;
+  --text-body--letter-spacing: 0em;
+  --text-label--letter-spacing: 0em;
+  --text-button--letter-spacing: 0em;
+  --text-caption--letter-spacing: 0em;
 }

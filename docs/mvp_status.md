@@ -1,10 +1,22 @@
 # Trạng thái MVP
 
+## Trợ lý thông tin cá nhân ngày 18/11/2026
+
+Phase 0–1 triển khai migration `0010`, hồ sơ A1 và gợi ý từ các hành động trong workspace. Cờ `dashboard.personal_assistant` mặc định tắt. A1 dùng snapshot đã xuất bản và điểm xếp hạng sẵn có. Kết quả kiểm chứng hiện dùng fixture, SQLite, PostgreSQL 16/pgvector test và client giả. [Cách dùng và rollback](product_workspace.md#hồ-sơ-của-tôi-a1)
+
+## Workspace chủ đề ngày 14/11/2026
+
+Đã nối luồng cập nhật, hồ sơ, bằng chứng, hỏi đáp và bản nháp Markdown vào Streamlit. Báo cáo theo kỳ có phần xem trước thay đổi chủ đề, lấy dữ liệu từ các snapshot đã xuất bản được dùng cho Excel và email xem trước. Rà soát PV-03 mở bằng cờ cấu hình. Bằng chứng hiện dùng fixture và client giả. [Cách dùng và rollback](product_workspace.md).
+
 Cập nhật ngày 10/11/2026, sau các lượt crawl và `process` thật trên PostgreSQL/pgvector với BGE-M3
 và OpenAI `gpt-5.4-mini`. Phạm vi lấy từ [AGENTS.md](../AGENTS.md#phạm-vi-mvp) và
 [spec MVP](MVP_spec.md). Bằng chứng các lượt trước ở [nhật ký rà soát](archive/07_mvp_review.md).
 
 **Kết luận: MVP chưa hoàn thành.**
+
+Từ 12/11/2026, ngưỡng xuất bản là **ít nhất 3 trong 4 luồng** có tin đã xác minh trong 42 ngày trước kỳ cho từng scope. Các kết quả lịch sử bên dưới ghi theo ngưỡng áp dụng tại thời điểm chạy. Xem [quyết định MVP](open_decisions.md#quyết-định-đã-chốt).
+
+Tại lượt `cb4db932` ngày 10/11:
 
 - **Chăm sóc sau sinh** có kỳ thật đầu tiên qua publish gate, lượt `cb4db932` ngày 10/11.
 - **Ở cữ** vẫn bị giữ vì thiếu luồng `social_community`. Con trỏ của Ở cữ còn trỏ vào lượt fixture
@@ -41,8 +53,7 @@ scope. Ở cữ vẫn thiếu luồng cộng đồng:
   bú, chọn bệnh viện, cơ thể sau sinh). Không bài nào nói về cơ sở lưu trú ở cữ.
 - PTT BabyMother (tìm `月子`): 58/60 kết quả cũ hơn 84 ngày, 1 lỗi HTTP 525; chưa lưu bài nào.
 
-Muốn Ở cữ qua gate cần quyết định của người dùng: thêm hoặc đổi trang vào của nguồn cộng đồng đúng
-chủ đề ở cữ, hoặc xem lại điều kiện 4 luồng. Theo AGENTS.md, cả hai đều phải hỏi trước.
+Ở lượt này, Ở cữ có 3 luồng hợp lệ và bị giữ theo ngưỡng 4 luồng áp dụng ngày 10/11/2026.
 
 ## Lỗi đã sửa ngày 10/11/2026
 
@@ -203,8 +214,7 @@ Lỗi còn lại và cách sửa thêm (chưa chạy thật):
 
 | Ưu tiên | Việc | Ai quyết |
 | --- | --- | --- |
-| P0 | Nguồn cộng đồng đúng chủ đề ở cữ, hoặc xem lại điều kiện 4 luồng | Người dùng |
-| P0 | Hai kỳ thật liên tiếp qua gate | Chăm sóc sau sinh: 1/2; Ở cữ: sau P0 trên |
+| P0 | Kiểm chứng hai kỳ thật liên tiếp qua gate theo ngưỡng hiện hành | Vận hành |
 | P1 | Xác nhận D3 cho trọng số ranking đang chạy (0,7/0,15/0,15, phạt 0,07/0,21). Benchmark 12/11 trên 2 tháng, nhãn LLM: giữ cấu hình, ba độ đo không tách được các phương án R ≥ 0,6 ([kết quả](ranking_rationale.md#63-chạy-lại-trên-11-tuần-4-scope-12112026)) | BO (D3), cần nhãn người |
 | P1 | `prefilter.min_chars` 200 ký tự đếm như nhau cho mọi ngôn ngữ; bài tiếng Trung/Nhật/Hàn ngắn hơn bài tiếng Việt cùng nội dung nên dễ bị loại | Cần số đo trước khi đổi |
 | P1 | SMTP, danh sách người nhận, mẫu cột (D2, D5) | BO, IT |

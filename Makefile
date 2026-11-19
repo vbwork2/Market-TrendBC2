@@ -8,8 +8,10 @@ setup:
 browser-setup:
 	$(PYTHON) -m pip install -e ".[browser]"
 	$(PYTHON) -m playwright install chromium
+# Rebuild every time: the image bakes src/ and config/, and run 6bfb59db (11/11) processed
+# with a stale image that still had the ranking weights replaced on 10/11.
 up:
-	docker compose up -d postgres dashboard
+	docker compose up -d --build postgres dashboard
 # Full local pilot, including the CPU embedding service and weekly scheduler.
 up-full:
 	docker compose -f docker-compose.yml -f compose.embedding.yml up -d --build

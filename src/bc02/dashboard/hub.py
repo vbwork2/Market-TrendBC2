@@ -12,7 +12,7 @@ import streamlit as st
 
 from bc02.config import Configuration
 from bc02.dashboard.data import CollectedDocument, FlowData
-from bc02.dashboard.theme import empty_state
+from bc02.dashboard.theme import empty_state, metric_cards
 from bc02.dashboard.time_display import (
     DATETIME_COLUMN_FORMAT,
     display_time,
@@ -133,19 +133,14 @@ def render_hub(data: FlowData, config: Configuration) -> None:
         **{source.id: source.name for source in data.sources() if source.enabled},
         **{doc.source_id: doc.source for doc in documents},
     }
-    columns = st.columns(4)
-    for column, label, value in zip(
-        columns,
-        ["Bài đã cào", "Nguồn có bài", "Ứng viên thị trường", "Chưa xử lý AI"],
+    metric_cards(
         [
-            len(documents),
-            len(source_counts),
-            sum(doc.filter_status == "candidate" for doc in documents),
-            sum(not doc.processed for doc in documents),
-        ],
-        strict=True,
-    ):
-        column.metric(label, value)
+            ("Bài đã cào", len(documents)),
+            ("Nguồn có bài", len(source_counts)),
+            ("Ứng viên thị trường", sum(doc.filter_status == "candidate" for doc in documents)),
+            ("Chưa xử lý AI", sum(not doc.processed for doc in documents)),
+        ]
+    )
     st.caption(
         "Kho đầu vào thật · Chỉ hiển thị tiêu đề, link và metadata, chưa phải báo cáo xuất bản. "
         "Scope và tín hiệu thị trường là kết quả lọc sơ bộ. "

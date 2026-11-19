@@ -12,6 +12,12 @@ Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc 
 | [open_decisions.md](open_decisions.md) | Tra quyết định đã chốt, chỗ MVP khác BRD, phần chờ phê duyệt và giả định | Quyết định |
 | [requirements_traceability.md](requirements_traceability.md) | Nghiệm thu FR-01–07, D1–D6 | Truy vết |
 | [ranking_rationale.md](ranking_rationale.md) | Hiểu công thức xếp hạng, giao thức E5, độ đo (NDCG@10, P@5, ERR@10) và kết quả benchmark trọng số | Nghiên cứu |
+| [product_value_research.md](product_value_research.md) | Thiết kế giá trị người dùng, hồ sơ chủ đề qua thời gian, phân tích diễn ngôn, cải tiến chatbot và pilot PV-01–04 | Đề xuất nghiên cứu 14/11/2026, chưa đo hiệu quả |
+| [product_implementation_instructions.md](product_implementation_instructions.md) | Giao việc sửa trực tiếp sản phẩm: UX/UI, hồ sơ chủ đề, chatbot, bản tổng hợp, các đợt triển khai và nghiệm thu | Instruction triển khai theo yêu cầu 14/11/2026; chưa phải trạng thái code |
+| [product_value_v2.md](product_value_v2.md) | Chẩn đoán vì sao chưa thấy giá trị lớn, trang Số liệu thị trường, tab Luồng thông tin, cải tiến chatbot và đề xuất đầu ra P1–P8 | Triển khai 15/11/2026; đề xuất P1–P8 chờ duyệt |
+| [product_workspace.md](product_workspace.md) | Sử dụng, chạy fixture, vận hành chỉ mục, rà soát PV-03 và rollback workspace chủ đề | Hướng dẫn triển khai local |
+| [personal_assistant_spec.md](personal_assistant_spec.md) | Spec trợ lý thông tin cá nhân A1–A5 (hồ sơ quan tâm, tóm tắt vắng mặt, câu hỏi chờ, chuẩn bị nhanh, tình hình chủ đề) và TODO triển khai | Phase 0–1 đã triển khai ngày 18/11/2026. Tính năng mặc định tắt. |
+| [market_intelligence_review.md](market_intelligence_review.md) | Phản biện brief "Postpartum Market Intelligence", persona và workflow giá trị cao, MVP 8 tuần có pilot, phân tích khoảng trống code | Đề xuất 19/11/2026, chờ BO duyệt ranh giới và pilot |
 | [evaluation_protocol.md](evaluation_protocol.md), [research_plan.md](research_plan.md), [research_evidence.md](research_evidence.md) | Thiết kế thực nghiệm E1–E9, baseline, tài liệu tham khảo | Nghiên cứu, chưa phải yêu cầu đã duyệt |
 | [implementation_instructions.md](implementation_instructions.md), [implementation/](implementation/README.md) | Sửa code theo gói triển khai; hai hướng A (MVP) và B (model local) | Kế hoạch |
 | [eda_plan.md](eda_plan.md), [playwright.md](playwright.md), [web_search_proposal.md](web_search_proposal.md) | EDA chỉ đọc; nguồn `render_js`; đề xuất web search chờ duyệt | Tham chiếu kỹ thuật |
