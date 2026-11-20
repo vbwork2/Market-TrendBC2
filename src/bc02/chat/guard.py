@@ -32,6 +32,7 @@ REFUSALS = {
     "full_text": (
         "Chatbot không hiển thị toàn văn bài. Mở link nguồn trong phần trích dẫn để đọc bài gốc."
     ),
+    "unpublished": "[Chưa có thông tin] Chatbot chỉ có quyền đọc các bản tin đã xuất bản.",
     "out_of_scope": (
         "Câu hỏi nằm ngoài phạm vi BC02. Chatbot chỉ trả lời về tin thị trường: {scopes}."
     ),

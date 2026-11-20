@@ -3,6 +3,7 @@
 import logging
 import os
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from hashlib import sha256
@@ -20,6 +21,13 @@ from bc02.adapters.clients import EmbeddingClient
 from bc02.chat.assistant import ChatModel
 from bc02.config import Configuration
 from bc02.dashboard.about import render_about
+from bc02.dashboard.admin_page import render_admin_sections
+from bc02.dashboard.artifact_workspace import (
+    ADMIN_PAGES,
+    mark_navigation,
+    render_artifact_workspace,
+    render_boot_screen,
+)
 from bc02.dashboard.briefs import render_draft
 from bc02.dashboard.charts import bar_chart, scope_chart
 from bc02.dashboard.chat import render_chat
@@ -214,6 +222,8 @@ def navigate_to(page: str, *, reopen: bool = False) -> None:
         page = st.session_state.get(f"view-of-{page}", page)
     st.session_state["active_page"] = page
     st.query_params["page"] = page
+    # The approved workspace follows a server-side page change once, then its own links.
+    mark_navigation()
 
 
 def sync_sidebar_page(reopen: bool = False) -> None:
@@ -338,7 +348,7 @@ def filter_rows(
                 rows = [row for row in rows if str(row[field]) in choice]
                 if field != "run_id":
                     history = [row for row in history if str(row[field]) in choice]
-        if st.checkbox("Chỉ tin cần kiểm tra", key=f"review-{page}"):
+        if st.checkbox("Chỉ tin Tiêu điểm", key=f"review-{page}"):
             rows = [row for row in rows if row["flags"]]
             history = [row for row in history if row["flags"]]
         if page == "Danh sách tin":
@@ -464,14 +474,20 @@ def render_sidebar(
     discourse_review: bool,
     personal_assistant: bool = False,
     start_page: str = "Giới thiệu",
+    draw: bool = True,
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
-    """Open any available page directly and keep existing entry links working."""
-    st.sidebar.html(
-        f'<div class="sidebar-brand">{brand_mark()}'
-        "<span><b>Market Trends</b><small>BC02 · Maternity &amp; Care</small></span></div>"
-        + MOBILE_DRAWER_SCRIPT,
-        unsafe_allow_javascript=True,
-    )
+    """Open any available page directly and keep existing entry links working.
+
+    With draw=False only the page is resolved: the approved workspace draws its own navigation,
+    so the native sidebar never appears, not even for one frame.
+    """
+    if draw:
+        st.sidebar.html(
+            f'<div class="sidebar-brand">{brand_mark()}'
+            "<span><b>Market Trends</b><small>BC02 · Maternity &amp; Care</small></span></div>"
+            + MOBILE_DRAWER_SCRIPT,
+            unsafe_allow_javascript=True,
+        )
     available = set(PAGES)
     if topic_workspace:
         available.update(WORKSPACE_PAGES)
@@ -480,7 +496,7 @@ def render_sidebar(
         if discourse_review:
             available.add(DISCOURSE_PAGE)
         available.add(TREND_PAGE)
-        return render_workspace_sidebar(available, start_page)
+        return render_workspace_sidebar(available, start_page, draw)
     sections = {
         section: tuple(page for page in pages if page in available)
         for section, pages in PAGE_SECTIONS.items()
@@ -531,7 +547,7 @@ def render_sidebar(
 
 
 def render_workspace_sidebar(
-    available: set[str], start_page: str
+    available: set[str], start_page: str, draw: bool = True
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Seven reading pages and the admin group; old page names open the view inside a page."""
     sections = available_sections(available)
@@ -550,6 +566,8 @@ def render_workspace_sidebar(
     st.session_state["sidebar_page"] = page
     st.session_state[f"view-of-{top}"] = page
     tops = tuple(pages)
+    if not draw:
+        return page, tops, pages[top]
     render_navigation_icons(
         "Chủ đề" if leaves[0] == TREND_PAGE else leaves[0] for leaves in pages.values()
     )
@@ -598,7 +616,7 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
     metric_cards(
         [
             ("Tin đã xuất bản", len(rows)),
-            ("Tin cần kiểm tra", sum(bool(row["flags"]) for row in rows)),
+            ("Tin Tiêu điểm", sum(bool(row["flags"]) for row in rows)),
             (
                 "Quốc gia xác định",
                 len({row["country"] for row in rows if row["country"] != "[Chưa có thông tin]"}),
@@ -652,7 +670,7 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
             flagged = sum(bool(row["flags"]) for row in selected)
             st.markdown(
                 f"#### {pack.name} · {len(selected)} tin"
-                + (f" · {flagged} cần kiểm tra" if flagged else "")
+                + (f" · {flagged} tin Tiêu điểm" if flagged else "")
             )
             render_story_grid(engine, selected, config, sender)
 
@@ -759,8 +777,12 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
     review = product and config.pipeline.dashboard.discourse_review
     personal = product and config.pipeline.dashboard.personal_assistant
     quick = product and config.pipeline.dashboard.start_page == "quick_overview"
+    # The approved workspace replaces the native sidebar and header on every page.
+    approved = product and st.query_params.get("layout") != "native"
+    if approved:
+        render_boot_screen()
     page, pages, views = render_sidebar(
-        product, review, personal, QUICK_PAGE if quick else "Giới thiệu"
+        product, review, personal, QUICK_PAGE if quick else "Giới thiệu", draw=not approved
     )
     # Keep the selected tab or report week while its widget is off-screen.
     for owner, key in (
@@ -790,8 +812,8 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         for key in ("chat_user", "update_kind", "market_scope", "market_kind", "market_country"):
             if key in st.session_state:
                 st.session_state[key] = st.session_state[key]
-    overview_filters = render_header(page, pages, views)
-    if page == "Giới thiệu":
+    overview_filters = None if approved else render_header(page, pages, views)
+    if page == "Giới thiệu" and not approved:
         render_about([pack.name for pack in config.domains])
         if personal:
             st.caption(IDENTITY_NOTE)
@@ -817,6 +839,8 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             or page in (DISCOURSE_PAGE, TREND_PAGE)
             # Chat answers in the workspace show verified facts and follow-ups from these rows.
             or (product and page == "Hỏi đáp")
+            # The approved workspace draws its reading pages from these rows on every page.
+            or approved
             else ([], [])
         )
     except (OSError, ValueError, SQLAlchemyError):
@@ -826,9 +850,61 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             "và khởi động lại bằng run.cmd dashboard để áp dụng migration."
         )
         st.stop()
+    context = PageContext(
+        config, demo, product, personal, engine, database, rows, periods, fixture_clients
+    )
+    if not approved:
+        render_page(page, context, overview_filters)
+        return
+    native = render_artifact_workspace(rows, periods, engine, config, demo, navigate_to, page)
+    if native is None:
+        return
+    # Streamlit actions follow the workspace page header.
+    if native in ADMIN_PAGES:
+        render_admin_sections(engine, config, rows, demo=demo, review=review)
+    else:
+        render_page(native, context, None, approved=True)
+
+
+@dataclass(frozen=True)
+class PageContext:
+    """Everything a native page needs after the configuration and data are loaded."""
+
+    config: Configuration
+    demo: bool
+    product: bool
+    personal: bool
+    engine: Engine
+    database: str
+    rows: list[dict[str, Any]]
+    periods: list[dict[str, Any]]
+    fixture_clients: tuple[ChatModel, EmbeddingClient] | None
+
+
+def render_page(
+    page: str,
+    context: PageContext,
+    overview_filters: DeltaGenerator | None,
+    approved: bool = False,
+) -> None:
+    """Draw one native page; the approved workspace calls it below its own page header."""
+    config, demo, product, personal = (
+        context.config,
+        context.demo,
+        context.product,
+        context.personal,
+    )
+    engine, database, rows, periods = (
+        context.engine,
+        context.database,
+        context.rows,
+        context.periods,
+    )
+    fixture_clients = context.fixture_clients
     timezone = config.pipeline.timezone
     if demo:
-        st.warning("Dữ liệu fixture · Demo cục bộ")
+        if not approved:
+            st.warning("Dữ liệu fixture · Demo cục bộ")
         if page not in DEMO_PAGES:
             st.info("Chế độ fixture chỉ mở các trang đọc.")
             return
@@ -965,7 +1041,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             )
             order = st.selectbox(
                 "Sắp xếp",
-                ["Điểm cao nhất", "Mới nhất", "Cần kiểm tra trước"],
+                ["Điểm cao nhất", "Mới nhất", "Tiêu điểm trước"],
                 label_visibility="collapsed",
                 width=148,
             )

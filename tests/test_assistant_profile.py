@@ -2,12 +2,11 @@
 
 import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from dashboard_helpers import active_view, choose_page
+from dashboard_helpers import active_view, choose_page, native_app, native_layout
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -187,7 +186,7 @@ def test_updates_and_market_use_profile_defaults(engine, monkeypatch, tmp_path):
     profile = Profile(countries=["Hàn Quốc"], fact_kinds=["price"])
     save(engine, USER, profile)
     assert [row["story_id"] for row in rows if matches(row, profile)] == ["kr-low", "kr-high"]
-    app = AppTest.from_function(dashboard_entrypoint, default_timeout=30)
+    app = native_layout(AppTest.from_function(dashboard_entrypoint, default_timeout=30))
     app.query_params["page"] = "Cập nhật của tôi"
     app.run()
     assert not app.exception and "Phù hợp với bạn" not in [item.value for item in app.subheader]
@@ -224,7 +223,7 @@ def test_profile_setup_acceptance_and_delete_in_dashboard(engine, monkeypatch, t
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.query_params["page"] = "Cập nhật của tôi"
     app.run().text_input(key="chat_user").set_value(USER).run()
     next(button for button in app.button if button.label == "Thiết lập hồ sơ").click().run()

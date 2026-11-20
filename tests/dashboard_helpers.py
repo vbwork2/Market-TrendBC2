@@ -33,3 +33,16 @@ def select_news_row(app: AppTest, index: int = 0) -> AppTest:
     assert table_key and table_key.startswith("reader-table-")
     app.session_state[table_key] = {"selection": {"rows": [index], "columns": [], "cells": []}}
     return app.run()
+
+
+def native_layout(app: AppTest) -> AppTest:
+    """Open the older Streamlit layout, whose sidebar and page views these tests drive."""
+    app.query_params["layout"] = "native"
+    return app
+
+
+def native_app() -> AppTest:
+    from pathlib import Path
+
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    return native_layout(app)

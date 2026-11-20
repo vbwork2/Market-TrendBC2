@@ -1,12 +1,10 @@
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
-from dashboard_helpers import choose_page
+from dashboard_helpers import choose_page, native_app
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
-from streamlit.testing.v1 import AppTest
 from test_process import TEXT, VerifiedLLM, process, seed
 
 from bc02.adapters.clients import FakeLLMClient
@@ -111,7 +109,7 @@ def test_publication_filter_shows_checks_and_effective_period_for_selected_run(
         session.commit()
 
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Kiểm tra xuất bản")
     picker = app.selectbox(key="publication_period")
     assert picker.options == [
@@ -175,7 +173,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(
         session.commit()
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.query_params["page"] = "Giới thiệu"
     app.run()
     assert not app.exception
@@ -246,7 +244,7 @@ def test_processing_page_lists_held_reasons_without_changing_gate(engine, monkey
     process(engine, llm=FakeLLMClient())
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Xử lý AI")
     assert not app.exception
     tables = [element.value.to_string() for element in app.dataframe]

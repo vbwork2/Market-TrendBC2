@@ -270,3 +270,26 @@ def test_topic_counts_link_the_versions_that_contributed(corpus):
     )
     expected = next(case["expectedOutput"] for case in CASES if case["id"] == "R01")
     assert {link for row in record.sources for link in row["links"]} == set(expected["citations"])
+
+
+def test_agent_repairs_a_grounded_answer_that_omits_a_requested_part(engine, monkeypatch, corpus):
+    from bc02.chat import agent
+
+    monkeypatch.setattr(agent, "readout", lambda *args: [])
+
+    class CoverageAgent(ScriptedAgent):
+        def request(self, prompt, schema, stage, max_output_tokens=None):
+            result = super().request(prompt, schema, stage, max_output_tokens)
+            if stage == "chat_verification" and len(self.verified) == 1:
+                result["missing_parts"] = ["Include the count for each country."]
+            return result
+
+    model = CoverageAgent(
+        [],
+        answers=[say("Có 2 tin."), say("Có 2 tin, gồm 1 tin Việt Nam và 1 tin Hàn Quốc.")],
+    )
+    question = next(case["input"]["question"] for case in CASES if case["id"] == "H05")
+    reply = ask_golden(engine, monkeypatch, corpus, model, question)
+    assert "1 tin Việt Nam và 1 tin Hàn Quốc" in reply.text
+    assert len(model.verified) == 2
+    assert "Include the count for each country." in model.calls[-2][1]

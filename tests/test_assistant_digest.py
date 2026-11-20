@@ -115,7 +115,9 @@ def open_overview(engine, monkeypatch, tmp_path, config) -> AppTest:
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
-    return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app.query_params["layout"] = "native"
+    return app
 
 
 def test_start_page_is_quick_overview_and_about_restores_the_old_start(
@@ -212,4 +214,4 @@ def test_quick_overview_shows_hot_stories_in_source_order_and_only_published_fie
     assert {item.label: item.value for item in app.metric}["Quốc gia có tin"] == "1"
     captions = [item.value for item in app.caption]
     assert "Mức bằng chứng: E3 Chính thức (Có nguồn từ cơ quan công quyền)" in captions
-    assert "Cần kiểm tra · Thiếu đơn vị" in captions
+    assert "Tiêu điểm · Thiếu đơn vị" in captions

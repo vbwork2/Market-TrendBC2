@@ -65,7 +65,7 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
     select_news_row(app)
     cards = [item.value for item in app.get("html") if 'class="story-card-summary"' in item.value]
     assert cards and all('class="story-card-score"' in card for card in cards)
-    assert any('class="story-card-flag"' in card for card in cards)
+    assert any('class="story-card-flag"' in card and ">Tiêu điểm<" in card for card in cards)
     assert any(item.proto.popover.label == "Chi tiết" for item in app.get("popover"))
     assert any(item.proto.label == "Nguồn" for item in app.get("link_button"))
     app.text_input(key="reviewer_name").set_value("reviewer").run()
@@ -73,7 +73,7 @@ def test_nine_pages_filters_and_feedback(tmp_path, monkeypatch) -> None:
     assert any(item.value.startswith("Đã ghi nhận:") for item in app.caption)
     text = " ".join(item.value for item in app.markdown)
     assert "Ngày thu thập" in text and "Số nguồn độc lập" in text
-    assert any("Cần kiểm tra:" in item.value for item in app.warning)
+    assert any("Tiêu điểm:" in item.value for item in app.warning)
     choose_page(app, "Vận hành")
     assert "Tổng hợp theo luồng thu thập" not in [item.value for item in app.subheader]
     app.session_state["operations_tab"] = "Nhật ký"

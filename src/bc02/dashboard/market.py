@@ -67,7 +67,7 @@ def table_rows(facts: list[Row], *, show_entities: bool = True) -> list[dict[str
             "Tin": fact["title"],
             "Kỳ": week_range(fact["week"]),
             "Nguồn": fact["url"],
-            "Cần kiểm tra": "Có" if fact["flagged"] or fact["incomplete"] else "",
+            "Tiêu điểm": "Có" if fact["flagged"] or fact["incomplete"] else "",
             "Mức bằng chứng": fact["evidence"],
         }
         for fact in facts
@@ -91,7 +91,7 @@ def change_rows(changes: list[Row]) -> list[dict[str, Any]]:
             "Chiều": change["direction"] or "Không so sánh số",
             "Nguồn mới": change["row"]["links"][0] if change["row"]["links"] else "",
             "Mức bằng chứng": evidence_text(change["row"]),
-            "Cần kiểm tra": "Có" if change["row"]["flags"] else "",
+            "Tiêu điểm": "Có" if change["row"]["flags"] else "",
         }
         for change in changes
     ]
@@ -112,7 +112,8 @@ def signal_card(
             f"{item['country']} · Tuần {week_range(item['week'])}"
         )
         st.text(item["headline"])
-        details = [f"Độ chắc: {item['certainty']}", f"Mức bằng chứng: {item['evidence']}"]
+        certainty = "Tiêu điểm" if item["certainty"] == "Cần kiểm tra" else item["certainty"]
+        details = [f"Độ chắc: {certainty}", f"Mức bằng chứng: {item['evidence']}"]
         if item["roles"]:
             details.append("Nhóm nguồn: " + ", ".join(item["roles"]))
         if item["gap"]:

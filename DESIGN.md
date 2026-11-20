@@ -121,11 +121,30 @@ components:
 
 ## Tổng quan
 
-BC02 dùng khung Inset mặc định của Shadcn Admin với lề 8px, góc 14px và bóng
-nhẹ. Thanh đầu trang cao 64px, có nút điều khiển thanh bên 28px và ô tìm trang.
-Workspace dùng bảy trang đọc và hai trang quản trị theo mockup được duyệt ngày
-20/11/2026. Trang có nhiều mục dùng bộ chọn ngay dưới tiêu đề. Mục Tổng quan kỳ
-đặt hàng KPI trước biểu đồ và danh sách tin nổi bật.
+Workspace mặc định chạy bố cục trong artifact **BC02 Tổng quan mới** được duyệt
+ngày 20/11/2026. Thanh bên bám viewport, rộng 252 px ở 1440 px và 272 px từ
+1600 px. Tiêu đề dùng Inter 30 px/800 với dải màu 56 × 4 px bên dưới. Bảng
+Số liệu chủ lực và Nhận định kỳ bo góc 20 px, còn panel nội dung bo 18 px. Cụm
+chỉ số đặt thẻ chủ đề nổi bật bên trái và các số liệu phụ theo lưới bên phải.
+Các khung này dùng markup và CSS của artifact, được đóng gói trong Streamlit
+Components. [Mockup đã duyệt](https://claude.ai/artifact/NT2Tmm57tk5fU29DBVUb2V)
+
+Tùy chọn Sáng, Tự động và Tối ở đầu workspace. Bộ chọn Tuần áp dụng cho
+Tổng quan, Xu hướng, Thị trường, Của tôi và Báo cáo. Các bảng, biểu đồ, nhận
+định và liên kết nguồn lấy từ snapshot đã xuất bản. Nút mở hồ sơ, gửi câu hỏi,
+tải báo cáo hoặc vận hành mở luồng Streamlit tương ứng ngay trong workspace.
+Thanh bên khi đó cố định theo viewport. Nội dung Streamlit nằm dưới tiêu đề trang,
+lùi vào bằng bề rộng thanh bên (`--aw-side`, mặc định `--aw-side-default`
+252 px) và rộng tối đa `--aw-main-width` 1480 px. Trang Hỏi đáp đặt ô nhập ở
+chân khung hội thoại và cuộn lời thoại trong khung.
+Lớp `.aw-mode` được phát trước mọi nội dung để ẩn thanh bên và đầu trang
+Streamlit ngay từ khung hình đầu. Khi workspace chưa mount, trang phủ nền và vòng
+tải. Vận hành hệ thống xếp các mục quản trị nối tiếp, mỗi mục có tiêu đề
+`.aw-section-head` (18 px) và đường kẻ phân cách.
+
+Bố cục `?layout=native` dùng khung Inset của Shadcn Admin với lề 8px,
+góc 14px và bóng nhẹ. Thanh đầu trang cao 64px, có nút điều khiển thanh bên
+28px và ô tìm trang. Mục Tổng quan kỳ đặt hàng KPI trước biểu đồ và tin nổi bật.
 Đo Dashboard, Tasks và thanh bên trên Chrome ở 1440px và 390px ngày 19/11/2026.
 Mã nguồn MIT được đối chiếu ở commit `e16c87f`. [Demo Shadcn Admin](https://shadcn-admin.netlify.app/),
 [mã nguồn tham chiếu](https://github.com/satnaing/shadcn-admin/tree/e16c87f).
@@ -177,7 +196,7 @@ trang phía dưới. Thứ tự, nhãn và dữ liệu trên thẻ theo nghiệp
 | Biểu đồ | `scope_chart` đặt cột số tin theo scope bên trái danh sách xếp hạng. Các biểu đồ đọc token qua `design_color`. Đường xu hướng có nét phân biệt và điểm theo kỳ, kèm bảng chi tiết. |
 | Báo cáo | Panel kỳ, KPI và nút tải dùng snapshot đã xuất bản. Trạng thái giao định kỳ đọc ledger và ghi rõ tuần, kênh và quan hệ với snapshot xem trước. |
 | Workspace chủ đề | Thẻ thay đổi và mốc tin dùng chung viền, panel và metadata dạng chữ. Luồng thông tin và Số liệu thị trường tiếp tục cung cấp bảng dữ liệu và liên kết đối chiếu. |
-| Hỏi đáp và trợ lý cá nhân | Thread giới hạn 760px và composer dùng bo 24px. Các khối Phù hợp với bạn, Tình hình hiện tại và nhãn Mới dùng role nhấn và role màu chủ đạo. |
+| Hỏi đáp và trợ lý cá nhân | Khung Hỏi đáp theo mockup, với đầu khung Trợ lý Market Trends, bong bóng gradient, thẻ nguồn và ô nhập ở chân khung. Luồng hội thoại cuộn trong cột rộng tối đa 780 px. Các khối Phù hợp với bạn, Tình hình hiện tại và nhãn Mới dùng role nhấn và role màu chủ đạo. |
 | Bản tổng hợp | Trình sửa bản nháp dùng panel và các expander gốc. |
 
 ## Responsive và khả năng tiếp cận
@@ -202,6 +221,9 @@ quản lý vẫn chịu giới hạn của phiên bản framework đang cài.
 - Dùng [dashboard.css](design-system/dashboard.css) cho công thức thành phần. Ưu tiên
   widget gốc hoặc lớp từ `key` của container. Khi cần định kiểu cấu trúc Streamlit,
   kiểm tra lại bằng trình duyệt sau mỗi lần nâng phiên bản.
+- So bố cục workspace với artifact ở các chiều rộng 1440 px và 390 px. Màu nền,
+  kiểu điều hướng, khoảng cách và hình học của biểu đồ thuộc
+  [CSS của workspace](design-system/artifact-workspace.css).
 - Mở [preview.html](design-system/preview.html) để đối chiếu các thành phần. Các số
   và nội dung tại preview là mẫu kiểm tra kiểu hiển thị. Ảnh chụp từ ứng dụng
   được kiểm tra riêng bằng DB test và client giả.
@@ -211,5 +233,6 @@ quản lý vẫn chịu giới hạn của phiên bản framework đang cài.
   320×64 có chữ. Màu thương hiệu: hồng #F43F5E → đào #FDA481 (chăm sóc), mực #0F172A →
   xanh ngọc #0D9488 (dữ liệu).
   Biểu tượng trợ lý (`assistant-mark.svg`, bản đầy đủ `assistant-logo.svg`, người dùng cung cấp
-  ngày 20/11/2026) dùng cho trang Hỏi đáp: ba cột chuyển động khi đang tìm và stream câu trả lời,
-  đứng yên khi xong; tắt chuyển động khi người dùng chọn giảm chuyển động.
+  ngày 20/11/2026) dùng cho trang Hỏi đáp. Ba cột chuyển động ở lời chào, lúc
+  tra cứu và khi hiện dần câu trả lời đã kiểm chứng. Thẻ trả lời hoàn chỉnh dùng
+  biểu tượng tĩnh. Khi chọn giảm chuyển động, câu trả lời hiện đầy đủ sau khi hoàn tất.

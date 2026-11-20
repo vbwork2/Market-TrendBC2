@@ -1116,6 +1116,18 @@
         "unit": "px"
       }
     },
+    "aw-side-default": {
+      "$value": {
+        "value": 252,
+        "unit": "px"
+      }
+    },
+    "aw-main-width": {
+      "$value": {
+        "value": 1480,
+        "unit": "px"
+      }
+    },
     "story-card-width": {
       "$value": {
         "value": 292,

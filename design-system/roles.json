@@ -254,6 +254,8 @@
     "button-height": 36,
     "button-height-compact": 36,
     "chat-width": 760,
+    "aw-side-default": 252,
+    "aw-main-width": 1480,
     "story-card-width": 292,
     "sidebar-rail-width": 64,
     "sidebar-mobile-width": 288,

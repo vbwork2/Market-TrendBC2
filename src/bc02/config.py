@@ -314,7 +314,7 @@ class DashboardSettings(StrictModel):
 
 class ChatAgentSettings(StrictModel):
     enabled: bool = False
-    prompt_version: str = Field(default="chat-agent-v3", min_length=1)
+    prompt_version: str = Field(default="chat-agent-v6", min_length=1)
     max_tool_calls: int = Field(default=6, ge=1, le=6)
     max_tool_chars: int = Field(default=6000, ge=500, le=20000)
 
@@ -344,7 +344,7 @@ class ChatbotSettings(StrictModel):
     history_days: int = Field(gt=0)
     max_memories_per_user: int = Field(ge=0)
     max_memory_chars: int = Field(gt=0)
-    refusal_patterns: dict[Literal["medical", "strategy", "full_text"], list[str]]
+    refusal_patterns: dict[Literal["medical", "strategy", "full_text", "unpublished"], list[str]]
     advice_patterns: list[str]
     memory_blocked_patterns: list[str]
     # Words that mark a fact lookup question per Fact.kind (15/11/2026, assumption).

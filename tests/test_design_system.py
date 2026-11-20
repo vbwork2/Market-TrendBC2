@@ -17,6 +17,8 @@ def test_styles_embed_local_fonts_and_resolve_every_custom_property(monkeypatch,
     assert "data:font/woff2;base64," in styles
     assert "https://" not in re.sub(r"/\*.*?\*/", "", styles, flags=re.S)
     assert "url(fonts/" not in styles
+    # st.html sanitizes its body; any tag-like text inside the CSS drops the whole stylesheet.
+    assert not re.search(r"<[A-Za-z/!]", styles.removeprefix("<style>").removesuffix("</style>"))
     definitions = set(re.findall(r"(--[\w-]+)\s*:", styles))
     references = set(re.findall(r"var\((--[\w-]+)", styles))
     assert references <= definitions
@@ -95,7 +97,13 @@ def test_wheel_manifest_includes_every_runtime_asset():
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     assets = project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
     assets_used = ("tokens.css", "dashboard.css", "fonts.css", "fonts", "brand-mark.svg")
-    assets_used += ("logo.svg",)
+    assets_used += (
+        "logo.svg",
+        "assistant-mark.svg",
+        "artifact-workspace.html",
+        "artifact-workspace.css",
+        "artifact-workspace.js",
+    )
     for filename in assets_used:
         source = f"design-system/{filename}"
         assert Path(source).exists()

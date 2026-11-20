@@ -4,11 +4,37 @@
 
 1. Mở **Cập nhật của tôi**. Xem kỳ và giờ xuất bản của từng scope, sau đó chọn **Xem tất cả cập nhật** hoặc mở **Chủ đề** để tìm và theo dõi. Khi một scope bị giữ, trang hiển thị kỳ đang dùng của scope đó.
 2. Chọn **Xem diễn biến**, mở **Bằng chứng** rồi dùng **Mở bằng chứng** để đối chiếu bài gốc. Trong hồ sơ có thể chọn hai kỳ để xem mốc tin và phần thay đổi. Thời điểm bài đăng và thời điểm phát hiện có nhãn riêng.
-3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Hỏi đáp** giữ bố cục ngày 13/11 (nhập tên người dùng, nút tùy chọn, memory, chỉ mục). Khung **Phạm vi hỏi đáp** trên đầu luồng chat cho biết chủ đề, scope, quốc gia và kỳ; câu gợi ý là một nút, chỉ gửi khi bấm. **Bỏ phạm vi** hoặc **Cuộc trò chuyện mới** quay về hỏi đáp thường có memory. Có thể đặt phạm vi trong nút tùy chọn. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
+3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Hỏi đáp** dùng tên người dùng để mở tùy chọn, memory và chỉ mục. Khung **Phạm vi hỏi đáp** trên đầu luồng chat cho biết chủ đề, scope, quốc gia và kỳ. Bấm câu hỏi gợi ý để gửi. **Bỏ phạm vi** hoặc **Cuộc trò chuyện mới** quay về hỏi đáp thường có memory. Có thể đặt phạm vi trong nút tùy chọn. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
 4. Mở **Số liệu thị trường** để xem giá, quy mô, chính sách, dịch vụ đã kiểm chứng theo loại và quốc gia, ma trận độ phủ và link nguồn. Chọn một dòng để thêm vào bản tổng hợp hoặc hỏi tiếp. Trong hồ sơ chủ đề, tab **Luồng thông tin** cho biết nhóm nguồn nào đăng trước, tin đi qua những trang và ngôn ngữ nào. Vai trò nguồn cấu hình trong `config/discourse.yaml`. Chi tiết ở [giá trị sản phẩm đợt 2](product_value_v2.md).
 5. Chọn **Thêm vào bản tổng hợp** trên thẻ cập nhật hoặc mốc tin. Trong **Báo cáo → Bản tổng hợp**, đổi thứ tự, bỏ mục, thêm ghi chú riêng và tải Markdown UTF-8. Mục **Báo cáo** cùng trang có Excel bốn sheet, email xem trước, mục Điều đáng chú ý và phần Chủ đề và thay đổi trong kỳ.
 
 Khi bật workspace chủ đề, thanh bên có bảy trang trong nhóm **Đọc thị trường** gồm **Tổng quan**, **Của tôi**, **Xu hướng**, **Thị trường**, **Tin & nguồn**, **Hỏi đáp** và **Báo cáo**. Nhóm **Quản trị** có **Luồng thông tin** và **Vận hành hệ thống**. Chọn mục ngay dưới tiêu đề trang để mở từng chức năng. **Hồ sơ của tôi** và **Rà soát diễn ngôn** xuất hiện khi bật trong cấu hình. Link `?page=` mở trực tiếp chức năng tương ứng. **Tổng quan → Tổng quan nhanh** là mục mở đầu theo cấu hình hiện tại.
+
+Mọi trang mở trong workspace theo artifact đã duyệt, kể cả link `?page=` cũ.
+Thanh bên và đầu trang Streamlit cũ không còn hiện, kể cả lúc tải trang. Chọn
+tuần, chủ đề, chỉ số hoặc dòng tin để cập nhật các bảng và mở ngăn chi tiết.
+Trang cần thao tác Streamlit hiện nội dung đó ngay dưới tiêu đề trang của
+workspace. Ví dụ là hỏi chatbot, tải Excel và email, lưu hồ sơ, theo dõi chủ đề
+hay chạy pipeline. **Báo cáo** giữ phần đọc kỳ ở trên, phần tải tệp và email ở
+dưới. **Bản tổng hợp**, **Cập nhật của tôi**, **Hồ sơ của tôi** và **Chủ đề**
+có nút quay lại trang mẹ.
+
+**Hỏi đáp** mở thẳng cuộc trò chuyện trong giao diện của mockup. Ô nhập ở chân
+khung dùng cho cả câu đầu và các câu tiếp theo. Trong khi AI tìm và kiểm chứng,
+trang hiển thị bước đang chạy. Câu trả lời đã kiểm chứng hiện dần rồi hiển thị
+thẻ nguồn. Nếu bạn gửi trước khi nhập tên, câu hỏi
+chờ bên ô **Người dùng** rồi tự gửi khi nhập tên. Câu hỏi đã gửi từ ngăn chi
+tiết tin cũng được xử lý theo luồng này.
+Bốn gợi ý mở đầu lấy nguyên văn các ca `a04`, `a12`, `a14` và `a05` trong bộ
+golden 49 câu. Lượt đánh giá ngày 12/11/2026 trả lời các ca này và dẫn đúng
+nguồn đã xuất bản. [Kết quả đánh giá chatbot](chatbot_rag_research.md)
+**Vận hành hệ thống** là một trang gồm đủ chức năng trước đây: Vận hành (chạy
+pipeline, tiến độ, theo dõi thị trường, nhật ký), Thu thập dữ liệu, Kho bài đã
+cào, Xử lý AI, Kiểm tra xuất bản, Rà soát diễn ngôn khi bật và Giới thiệu.
+Hàng nút dưới tiêu đề cuộn tới từng mục. Link cũ tới từng trang quản trị mở
+trang này và cuộn tới mục tương ứng. Mở trang không chạy job nào.
+Thêm `?layout=native` vào đường dẫn để mở bố cục Streamlit cũ khi cần đối chiếu.
+[Mockup đã duyệt](https://claude.ai/artifact/NT2Tmm57tk5fU29DBVUb2V)
 
 Trên desktop, bấm **Thu gọn** cạnh đường dẫn ở đầu trang để chuyển thanh bên
 thành dải điều hướng hẹp. Rê chuột lên từng nút để đọc tên trang đầy đủ. Nút
@@ -41,7 +67,7 @@ Bật `dashboard.personal_assistant` trong `config/pipeline.yaml` cùng với `d
 3. Sau 5 sự kiện trong 30 ngày cùng scope, quốc gia hoặc loại số liệu ngoài hồ sơ, tab **Hồ sơ của tôi** hiện một nút gợi ý tương ứng. Chọn nút để thêm vào hồ sơ. Các sự kiện gồm mở hồ sơ chủ đề, mở thẻ bằng chứng, thêm tin vào bản tổng hợp và theo dõi chủ đề.
 4. Mở **Xóa dữ liệu cá nhân**, xác nhận rồi bấm **Xóa dữ liệu** để xóa các bản ghi trợ lý của tên đang dùng. Hỏi đáp tiếp tục quản lý memory trong phần tùy chọn của trang.
 
-Chatbot dùng scope, quốc gia và loại số liệu quan tâm trong khối memory của bước định tuyến (`chat-v7`). Lịch dọn hằng ngày của scheduler áp dụng thời hạn cho các sự kiện và câu hỏi. Quyết định lưu trữ nằm trong [sổ quyết định](open_decisions.md#quyết-định-đã-chốt).
+Chatbot dùng scope, quốc gia và loại số liệu quan tâm trong khối memory của bước định tuyến. Lịch dọn hằng ngày của scheduler áp dụng thời hạn cho các sự kiện và câu hỏi. Quyết định lưu trữ nằm trong [sổ quyết định](open_decisions.md#quyết-định-đã-chốt).
 
 Để rollback, đặt `dashboard.personal_assistant: false` và `assistant.summary.enabled: false`, rồi khởi động lại. Giữ migration `0010` để bảo toàn dữ liệu đã lưu.
 
@@ -64,7 +90,7 @@ Chrome fixture kiểm tra trang hồ sơ ở 1440, 1024 và 390 px, cả sáng v
 
 - **Tổng quan nhanh** đọc kỳ đã xuất bản gần nhất của từng scope. Số liệu mới đếm các khóa scope, quốc gia, loại, thực thể và đơn vị lần đầu xuất hiện. **Đang được nhắc nhiều** mặc định lấy tối đa 5 tin trong 7 ngày lịch tính đến ngày chốt kỳ theo múi giờ báo cáo. Thứ tự dựa trên số nhóm nguồn, số nguồn độc lập và ngày đăng.
 - Khi bật `dashboard.personal_assistant` và đã nhập tên, trang đầu tiên trong hai trang **Tổng quan nhanh** và **Cập nhật của tôi** ghi lượt ghé một lần trong phiên. Nếu vắng ít nhất 12 giờ theo cấu hình mặc định, khối cập nhật thống kê tin mới và số liệu đổi qua các kỳ đã bỏ lỡ. Hồ sơ lọc danh sách mục đáng chú ý. **Đã xem** ẩn khối ở cả hai trang trong phiên. Kỳ cũ thiếu giờ xuất bản hiển thị nhãn **Theo tuần kỳ**.
-- Mức bằng chứng E0–E4 được tính từ metadata của tin đã xuất bản. Nhãn và lý do hiển thị trên thẻ, số liệu và trích dẫn chatbot. Cờ **Cần kiểm tra** vẫn hiện riêng. Quy tắc ở [I2](intelligence_implementation_instructions.md#33-i2-mức-bằng-chứng).
+- Mức bằng chứng E0–E4 được tính từ metadata của tin đã xuất bản. Nhãn và lý do hiển thị trên thẻ, số liệu và trích dẫn chatbot. Cờ rà soát hiển thị riêng với nhãn **Tiêu điểm** trên dashboard. Quy tắc ở [I2](intelligence_implementation_instructions.md#33-i2-mức-bằng-chứng).
 - Đặt `dashboard.start_page: about` để mở **Giới thiệu** khi bắt đầu phiên. Đặt `dashboard.personal_assistant: false` để tắt khối cập nhật cá nhân. [Bảng theo dõi hai kỳ pilot](mvp_status.md#theo-dõi-hai-kỳ-pilot).
 
 Tóm tắt thị trường tuần qua cần bản đã kiểm chứng từ I6. Khối cập nhật đếm câu hỏi đã có câu trả lời kể từ A4.
@@ -106,7 +132,8 @@ Tóm tắt thị trường tuần qua cần bản đã kiểm chứng từ I6. K
 - **Tình hình hiện tại** hiện ở tab Diễn biến của hồ sơ chủ đề khi bật `assistant.summary.enabled`. Mỗi câu trỏ về phiên bản tin đã publish. Nếu kỳ mới lỗi kiểm chứng, hồ sơ dùng bản đạt gần nhất và hiện tuần của bản đó. Người dùng đã nhập tên có dấu đọc để phân biệt câu có nguồn mới. Hạn mức riêng của A3 là 0,50 USD cho một lượt tóm tắt.
 - **Tóm tắt thị trường tuần qua** hiện trên Tổng quan nhanh và trong báo cáo có đúng bộ snapshot của kỳ. Hạn mức là 0,30 USD. Lỗi hoặc cạn ngân sách hiện tại trang **Vận hành**. Báo cáo vẫn tạo được. Trong Docker Compose, worker đọc file theo dõi chủ đề qua volume dashboard gắn chỉ đọc để ưu tiên các chủ đề đang theo dõi.
 - Excel giữ thứ tự cột BRD, thêm Mức bằng chứng vào cuối Danh sách tin, thêm Thực thể chuẩn và Mức bằng chứng ở Số liệu thị trường, và thêm sheet Thực thể. Email dùng cùng snapshot và có **Nên tìm hiểu thêm** khi code phát hiện khoảng trống hoặc mâu thuẫn. `delivery.outbox_only: true` giữ giao báo cáo pilot trong outbox.
-- `chatbot.agent.enabled` mặc định tắt. Khi bật, chatbot tra cứu bằng 12 hàm chỉ đọc, kiểm câu trả lời và ghi tên công cụ, ID context và chi phí vào audit. Hạn mức 6 lần gọi công cụ, 8 lượt model, 0,10 USD mỗi câu và 3 USD/ngày. Router mặc định dùng `chat-v7`, agent dùng `chat-agent-v3`.
+- `chatbot.agent.enabled` mặc định tắt. Khi bật, chatbot tra cứu bằng 12 hàm chỉ đọc, kiểm câu trả lời và ghi tên công cụ, ID context và chi phí vào audit. Hạn mức 6 lần gọi công cụ, 8 lượt model, 0,10 USD mỗi câu và 3 USD/ngày. Router mặc định dùng `chat-v8`, agent dùng `chat-agent-v6`.
+- Cả hai chế độ kiểm tra từng câu theo nguồn đã dẫn và rà các ý được hỏi mà dữ liệu còn có thể trả lời. Lượt sửa giữ nội dung đã kiểm chứng nếu bản sửa kém hơn. Khi nguồn thiếu dữ kiện cụ thể như đơn vị hoặc thời điểm, câu trả lời nêu ngay chỗ thiếu. Dòng nhắc AI hiển thị một lần dưới ô nhập Hỏi đáp.
 - Đã kiểm tra ca từ chối y khoa và chiến lược, công cụ lạ, tham số sai, giới hạn lượt/ký tự/chi phí, loại snapshot bị gate giữ, prompt injection và audit bằng client giả. Phần đối chiếu groundedness và trích dẫn giữa hai chế độ vẫn chờ chạy golden set và 30 câu pilot đã che PII. Workspace có golden set 49 câu và đang thiếu mẫu 30 câu pilot đã gán nhãn.
 - Ngày 20/11, `chat-agent-v2` đạt 10/32 câu golden, tăng từ 6/32 ở v1. V2 báo tên trường và mã lỗi khi tham số sai, đồng thời tính chênh lệch cho hai giá trị nguyên cùng đơn vị. V3 lấy bằng chứng ban đầu từ snapshot đã xuất bản trước khi hỏi model có cần gọi thêm công cụ. Câu có kỳ xác định chỉ dùng các tuần được nêu. Ngày thiếu năm dùng năm được ghi trong cùng nhóm ngày hoặc năm theo mốc hỏi. Câu hỏi về kỳ trống dừng trước khi gọi model. Số đếm theo chủ đề kèm link của các tin đã được đếm, giới hạn theo `chunk_top_k`.
 - V3 đạt 17/32 câu, 11 một phần và 4 sai trên đúng bộ giả lập và model của v2. Hai ca so giá qua kỳ và hỏi kỳ trống đạt. Chi phí giảm từ 0,0581 USD xuống 0,0347 USD. Kết quả chấm từng ca lưu cục bộ ở `data/validation-20261120/golden-agent-v3-20261120-ket-qua.md`. Còn chờ đối chiếu với router và tập pilot có nhãn người.

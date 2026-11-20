@@ -4,13 +4,11 @@ import json
 import re
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
-from dashboard_helpers import choose_page
+from dashboard_helpers import choose_page, native_app
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_process import VerifiedLLM, seed
 
 from bc02.config import load_config
@@ -268,7 +266,7 @@ def test_scope_filter_and_limit_apply_after_screening_and_stale_rules_are_hidden
 def test_filter_button_runs_offline_and_default_view_shows_only_candidates(engine, monkeypatch):
     seed(engine)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Thu thập dữ liệu")
     app.button(key="filter_collected").click().run()
     assert not app.exception

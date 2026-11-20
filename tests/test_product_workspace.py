@@ -2,13 +2,11 @@
 
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from dashboard_helpers import active_view, choose_page
+from dashboard_helpers import active_view, choose_page, native_app
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_chat import QUESTION, ScriptedModel
 from test_process import VerifiedLLM, seed
 
@@ -242,7 +240,7 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     choose_page(app.run(), "Tổng quan kỳ")
     # 20/11/2026: 7 reading pages and the admin group; older pages are views inside them.
     assert app.sidebar.radio(key="navigation").options == [
@@ -287,7 +285,7 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     app.segmented_control(key="views-Bản tổng hợp").set_value("Báo cáo").run()
     assert not app.exception and active_view(app) == "Báo cáo"
     assert any(item.label == "Chủ đề và thay đổi trong kỳ" for item in app.expander)
-    legacy = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    legacy = native_app()
     legacy.query_params["page"] = "Báo cáo"
     legacy.run()
     assert not legacy.exception and active_view(legacy) == "Báo cáo"
@@ -317,7 +315,7 @@ def open_workspace(engine, config, monkeypatch, tmp_path):
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
-    return AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    return native_app().run()
 
 
 def test_news_page_filters_by_stream_and_dimension_and_ranks_within_streams(

@@ -100,3 +100,16 @@ def historical_cutoff(question: str, timezone: str) -> datetime | None:
     except ValueError:
         return None
     return datetime.combine(value, time.max, ZoneInfo(timezone))
+
+
+def comparison_date(question: str) -> date | None:
+    match = re.search(
+        rf"\b(?:tại mốc|tại thời điểm|tính đến|vào ngày)\s+({DATE_TEXT})\b",
+        question.casefold(),
+    )
+    if not match:
+        return None
+    try:
+        return _parse_date(match[1])
+    except ValueError:
+        return None

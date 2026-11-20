@@ -183,7 +183,7 @@ def test_agent_validates_caps_and_escapes_injected_tool_data(agent_data):
         ["INSERT", "INTO", "chat_messages"],
         ["UPDATE", "chat_sessions", "SET"],
     ]
-    assert log.prompt_version == "chat-agent-v3"
+    assert log.prompt_version == config.pipeline.chatbot.agent.prompt_version
     assert log.payload["tools"] == ["unknown", "get_story", "get_story", "get_story"]
     assert log.payload["tool_calls"] == 4
     assert log.cost == pytest.approx(0.008)

@@ -4,15 +4,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from email import policy
 from email.parser import BytesParser
 from io import BytesIO
-from pathlib import Path
 
 import httpx
 import pytest
-from dashboard_helpers import choose_page, page_actions, select_news_row
+from dashboard_helpers import choose_page, native_app, page_actions, select_news_row
 from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_collect import ARTICLE, feed, setup
 from test_process import SCOPES, VerifiedLLM, process, seed
 
@@ -116,7 +114,7 @@ def offline_workflow(tmp_path, monkeypatch, streams=4):
 def test_web_button_runs_collection_ai_gate_download_and_feedback(engine, tmp_path, monkeypatch):
     offline_workflow(tmp_path, monkeypatch, streams=3)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Vận hành")
     assert not app.button(key="start_workflow").disabled
     app.button(key="start_workflow").click().run()
@@ -159,7 +157,7 @@ def test_workflow_with_two_streams_is_held_and_has_no_report(engine, tmp_path, m
     with pytest.raises(ValueError, match="publish gate"):
         published_report(engine, config)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Vận hành")
     assert not app.exception
     assert sum("Bị giữ" in item.value for item in app.caption) == SCOPES
@@ -330,7 +328,7 @@ def test_report_selects_published_week_and_previews_same_email(engine, monkeypat
     )
 
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Báo cáo")
     selector = app.selectbox(key="report_week")
     assert f"Tuần {week_range(week)}" in selector.options
@@ -382,7 +380,7 @@ def test_reader_search_and_pagination_reset_after_filter(engine, monkeypatch):
     config.pipeline.dashboard.stories_per_page = 1
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app().run()
     choose_page(app, "Danh sách tin")
     app.selectbox[1].select(2).run()
     assert app.dataframe[0].value["Hạng"].tolist() == [2]

@@ -1,9 +1,11 @@
 """Strict, pure functions over the chatbot's already authorized published rows."""
 
 import re
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import groupby
 from typing import Any
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator
@@ -11,7 +13,7 @@ from pydantic import ConfigDict, Field, ValidationError, field_validator
 from bc02.adapters.clients import MISSING
 from bc02.assistant.market_summary import TREND_NOTE
 from bc02.assistant.market_summary import open_questions as report_questions
-from bc02.chat.context import ChatContext
+from bc02.chat.context import ChatContext, comparison_date
 from bc02.chat.facts import report_facts, scoped_packs
 from bc02.chat.index import story_text
 from bc02.chat.retrieval import bm25, ranked
@@ -24,6 +26,7 @@ from bc02.pipeline.insights import (
     first_sources,
     latest_versions,
     numeric,
+    observed_day,
     pathways,
     plain,
     report_signals,
@@ -127,6 +130,7 @@ class Record:
     data: Any
     sources: Rows = field(default_factory=list)
     story: bool = False
+    links: tuple[str, ...] = ()
 
 
 @dataclass
@@ -181,15 +185,18 @@ def _story(row: Row, *, detail: bool = False) -> Record:
         "evidence": evidence_text(row),
     }
     if detail:
+        sources = []
+        for step in trail_of(row)[:6]:
+            source = {key: step.get(key) for key in ("url", "published_at", "role", "host")}
+            published = observed_day(step)
+            source["publication_date"] = published.isoformat() if published else MISSING
+            sources.append(source)
         data.update(
             claims=row.get("claims", [])[:6],
             facts=row.get("facts", [])[:6],
             contradictions=row.get("contradictions", [])[:4],
-            sources=[
-                {key: step.get(key) for key in ("url", "published_at", "role", "host")}
-                for step in trail_of(row)[:6]
-            ]
-            or row["links"][:6],
+            sources=sources or row["links"][:6],
+            review_status="Cần kiểm tra" if row["flags"] else "",
         )
     return Record(data, [row], story=True)
 
@@ -460,12 +467,72 @@ def trend_counts(corpus: PublishedCorpus, args: Period) -> list[Record]:
                             "scope": pack.domain_id,
                             "topic": label,
                             "counts": counts[label],
+                            "total": sum(counts[label].values()),
                             "note": TREND_NOTE,
                         },
                         sources[: corpus.config.pipeline.chatbot.chunk_top_k],
                     )
                 )
     return result
+
+
+def _named_matches(rows: Rows, query: str, excluded: set[str]) -> Rows:
+    tokens = re.findall(r"\w+|[^\w\s]", query)
+    ignore = r"\b(?:" + "|".join(re.escape(value) for value in sorted(excluded) if value) + r")\b"
+    names = {
+        name.strip()
+        for title_case, group in groupby(
+            tokens, key=lambda word: word.isalpha() and word[0].isupper() and not word.isupper()
+        )
+        if title_case
+        for name in re.split(ignore, plain(" ".join(group)))
+        if len(name.split()) > 1
+    }
+    if not names:
+        return rows
+    matches = []
+    for row in rows:
+        label = plain(" ".join([row["title"], *(fact["entity"] for fact in row["facts"])]))
+        if any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", label) for name in names):
+            matches.append(row)
+    return matches or rows
+
+
+def _story_observations(
+    records: list[Record], corpus: PublishedCorpus, question: str, context: ChatContext
+) -> None:
+    query = plain(question)
+    reference = comparison_date(question) if re.search(r"\b(?:hieu luc|ap dung)\b", query) else None
+    weeks = set(context.weeks)
+    observed: dict[tuple[str, str, str, str], set[str]] = defaultdict(set)
+
+    def key(row: Row, fact: Row) -> tuple[str, str, str, str]:
+        return row["domain_id"], row["country"], fact["kind"], plain(fact["entity"])
+
+    if len(weeks) > 1:
+        for row in corpus.rows:
+            for fact in row["facts"]:
+                if fact["value"] != MISSING:
+                    observed[key(row, fact)].add(row["week"])
+    for record in records:
+        row = record.sources[0]
+        facts = []
+        for fact in record.data["facts"]:
+            item = fact.copy()
+            if len(weeks) > 1:
+                item["requested_weeks_without_verified_fact"] = sorted(
+                    weeks - observed[key(row, fact)]
+                )
+            if reference and fact["kind"] == "policy":
+                try:
+                    effective = date.fromisoformat(fact["as_of"])
+                except ValueError:
+                    pass
+                else:
+                    item["comparison_date"] = reference.isoformat()
+                    item["stated_date_reached"] = reference >= effective
+            facts.append(item)
+        record.data["facts"] = facts
 
 
 def initial_records(
@@ -495,14 +562,25 @@ def initial_records(
         )
         query = f"{query} {plain(previous)}"
     pool = corpus.rows if len(weeks) > 1 else latest_versions(corpus.rows)
+    excluded = {
+        plain(value) for value in [*corpus.names.values(), *(row["country"] for row in pool)]
+    }
+    candidates_pool = _named_matches(pool, question, excluded)
     candidates = _search(
-        pool,
+        candidates_pool,
         query,
         lambda row: plain(
             story_text(row) + " " + " ".join(fact["entity"] for fact in row["facts"])
         ),
     )[:4]
     records = [_story(row, detail=True) for row in candidates]
+    _story_observations(records, corpus, question, context)
+    if context.countries and weeks:
+        covered = {row["country"] for row in corpus.rows}
+        if missing := sorted(set(context.countries) - covered):
+            records.append(
+                Record({"report_weeks": list(weeks), "countries_without_published_rows": missing})
+            )
     if len(weeks) == 2 and re.search(r"\b(?:chenh lech|thay doi|tang|giam)\b", query):
         versions = {story_version(row) for row in candidates}
         computed = [

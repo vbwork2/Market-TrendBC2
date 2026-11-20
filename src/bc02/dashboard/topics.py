@@ -120,9 +120,7 @@ def sources(row: Row) -> None:
 
 
 def flags(row: Row) -> str:
-    return (
-        "Cần kiểm tra · " + " · ".join(row["flag_reasons"] or row["flags"]) if row["flags"] else ""
-    )
+    return "Tiêu điểm · " + " · ".join(row["flag_reasons"] or row["flags"]) if row["flags"] else ""
 
 
 def paginate[T](rows: list[T], key: str, size: int) -> list[T]:
@@ -468,7 +466,7 @@ def render_topic_summary(
                 st.caption("Mới")
             st.text(line["text"])
             if "conflict" in line.get("flags", []):
-                st.caption("Cần kiểm tra · Nguồn ghi các giá trị khác nhau")
+                st.caption("Tiêu điểm · Nguồn ghi các giá trị khác nhau")
             summary_links(line["links"])
         if dropped := summary.sentences[0].get("dropped"):
             st.caption(DROPPED_NOTE.format(count=dropped))

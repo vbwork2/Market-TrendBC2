@@ -3,10 +3,9 @@ from pathlib import Path
 
 import httpx
 import pytest
-from dashboard_helpers import choose_page
+from dashboard_helpers import choose_page, native_app
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_collect import handler, setup
 
 from bc02.config import load_config
@@ -25,7 +24,7 @@ from bc02.pipeline.collect import run_collection
 def test_demo_flag_cannot_enable_fixtures(engine, monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.run()
     assert not app.exception
     with Session(engine) as session:
@@ -145,7 +144,7 @@ def test_button_error_is_visible_without_exposing_exception(engine, monkeypatch)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("CONTACT_EMAIL", "operator@unit.invalid")
     monkeypatch.setattr(controls, "run_dashboard_collection", fail)
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     choose_page(app.run(), "Thu thập dữ liệu")
     app.button(key="start_collection").click().run()
     assert not app.exception and app.status[0].state == "error"
@@ -173,7 +172,7 @@ def test_live_button_keeps_result_and_displays_collected_metadata(engine, tmp_pa
 
     monkeypatch.setattr(controls, "run_collection", offline)
     # Only the HTTP transport is replaced; the dashboard uses the real collection pipeline.
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     choose_page(app.run(), "Thu thập dữ liệu")
     app.button(key="start_collection").click().run()
     assert not app.exception and app.status[0].state == "complete"

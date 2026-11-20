@@ -1,11 +1,8 @@
 """Market facts, information flow and chat helpers built from published snapshots only."""
 
-from pathlib import Path
-
-from dashboard_helpers import active_view, choose_page
+from dashboard_helpers import active_view, choose_page, native_app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_product_workspace import SCOPE, versions  # noqa: F401 - pytest fixture
 
 from bc02 import config as configuration
@@ -220,7 +217,7 @@ def test_market_page_and_flow_tab_render_published_facts(
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.query_params["page"] = "Số liệu thị trường"
     app.run()
     assert not app.exception and active_view(app) == "Số liệu thị trường"

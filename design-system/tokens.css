@@ -137,6 +137,8 @@
   --sidebar-item-gap: 4px;
   --content-width: 960px;
   --chat-width: 760px;
+  --aw-side-default: 252px;
+  --aw-main-width: 1480px;
   --toolbar-height: 64px;
   --pipeline-step-width: 140px;
   --metric-card-width: 152px;

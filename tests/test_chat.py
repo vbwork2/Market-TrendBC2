@@ -108,6 +108,8 @@ class ScriptedModel:
                     "problem": "none" if supported else "unsupported",
                 }
             )
+        if "missing_parts" in schema.model_fields:
+            return {"checks": result, "missing_parts": []}
         return {"checks": result}
 
     def stages(self) -> list[str]:
@@ -184,12 +186,12 @@ def test_index_holds_published_stories_only_and_reruns_safely(engine) -> None:
     assert held == {"stories": 0, "story_docs": 0, "chunks": 0, "articles_without_text": 0}
 
 
-def test_answer_cites_sources_and_carries_the_notice(published) -> None:
+def test_answer_cites_sources_without_a_repeated_notice(published) -> None:
     model = ScriptedModel()
     reply, session_id = chat(published, model)
     assert model.stages() == ["chat_route", "chat_answer", "chat_verification"]
     assert reply.intent == "article" and not reply.problems
-    assert "[1]" in reply.text and NOTICE in reply.text
+    assert "[1]" in reply.text and NOTICE not in reply.text
     assert reply.sources and reply.sources[0]["n"] == 1
     assert all(len(s.get("excerpt", "")) <= 240 for s in reply.sources)
     # One log row per answer: model, cost and context, but no question or answer text.
@@ -200,6 +202,44 @@ def test_answer_cites_sources_and_carries_the_notice(published) -> None:
     assert saved[0].payload["source_count"] == len(reply.sources)
     assert saved[0].payload["context"] and all("text" not in e for e in saved[0].payload["context"])
     assert QUESTION not in json.dumps(saved[0].payload, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("repair_supported", [True, False])
+def test_router_repairs_missing_requested_details_and_keeps_checked_content(
+    published, repair_supported
+) -> None:
+    first = "Một chuỗi dịch vụ công bố gói lưu trú mới."
+    detail = "Nguồn mô tả dịch vụ chăm sóc sau sinh."
+
+    class CoverageModel(ScriptedModel):
+        def request(self, prompt, schema, stage, max_output_tokens=None):
+            result = super().request(prompt, schema, stage, max_output_tokens)
+            if stage == "chat_verification" and len(self.verified) == 1:
+                result["missing_parts"] = ["Include the published care service details."]
+            return result
+
+    model = CoverageModel(answers=[say(first), say(first, detail)], checks=[True, repair_supported])
+    reply, _ = chat(published, model, question=f"{QUESTION} Gói có dịch vụ gì?")
+
+    assert model.verified == [[0], [0, 1]]
+    assert "Include the published care service details." in model.calls[-2][1]
+    assert first in reply.text
+    assert (detail in reply.text) is repair_supported
+
+
+def test_partial_answer_names_the_gap_without_repeating_a_generic_warning(published) -> None:
+    detail = "Nguồn chưa nêu thời điểm áp dụng của gói lưu trú. Cần kiểm tra."
+
+    def partial(ids):
+        return say("Nguồn mô tả một gói lưu trú mới.", detail)(ids) | {"missing_information": True}
+
+    reply, _ = chat(
+        published, ScriptedModel(answers=[partial]), question=f"{QUESTION} Gói áp dụng khi nào?"
+    )
+
+    assert detail in reply.text and reply.sources
+    assert "Dữ liệu đã xuất bản chưa đủ để trả lời đầy đủ" not in reply.text
+    assert NOTICE not in reply.text
 
 
 @pytest.mark.parametrize(
@@ -279,7 +319,7 @@ def test_unsupported_number_is_repaired_once_then_falls_back(published) -> None:
     reply, _ = chat(published, model)
     assert model.stages() == ["chat_route", "chat_answer", "chat_answer"]
     assert "999" in reply.problems[0] and reply.text.startswith(MISSING)
-    assert "Cần kiểm tra" in reply.text and NOTICE in reply.text
+    assert "Cần kiểm tra" in reply.text and NOTICE not in reply.text
     assert "999" not in reply.text
 
 
@@ -309,7 +349,7 @@ def test_sentences_that_still_fail_are_dropped_and_the_rest_kept(published) -> N
     assert model.stages().count("chat_verification") == 2
     assert good in reply.text and bad not in reply.text
     assert "Đã bỏ 1 câu" in reply.text and "Cần kiểm tra" in reply.text
-    assert not reply.text.startswith(MISSING) and NOTICE in reply.text
+    assert not reply.text.startswith(MISSING) and NOTICE not in reply.text
     assert reply.problems and "sentence 1" in reply.problems[0]
     assert store.answer_logs(published, session_id)[0].payload["dropped"] == [1]
     assert bad not in json.dumps(store.answer_logs(published, session_id)[0].payload)
@@ -522,6 +562,44 @@ def test_chat_page_is_locked_without_real_ai_settings(engine, monkeypatch) -> No
     assert not app.get("chat_input") and not app.text_input
 
 
+def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions(
+    published, monkeypatch
+) -> None:
+    from test_artifact_workspace import open_workspace
+
+    from bc02.dashboard import chat as page
+
+    model = ScriptedModel()
+    monkeypatch.setattr(page, "processing_blocker", lambda config: None)
+    monkeypatch.setattr(page, "live_chat_model", lambda config: model)
+    monkeypatch.setattr(page, "embedding_client", FakeEmbeddingClient)
+    monkeypatch.setattr(page, "TYPING_WORD_SECONDS", 0)
+    app = open_workspace(published, monkeypatch, "Hỏi đáp")
+
+    assert len(app.get("bidi_component")) == 1
+    assert {"chat-panel", "chat-bar", "chat-thread", "chat-composer"} <= {
+        block.key for block in app.get("flex_container")
+    }
+    app.chat_input[0].set_value(QUESTION).run()
+    assert not app.exception and not model.calls
+    assert app.session_state["chat_suggestion"] == QUESTION
+
+    app.text_input(key="chat_user").set_value("lan").run()
+    assert not app.exception
+    assert [message.name for message in app.chat_message] == ["user", "assistant"]
+    assert app.chat_message[1].avatar.startswith("data:image/svg+xml")
+    assert not app.chat_message[1].avatar.endswith("#chat-motion")
+    assert app.session_state["chat-conversation-lan"]["messages"][1]["payload"]["sources"]
+
+    app.chat_input[0].set_value("Có thêm nguồn nào không?").run()
+    assert not app.exception and not app.sidebar.radio
+    assert len(app.get("bidi_component")) == len(app.chat_input) == 1
+    assert [message.name for message in app.chat_message] == ["user", "assistant"] * 2
+    assert model.stages().count("chat_route") == 2
+    assert sum(NOTICE in item.value for item in app.caption) == 1
+    assert all(NOTICE not in item.value for item in app.markdown)
+
+
 @pytest.mark.usefixtures("legacy_dashboard")
 def test_chat_page_shows_the_open_conversation_memory_and_index(
     published,
@@ -548,6 +626,6 @@ def test_chat_page_shows_the_open_conversation_memory_and_index(
         ],
     }
     app.run()
-    assert [m.avatar for m in app.chat_message] == ["user", "assistant"]
+    assert [message.name for message in app.chat_message] == ["user", "assistant"]
     app.button(key="chat_new").click().run()
     assert not app.chat_message

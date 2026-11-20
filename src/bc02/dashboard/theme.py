@@ -3,6 +3,7 @@
 import re
 from base64 import b64encode
 from functools import lru_cache
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 
@@ -28,6 +29,9 @@ def design_styles() -> str:
     fonts = re.sub(r"url\((fonts/[a-z0-9-]+\.woff2)\)", embed_font, fonts)
     tokens = (assets / "tokens.css").read_text(encoding="utf-8")
     dashboard = (assets / "dashboard.css").read_text(encoding="utf-8")
+    dashboard = dashboard.replace(
+        'url("assistant-mark.svg")', f'url("{asset_data_url("assistant-mark.svg")}")'
+    )
     return f"<style>{fonts}\n{tokens}\n{dashboard}</style>"
 
 
@@ -38,6 +42,13 @@ def brand_mark() -> str:
     return svg.replace('width="64" height="64" ', 'aria-hidden="true" ', 1).replace(
         ' role="img" aria-label="Market Trends"', "", 1
     )
+
+
+@lru_cache(maxsize=4)
+def asset_data_url(name: str) -> str:
+    """Load a packaged SVG asset without making an external request."""
+    encoded = b64encode((design_assets() / name).read_bytes()).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"
 
 
 def design_color(name: str) -> str:
@@ -68,17 +79,11 @@ def badge_html(label: str, tone: str = "neutral") -> str:
 
 
 def metric_cards(items: list[tuple[str, int | float | str]]) -> None:
-    with st.container(key="layout-metrics"):
+    # Several metric rows can share one page (Vận hành hệ thống), so the key follows the labels.
+    labels = "|".join(label for label, _ in items)
+    with st.container(key=f"layout-metrics-{sha256(labels.encode()).hexdigest()[:8]}"):
         for label, value in items:
             st.metric(label, value)
-
-
-def loading_html(label: str) -> str:
-    """Pulsing dots beside a status label, shown while an answer is being prepared."""
-    return (
-        '<div class="loading-state" role="status"><span class="loading-dots" aria-hidden="true">'
-        f"<span></span><span></span><span></span></span>{escape(label)}</div>"
-    )
 
 
 def step_cards(states: list[tuple[str, str, str]]) -> None:

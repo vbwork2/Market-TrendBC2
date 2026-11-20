@@ -138,7 +138,7 @@ def render_story_card(
             meta,
             str(row["published_date"]),
             f"Điểm {row['score']:.3f}",
-            "Cần kiểm tra" if reasons else "",
+            "Tiêu điểm" if reasons else "",
         )
         if "trail" in row:
             st.caption(f"Mức bằng chứng: {evidence_text(row)}")
@@ -149,7 +149,7 @@ def render_story_card(
                 st.html(f"<strong>{escape(str(row['title']))}</strong>")
                 st.text(str(row["summary"]))
                 if reasons:
-                    st.warning("Cần kiểm tra: " + "; ".join(reasons))
+                    st.warning("Tiêu điểm: " + "; ".join(reasons))
                 if row.get("original"):
                     st.caption("Bản dịch máy, bản gốc ở phần dưới.")
                 render_story_details(row, config.pipeline.timezone)
@@ -226,7 +226,7 @@ def render_reader(
     filtered = search_stories(rows, query)
     if order == "Mới nhất":
         filtered.sort(key=published_date, reverse=True)
-    elif order == "Cần kiểm tra trước":
+    elif order == "Tiêu điểm trước":
         filtered.sort(key=lambda row: (bool(row["flags"]), float(row["score"])), reverse=True)
     else:
         filtered.sort(key=lambda row: float(row["score"]), reverse=True)
@@ -253,7 +253,7 @@ def render_reader(
                 "Tiêu đề": row["title"],
                 "Scope": names.get(row["domain_id"], row["domain_id"]),
                 "Chiều thông tin": dimensions.get(row["dimension"], row["dimension"]),
-                "Rà soát": "Cần kiểm tra" if row["flags"] else "Không có cờ",
+                "Rà soát": "Tiêu điểm" if row["flags"] else "Không có cờ",
                 "Điểm": row["score"],
             }
             for rank, row in enumerate(batch, start + 1)

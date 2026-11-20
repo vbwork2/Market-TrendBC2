@@ -10,6 +10,7 @@ from bc02.assistant.watch import checked_runs, pending, restore_context, unwatch
 from bc02.config import Configuration
 from bc02.dashboard.chat import hand_off, render_sources
 from bc02.dashboard.profile import current_user
+from bc02.delivery.excel import NOTICE
 from bc02.pipeline.entities import latest_suggestions, load_entities
 from bc02.pipeline.insights import FACT_KINDS
 from bc02.pipeline.topic_profiles import Row, story_version
@@ -38,8 +39,11 @@ def render_watches(
             with st.container(horizontal=True):
                 if item.status == "answered" and item.answer:
                     with st.popover("Xem câu trả lời", key=f"watch-answer-{item.id}"):
-                        st.markdown(item.answer["text"])
+                        answer_text = item.answer["text"]
+                        st.markdown(answer_text)
                         render_sources(item.answer.get("sources", []), versions)
+                        if NOTICE not in answer_text:
+                            st.caption(NOTICE)
                     st.button(
                         "Hỏi tiếp",
                         key=f"watch-follow-{item.id}",

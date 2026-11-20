@@ -2,14 +2,12 @@
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from dashboard_helpers import active_view
+from dashboard_helpers import active_view, native_app
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
-from streamlit.testing.v1 import AppTest
 from test_process import TEXT, seed
 
 from bc02.config import load_config
@@ -97,7 +95,7 @@ def test_hub_combines_filters_and_uses_local_dates():
 
 def open_hub(engine, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.query_params["page"] = "Kho bài đã cào"
     return app.run()
 

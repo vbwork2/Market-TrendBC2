@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from bc02.adapters.clients import MISSING
 from bc02.adapters.openai import OpenAIBudgetError
 from bc02.chat import tools
 from bc02.chat.assistant import (
@@ -21,13 +22,13 @@ from bc02.chat.assistant import (
     context_log,
     scoped_answer,
     source_entry,
-    verify,
+    verify_coverage,
 )
 from bc02.chat.context import ChatContext
-from bc02.chat.guard import sentence_problems
+from bc02.chat.guard import mask_pii, sentence_problems
+from bc02.chat.readout import effective_date_notes, readout, source_annotations
 from bc02.config import Configuration
 from bc02.db.models import MarketSummary
-from bc02.delivery.excel import NOTICE
 from bc02.pipeline.topic_profiles import Row, story_version
 
 LIMIT_NOTE = "Đã dừng tra cứu vì chạm hạn mức."
@@ -134,13 +135,26 @@ def encode_records(
             text,
             row=row,
             related=tuple(story_version(source) for source in record.sources),
-            links=tuple(
+            links=record.links
+            or tuple(
                 dict.fromkeys(source["links"][0] for source in record.sources if source["links"])
             ),
         )
         values.append(value)
         used += len(text)
     return envelope(values, truncated)
+
+
+def readout_sentences(
+    records: list[tools.Record], items: dict[str, Item], max_chars: int, context_chars: int
+) -> list[Row]:
+    encoded: dict[str, Item] = {}
+    encode_records(records, encoded, max_chars, context_chars, id_prefix="t-readout-")
+    items.update(encoded)
+    return [
+        {"text": mask_pii(item.text.split("] ", 1)[1]), "citations": [key]}
+        for key, item in encoded.items()
+    ]
 
 
 def run_agent(
@@ -161,9 +175,25 @@ def run_agent(
     log["tools"] = tool_names
     log["tool_calls"] = 0
     items: dict[str, Item] = {}
+    prepared = tools.initial_records(corpus, question, history, context)
+    structured = readout(corpus, question, context, prepared)
+    if structured:
+        sentences = readout_sentences(
+            structured, items, agent.max_tool_chars, settings.max_context_chars
+        )
+        if sentences:
+            log["context"] = context_log(list(items.values()))
+            log["readout"] = True
+            text, sources = compose(
+                {"sentences": sentences, "contradictions": []},
+                items,
+                corpus.rows,
+                corpus.config,
+            )
+            return Reply(text, "agent", sources)
     prefetched: dict[str, Item] = {}
     initial_data = encode_records(
-        tools.initial_records(corpus, question, history, context),
+        prepared,
         prefetched,
         agent.max_tool_chars,
         settings.max_context_chars,
@@ -297,9 +327,10 @@ def run_agent(
     items.update(prefetched)
     log["context"] = context_log(list(items.values()))
     kept: list[Row] = []
-    missing = True
     dropped: list[int] = []
     problems: list[tuple[int, str]] = []
+    missing_parts: list[str] = []
+    best: tuple[bool, int, int, int] | None = None
     if items:
         schema = scoped_answer(list(items))
         cited = {key: item.text for key, item in items.items()}
@@ -317,8 +348,9 @@ def run_agent(
                             context.domains,
                             history,
                             memory,
-                            [problem for _, problem in problems],
+                            [*[problem for _, problem in problems], *missing_parts],
                             tool_data=True,
+                            accepted=kept,
                         ),
                         schema,
                         "chat_answer",
@@ -334,15 +366,22 @@ def run_agent(
                 )
                 bad = {index for index, _ in problems}
                 clean = [index for index in range(len(sentences)) if index not in bad]
+                missing_parts = []
                 if clean:
-                    problems += verify(call, sentences, clean, items, tool_data=True)
+                    rejected, missing_parts = verify_coverage(
+                        call, sentences, clean, items, question, history, tool_data=True
+                    )
+                    problems += rejected
                 bad = {index for index, _ in problems}
                 checked = [sentence for index, sentence in enumerate(sentences) if index not in bad]
-                if checked or not kept:
+                quality = (bool(checked), -len(missing_parts), -len(problems), len(checked))
+                if best is None or quality > best:
+                    best = quality
                     dropped = sorted(bad)
                     kept = checked
-                    missing = draft.missing_information
-                if not problems or len(stages) + 2 > settings.max_calls_per_answer:
+                if (not problems and not missing_parts) or len(
+                    stages
+                ) + 2 > settings.max_calls_per_answer:
                     break
         except OpenAIBudgetError:
             halted = True
@@ -350,8 +389,23 @@ def run_agent(
             pass
     log["dropped"] = dropped
     if kept:
+        cited_versions = {
+            version
+            for sentence in kept
+            for cite in sentence["citations"]
+            for version in items[cite].related
+        }
+        stories = [row for row in corpus.rows if story_version(row) in cited_versions]
+        kept.extend(
+            readout_sentences(
+                [*source_annotations(question, stories), *effective_date_notes(prepared)],
+                items,
+                agent.max_tool_chars,
+                settings.max_context_chars,
+            )
+        )
         text, sources = compose(
-            {"sentences": kept, "missing_information": missing, "contradictions": []},
+            {"sentences": kept, "contradictions": []},
             items,
             corpus.rows,
             corpus.config,
@@ -375,7 +429,7 @@ def run_agent(
             if dropped
             else ""
         )
-        text = f"[Chưa có thông tin] {lead}{dropped_note}\n\n_{NOTICE}_"
+        text = f"{MISSING} {lead}{dropped_note}"
     if halted:
         text = LIMIT_NOTE + "\n\n" + text
     return Reply(

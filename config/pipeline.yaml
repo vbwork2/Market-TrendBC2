@@ -340,10 +340,10 @@ dashboard:
 # 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
 # lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
 chatbot:
-  prompt_version: chat-v7
+  prompt_version: chat-v8
   agent:
     enabled: false
-    prompt_version: chat-agent-v3
+    prompt_version: chat-agent-v6
     max_tool_calls: 6
     max_tool_chars: 6000
   # 15/11/2026: tra cứu số liệu (P7). Từ khóa là giả định ban đầu.
@@ -399,6 +399,8 @@ chatbot:
       - "toàn văn"
       - "nguyên văn (cả|toàn) bài"
       - "(copy|chép) (cả|toàn) bài"
+    unpublished:
+      - "(mở|đọc|xem|lấy|trích|cho biết) .{0,180}(chưa qua (publish gate|cổng xuất bản)|bản (tin )?nội bộ|bản nháp chưa xuất bản)"
   # Câu trả lời chứa mẫu này bị trả về sửa: chatbot chỉ thuật lại nguồn, không khuyên.
   advice_patterns:
     - "\\b(bạn|mẹ|chị|anh|quý vị) nên\\b"
