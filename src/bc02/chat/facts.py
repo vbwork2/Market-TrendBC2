@@ -103,6 +103,38 @@ def compare_facts(
     return facts, stories
 
 
+def period_rows(scoped: Rows, weeks: Sequence[str]) -> Rows:
+    """Rows of the requested weeks, or of the current snapshot when no week is given."""
+    if weeks:
+        return [row for row in scoped if str(row["week"]) in weeks]
+    return [row for row in scoped if row["current"]] or scoped
+
+
+def report_counts(
+    rows: Rows, config: Configuration, domain_ids: Sequence[str], weeks: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The counts of report_facts as numeric fields, so each group can be checked and charted."""
+    result = []
+    for pack in scoped_packs(config, domain_ids):
+        scoped = [row for row in unique_rows(rows) if row["domain_id"] == pack.domain_id]
+        period = period_rows(scoped, weeks)
+        if not period:
+            continue
+        countries = Counter(str(row["country"]) for row in period)
+        topics = Counter(pack.topics.get(topic, topic) for row in period for topic in row["topics"])
+        result.append(
+            {
+                "scope": pack.domain_id,
+                "weeks": sorted({str(row["week"]) for row in period}),
+                "total": len(period),
+                "by_country": dict(countries.most_common()),
+                "by_topic": dict(topics.most_common()),
+                "note": "by_country cộng lại bằng total. Một tin có thể thuộc nhiều chủ đề.",
+            }
+        )
+    return result
+
+
 def report_facts(
     rows: Rows, config: Configuration, domain_ids: Sequence[str], weeks: Sequence[str]
 ) -> tuple[list[str], Rows]:
@@ -111,9 +143,7 @@ def report_facts(
     stories: Rows = []
     for pack in scoped_packs(config, domain_ids):
         scoped = [row for row in unique_rows(rows) if row["domain_id"] == pack.domain_id]
-        period = [row for row in scoped if str(row["week"]) in weeks] if weeks else []
-        if not weeks:
-            period = [row for row in scoped if row["current"]] or scoped
+        period = period_rows(scoped, weeks)
         if not period:
             facts.append(f"{pack.name}: chưa có kỳ nào đạt publish gate.")
             continue
@@ -132,6 +162,22 @@ def report_facts(
 
 # Entity words too common to tell one fact from another.
 COMMON_WORDS = {"cua", "cac", "nhung", "trong", "dich", "vu", "goi", "gia", "nam", "thang"}
+STORY_COUNT = re.compile(r"\b(?:dem|tong|bao nhieu|so luong|so) (?:so )?(?:tin|bai)\b")
+COUNT_END = re.compile(
+    r"(?:\s+(?:(?:va gom nhung|theo tung|theo) (?:nuoc|quoc gia)(?: nao)?"
+    r"|va bao nhieu tin theo quoc gia))?[?.!\s]*"
+)
+
+
+def count_only(question: str) -> bool:
+    """Recognize a closed count question before bypassing the coverage review."""
+    query = plain(question)
+    match = STORY_COUNT.search(query)
+    return bool(
+        match
+        and not re.search(r"[,?;.!]|\b(?:va|roi|kem|dong thoi)\b", query[: match.start()])
+        and COUNT_END.fullmatch(query[match.end() :])
+    )
 
 
 def fact_kinds(query: str, config: Configuration) -> set[str]:
@@ -160,10 +206,22 @@ def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str
         tokens = set(plain(fact["entity"]).split()) - COMMON_WORDS
         return len({token for token in tokens if len(token) > 2} & words)
 
-    candidates = [fact for fact in fact_rows(rows, names) if not kinds or fact["kind"] in kinds]
-    scored = sorted(candidates, key=lambda fact: -overlap(fact))
-    if not kinds:
-        scored = [fact for fact in scored if overlap(fact) > 0]
+    def title_overlap(fact: dict[str, Any]) -> int:
+        # Breaks ties toward the story that names the place or program the user asked about.
+        tokens = set(plain(fact["title"]).split()) - COMMON_WORDS
+        return len({token for token in tokens if len(token) > 2} & words)
+
+    every = fact_rows(rows, names)
+    named = [fact for fact in every if overlap(fact) > 0]
+    if named:
+        # A guessed fact kind only ranks: it must not drop the fact about the named entity.
+        candidates = named
+    else:
+        candidates = [fact for fact in every if kinds and fact["kind"] in kinds]
+    scored = sorted(
+        candidates,
+        key=lambda fact: (-overlap(fact), -title_overlap(fact), fact["kind"] not in kinds),
+    )
     chosen = scored[: chat.max_fact_items]
     if not chosen:
         return [], []
@@ -182,7 +240,10 @@ def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str
         for change in fact_changes(rows, names)
         if (change["kind"], plain(change["entity"]), change["country"]) in keys
     ]
-    versions = {fact["version"] for fact in chosen}
-    stories = [row for row in latest_versions(rows) if story_version(row) in versions]
-    stories.sort(key=lambda row: -float(row["score"]))
+    # Story cards follow the fact ranking, so the story behind the best match comes first.
+    rank = {
+        version: index for index, version in reversed(list(enumerate(f["version"] for f in chosen)))
+    }
+    stories = [row for row in latest_versions(rows) if story_version(row) in rank]
+    stories.sort(key=lambda row: (rank[story_version(row)], -float(row["score"])))
     return lines, stories[: chat.chunk_top_k]

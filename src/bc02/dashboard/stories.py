@@ -150,7 +150,9 @@ def render_story_card(
                 st.text(str(row["summary"]))
                 if reasons:
                     st.warning("Tiêu điểm: " + "; ".join(reasons))
-                if row.get("original"):
+                if row.get("translation_pending"):
+                    st.caption("Một phần nội dung đang chờ bản dịch tiếng Việt.")
+                elif row.get("original"):
                     st.caption("Bản dịch máy, bản gốc ở phần dưới.")
                 render_story_details(row, config.pipeline.timezone)
                 for index, url in enumerate(row["links"], 1):

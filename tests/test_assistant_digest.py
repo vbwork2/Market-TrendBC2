@@ -147,6 +147,9 @@ def test_digest_shows_after_an_absence_once_and_hides_after_seen(
     monkeypatch,
     tmp_path,
 ):
+    from bc02.assistant.profile import Profile, save
+
+    save(engine, USER, Profile())
     with Session(engine) as session:
         session.add(UserVisit(user_name=USER, current_at=PUBLISHED - timedelta(days=2)))
         session.commit()
@@ -166,7 +169,7 @@ def test_digest_shows_after_an_absence_once_and_hides_after_seen(
         # The rerun after "Đã xem" must not record a second visit.
         assert aware(visit.previous_at) == PUBLISHED - timedelta(days=2)
 
-    choose_page(app, "Hồ sơ của tôi")
+    choose_page(app, "Hồ sơ")
     app.checkbox(key="profile-delete-confirm").check().run()
     app.button(key="profile-delete").click().run()
     assert not app.exception and f"visit-{USER}" not in app.session_state

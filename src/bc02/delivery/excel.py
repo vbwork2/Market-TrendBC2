@@ -89,6 +89,9 @@ def story_values(row: dict[str, Any], config: Configuration) -> list[Any]:
     names = {pack.domain_id: pack.name for pack in config.domains}
     labels = config.pipeline.dimension_labels
     links = [str(url) for url in row["links"]]
+    reasons = list(row["flag_reasons"] or row["flags"])
+    if row.get("translation_pending"):
+        reasons.append("Một phần nội dung đang chờ bản dịch tiếng Việt.")
     return [
         names.get(row["domain_id"], row["domain_id"]),
         row["title"],
@@ -113,7 +116,7 @@ def story_values(row: dict[str, Any], config: Configuration) -> list[Any]:
             for conflict in row["contradictions"]
         ),
         config.pipeline.extraction["review_flag"] if row["flags"] else "",
-        "; ".join(row["flag_reasons"] or row["flags"]),
+        "; ".join(reasons),
     ]
 
 
@@ -163,8 +166,6 @@ def summary_lines(
                 for heading, lines in groups:
                     extra.append([heading])
                     extra.extend([item["text"], "\n".join(item["links"])] for item in lines)
-                if title == MARKET_HEADING and sections.market_note:
-                    extra.append([sections.market_note])
                 extra.append([])
     return [
         [f"Tuần {week_range(week)}", f"{len(rows)} tin"],

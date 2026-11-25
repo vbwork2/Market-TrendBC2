@@ -16,7 +16,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from bc02.adapters.clients import Translator, llm_client
+from bc02.adapters.clients import Translator, llm_client, translation_client
 from bc02.config import Configuration, load_config
 from bc02.db.locks import LockBusy
 from bc02.db.models import CrawlRun
@@ -29,7 +29,7 @@ from bc02.pipeline.collect import frontier_status, run_collection
 from bc02.pipeline.filtering import run_filtering
 from bc02.pipeline.process import run_processing
 from bc02.pipeline.runner import aware, run_fixture
-from bc02.pipeline.translation import translate_published
+from bc02.pipeline.translation import translate_published, translation_audit
 from bc02.policy.gate import live_http_client
 
 logger = logging.getLogger(__name__)
@@ -76,9 +76,11 @@ def report(demo: bool) -> None:
     url = database_url()
     migrate(url)
     engine = engine_for(url)
-    transport = mail_transport(demo, config)
     try:
-        to = recipients(demo, required=transport.name == "smtp")
+        transport = mail_transport(demo, config)
+        dashboard = config.pipeline.dashboard
+        profiles = engine if dashboard.topic_workspace and dashboard.personal_assistant else None
+        to = recipients(demo, required=transport.name == "smtp", profiles=profiles)
         print(json.dumps(deliver_week(engine, config, demo, transport, to)))
     finally:
         engine.dispose()
@@ -184,14 +186,34 @@ def process(as_of: date | None = None) -> None:
     print_run(engine, run_processing(engine, config, as_of=reference))
 
 
-def translate() -> None:
+def translate(preview: bool = False) -> None:
     """Translate foreign text of already published periods into Vietnamese; safe to rerun."""
-    if os.getenv("LLM_PROVIDER") != "openai":
-        raise SystemExit("Cần LLM_PROVIDER=openai; bản dịch thật không dùng LLM giả.")
+    if preview:
+        from bc02.pipeline.eda import readonly_engine
+
+        try:
+            engine = readonly_engine(database_url(), connect_timeout=5)
+            try:
+                audit = translation_audit(engine, load_config())
+            finally:
+                engine.dispose()
+        except (SQLAlchemyError, ValueError) as exc:
+            raise SystemExit(
+                f"Chưa đọc được kho bản tin đã xuất bản ({type(exc).__name__})."
+            ) from None
+        print(json.dumps(audit, ensure_ascii=False, indent=2))
+        return
+    gemini = os.getenv("TRANSLATION_PROVIDER", "").strip() == "gemini"
+    if not gemini and os.getenv("LLM_PROVIDER") != "openai":
+        raise SystemExit(
+            "Cần LLM_PROVIDER=openai hoặc TRANSLATION_PROVIDER=gemini; bản dịch thật không dùng "
+            "LLM giả."
+        )
     config = load_config()
     url = database_url()
     migrate(url)
-    summary = translate_published(engine_for(url), config, cast(Translator, llm_client()))
+    translator = translation_client(None if gemini else llm_client())
+    summary = translate_published(engine_for(url), config, cast(Translator, translator))
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
@@ -310,6 +332,7 @@ def topic_summaries(run_id: str | None) -> None:
 def chat(user: str, question: str) -> None:
     """Ask one question in a new conversation and print the answer with its sources."""
     from bc02.adapters.clients import embedding_client
+    from bc02.assistant.profile import create, load
     from bc02.chat import store
     from bc02.chat.assistant import ask, live_chat_model
 
@@ -321,6 +344,11 @@ def chat(user: str, question: str) -> None:
     engine = engine_for(url)
     try:
         model = live_chat_model(config)
+        dashboard = config.pipeline.dashboard
+        if dashboard.topic_workspace and dashboard.personal_assistant:
+            user = user.strip()
+            if load(engine, user) is None:
+                create(engine, user)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     session_id = store.new_session(engine, user)
@@ -449,7 +477,9 @@ def main() -> None:
     )
     parser.add_argument("--weeks", type=int, default=12, help="backfill-periods: weeks back")
     parser.add_argument(
-        "--preview", action="store_true", help="Preview filtering without DB writes"
+        "--preview",
+        action="store_true",
+        help="Inspect filtering or translation coverage without DB writes",
     )
     parser.add_argument("--dataset", type=Path, help="Versioned evaluation items.jsonl")
     parser.add_argument(
@@ -473,8 +503,8 @@ def main() -> None:
         parser.error("--backfill-days is only supported by crawl")
     if args.as_of is not None and (args.command != "process" or args.as_of.weekday() != 0):
         parser.error("--as-of is only supported by process and must be a Monday")
-    if args.preview and args.command != "filter":
-        parser.error("--preview is only supported by the filter command")
+    if args.preview and args.command not in {"filter", "translate"}:
+        parser.error("--preview is only supported by filter and translate")
     if (args.ai or args.semantic or args.split != "diagnostic") and args.command != "evaluate":
         parser.error("--ai, --semantic and --split are only supported by evaluate")
     if args.command in {"evaluate", "evaluation-import"} and not args.dataset:
@@ -654,7 +684,7 @@ def main() -> None:
             )
         print(json.dumps({"output": str(result.resolve())}, ensure_ascii=False))
     elif args.command == "translate":
-        translate()
+        translate(args.preview)
     elif args.command == "index":
         index()
     elif args.command == "watch-recheck":

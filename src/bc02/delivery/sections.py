@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Engine
 
 from bc02.assistant.market_summary import market_for_rows, market_lines, open_questions
-from bc02.assistant.summaries import DROPPED_NOTE, cited_topic_lines
+from bc02.assistant.summaries import cited_topic_lines
 from bc02.config import Configuration
 from bc02.pipeline.insights import latest_new
 from bc02.pipeline.topic_profiles import Row, catalogue
@@ -17,7 +17,6 @@ class ReportSections:
     market: list[tuple[str, list[Row]]] = field(default_factory=list)
     topics: list[tuple[str, list[Row]]] = field(default_factory=list)
     questions: list[Row] = field(default_factory=list)
-    market_note: str = ""
 
 
 def report_sections(
@@ -35,8 +34,6 @@ def report_sections(
     sections = ReportSections(
         market=market_lines(market, history), questions=open_questions(history, config, signals)
     )
-    if sections.market and market and (dropped := market.payload.get("dropped")):
-        sections.market_note = DROPPED_NOTE.format(count=dropped)
     if config.pipeline.assistant.summary.enabled:
         keys = {
             (row["run_id"], f"{row['domain_id']}/{code}")
@@ -51,7 +48,5 @@ def report_sections(
             lines = cited_topic_lines(summary, included)
             if lines:
                 heading = f"{topic.scope_name} · {topic.name} · tuần {week_range(summary.week)}"
-                if dropped := summary.sentences[0].get("dropped"):
-                    lines.append({"text": DROPPED_NOTE.format(count=dropped), "links": []})
                 sections.topics.append((heading, lines))
     return sections

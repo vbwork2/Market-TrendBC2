@@ -7,9 +7,15 @@ from test_product_workspace import SCOPE, versions  # noqa: F401 - pytest fixtur
 
 from bc02 import config as configuration
 from bc02.adapters.clients import FakeEmbeddingClient
-from bc02.chat.assistant import story_card
+from bc02.chat.assistant import Reply, story_card
 from bc02.chat.context import ChatContext
-from bc02.dashboard.chat import cited_facts, cited_rows, follow_ups, starter_questions
+from bc02.dashboard.chat import (
+    cited_facts,
+    cited_rows,
+    follow_ups,
+    reply_details,
+    starter_questions,
+)
 from bc02.dashboard.repository import published_rows, story_trails
 from bc02.db.models import Article, EnrichmentRun, RawDocument
 from bc02.pipeline.discourse import load_codebook
@@ -173,8 +179,21 @@ def test_chat_helpers_ground_facts_and_follow_ups_in_cited_stories():
     stories = cited_rows(sources, [row])
     assert stories == [row]
     assert cited_facts(stories)[0]["Giá trị"] == "3.500.000"
-    questions = follow_ups(stories, ChatContext(topic_id=f"{SCOPE}/gia_goi_dich_vu"), config)
-    assert len(questions) == 3 and "Tin s1" in questions[0]
+    # Audit 24/11/2026: a figure the answer already states is not repeated under it.
+    assert cited_facts(stories, "Gói 14 ngày giá 3.500.000 KRW [2].") == []
+    assert cited_facts(stories, "Gói ở cữ có giá 3,500,000 KRW [2].") == []
+    assert cited_facts(stories, "Có 3 gói, khoảng 500 phòng và giá chưa được báo [000].")
+    context = ChatContext(topic_id=f"{SCOPE}/gia_goi_dich_vu")
+    questions = follow_ups(stories, context, config)
+    # Audit 24/11/2026: a story without two dated sources has no order to show.
+    assert len(questions) == 3 and not any("Tin s1" in text for text in questions)
+    dated = row | {
+        "trail": [
+            {"role": "press", "host": "a.example", "published_at": "2026-11-03"},
+            {"role": "community", "host": "b.example", "published_at": "2026-11-04"},
+        ]
+    }
+    assert "Tin s1" in follow_ups([dated], context, config)[0]
     assert follow_ups([], ChatContext(), config) == ["So sánh kỳ này với kỳ trước"]
     starters = starter_questions([row], config)
     assert any("Hàn Quốc" in text for text in starters) and len(starters) <= 4
@@ -232,3 +251,37 @@ def test_market_page_and_flow_tab_render_published_facts(
     choose_page(app, "Chủ đề")
     assert not app.exception and app.subheader[0].value == "Giá và gói dịch vụ"
     assert any(item.value == "Nhóm nguồn đưa tin theo tuần" for item in app.subheader)
+
+
+def test_chat_fact_table_and_details_stay_short_under_a_short_answer():
+    """Audit 24/11/2026: the Night Nanny answer repeated every fact and listed index counts."""
+    config = configuration.load_config()
+    missing = "[Chưa có thông tin]"
+    facts = [
+        {"kind": "service", "entity": "Luna", "value": "chăm sóc ban đêm", "unit": missing},
+        {"kind": "price", "entity": "Luna", "value": "66.000", "unit": "yên/đêm"},
+        {"kind": "price", "entity": "Luna", "value": "1.100", "unit": "yên phí đi lại"},
+        {"kind": "capacity", "entity": "Luna", "value": "0–4 tháng tuổi", "unit": "trẻ"},
+    ]
+    row = story("s1", "r1", "2026-11-02T00:00:00+00:00", facts=[f | {"as_of": "x"} for f in facts])
+    answer = "Giá 66.000 yên mỗi đêm [1]. Phí đi lại 1.100 yên [1]."
+    table = cited_facts([row], answer)
+    # Only the figure the answer left out stays; the single story's context columns go away.
+    assert [item["Giá trị"] for item in table] == ["0–4 tháng tuổi"]
+    both = cited_facts([row])
+    assert len(both) == 3 and not {"Thực thể", "Quốc gia", "Tin"} & set(both[0])
+
+    reply = Reply(
+        answer + "\n\nMột phần dữ liệu mới chưa tìm kiếm được đầy đủ.",
+        "report",
+        status="index_pending",
+        index_coverage={("cham_soc_sau_sinh", "r1"): (4, 0)},
+        periods={"cham_soc_sau_sinh": ("2026-11-23", "2026-09-21", "2026-11-02")},
+    )
+    assert reply_details(reply, config) == [
+        "Đã tìm trong Chăm sóc sau sinh · 3 kỳ, 21/09/2026 – 29/11/2026"
+    ]
+    single = Reply("x", "report", periods={"cham_soc_sau_sinh": ("2026-11-23",)})
+    assert reply_details(single, config) == [
+        "Đã tìm trong Chăm sóc sau sinh · 23/11/2026 – 29/11/2026"
+    ]

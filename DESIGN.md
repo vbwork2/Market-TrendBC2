@@ -138,8 +138,12 @@ lùi vào bằng bề rộng thanh bên (`--aw-side`, mặc định `--aw-side-d
 252 px) và rộng tối đa `--aw-main-width` 1480 px. Trang Hỏi đáp đặt ô nhập ở
 chân khung hội thoại và cuộn lời thoại trong khung.
 Lớp `.aw-mode` được phát trước mọi nội dung để ẩn thanh bên và đầu trang
-Streamlit ngay từ khung hình đầu. Khi workspace chưa mount, trang phủ nền và vòng
-tải. Vận hành hệ thống xếp các mục quản trị nối tiếp, mỗi mục có tiêu đề
+Streamlit ngay từ khung hình đầu. Trạng thái **Đang tải dữ liệu…** nằm trong vùng
+nội dung khi mở dashboard và ở góc dưới vùng hiển thị khi workspace đã sẵn sàng.
+Khi chuyển trang qua máy chủ, nội dung hiện tại vẫn hiển thị trong lúc chờ.
+Kỳ có tin đã xuất bản và chưa có nhận định hiển thị thông báo trong panel
+Nhận định kỳ, cùng với các số liệu và tin của kỳ đó.
+Vận hành hệ thống xếp các mục quản trị nối tiếp, mỗi mục có tiêu đề
 `.aw-section-head` (18 px) và đường kẻ phân cách.
 
 Bố cục `?layout=native` dùng khung Inset của Shadcn Admin với lề 8px,
@@ -194,9 +198,11 @@ trang phía dưới. Thứ tự, nhãn và dữ liệu trên thẻ theo nghiệp
 | Tin và phản hồi | Dòng đang chọn mở thẻ tin ngay dưới bảng. Thẻ dùng lại phần nguồn, mức liên quan, bằng chứng và các hành động phản hồi của Tổng quan kỳ. |
 | Pipeline | `step_cards` dùng trạng thái text từ lượt gần nhất. Publish gate hiển thị kỳ đang dùng, lý do bị giữ và bảng điều kiện. Xử lý AI chạy đồng bộ và dùng chỉ báo tải gốc. |
 | Biểu đồ | `scope_chart` đặt cột số tin theo scope bên trái danh sách xếp hạng. Các biểu đồ đọc token qua `design_color`. Đường xu hướng có nét phân biệt và điểm theo kỳ, kèm bảng chi tiết. |
+| Hình trong Hỏi đáp | Mỗi hình có thẻ viền riêng, tiêu đề, số nguồn và ghi chú. Bộ chọn dạng hình giữ dữ liệu khi đổi giữa bảng, cột hoặc đường tương thích. Bảng số liệu mở ngay trong thẻ. Sơ đồ nguồn sắp theo ngày đăng và có tên truy cập. |
 | Báo cáo | Panel kỳ, KPI và nút tải dùng snapshot đã xuất bản. Trạng thái giao định kỳ đọc ledger và ghi rõ tuần, kênh và quan hệ với snapshot xem trước. |
 | Workspace chủ đề | Thẻ thay đổi và mốc tin dùng chung viền, panel và metadata dạng chữ. Luồng thông tin và Số liệu thị trường tiếp tục cung cấp bảng dữ liệu và liên kết đối chiếu. |
-| Hỏi đáp và trợ lý cá nhân | Khung Hỏi đáp theo mockup, với đầu khung Trợ lý Market Trends, bong bóng gradient, thẻ nguồn và ô nhập ở chân khung. Luồng hội thoại cuộn trong cột rộng tối đa 780 px. Các khối Phù hợp với bạn, Tình hình hiện tại và nhãn Mới dùng role nhấn và role màu chủ đạo. |
+| Hỏi đáp và trợ lý cá nhân | Khung Hỏi đáp theo mockup, với đầu khung Trợ lý Market Trends, bong bóng gradient, thẻ nguồn và ô nhập ở chân khung. Ba nguồn đầu hiển thị sẵn. Mỗi thẻ ghi số trích dẫn, tiêu đề có link, ngày đăng và mức bằng chứng nếu có. Dòng phạm vi nằm sau các nguồn. Luồng hội thoại cuộn trong cột rộng tối đa 780 px. Các khối Phù hợp với bạn, Tình hình hiện tại và nhãn Mới dùng role nhấn và role màu chủ đạo. |
+| Hồ sơ | Bộ chọn hồ sơ đặt trên phần tạo mới và các tab Mối quan tâm, Theo dõi, Nhận báo cáo. Các tab dùng biểu mẫu, bộ chọn và bảng chỉnh sửa của Streamlit với token hiện có. Mục điều hướng Hồ sơ dùng nhãn chữ cả khi thu gọn. |
 | Bản tổng hợp | Trình sửa bản nháp dùng panel và các expander gốc. |
 
 ## Responsive và khả năng tiếp cận

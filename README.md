@@ -373,6 +373,7 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make filter` | Lọc lại kho bài thật theo scope và tín hiệu thị trường, giữ nguyên văn bản gốc |
 | `make process` | Gộp tin, LLM trích xuất + kiểm chứng, xếp hạng, publish gate cho bài thô chưa xử lý, rồi dịch phần chữ tiếng nước ngoài đã publish |
 | `make translate` | Dịch sang tiếng Việt phần chữ tiếng nước ngoài của mọi kỳ đã publish (gọi OpenAI thật, có cache, chạy lại an toàn) |
+| `make translate TRANSLATION_ARGS=--preview` | Đo độ phủ bản dịch theo kỳ, scope, ngôn ngữ và trường. Chế độ chỉ đọc, không gọi model. |
 | `make index` | Tạo chỉ mục chatbot (BGE-M3 thật) cho tin đã publish và đoạn bài gốc của các tin đó; chạy lại an toàn. Chạy sau mỗi kỳ xuất bản mới, hoặc bấm "Cập nhật chỉ mục" ở trang Hỏi đáp |
 | `make watch-recheck` | Kiểm tra câu hỏi chờ với lượt đã lập chỉ mục gần nhất. Dùng `WATCH_ARGS="--run-id <id>"` để chọn lượt. Lượt gọi chatbot dùng hạn mức ngày hiện có. |
 | `make topic-summaries` | Tạo tóm tắt cho lượt đã publish gần nhất theo các cờ cấu hình. Chọn lượt bằng `SUMMARY_ARGS="--run-id <id>"`. Lệnh dùng provider đã duyệt và hạn mức riêng của từng loại tóm tắt. |
@@ -446,13 +447,30 @@ không kiểm chứng nên kỳ thật chạy bằng client giả luôn bị gi�
 tối đa `llm.max_stories_per_scope` tin mỗi scope, ưu tiên tin nhiều nguồn và mới.
 Scope cần tin đã xác minh từ ít nhất 3 luồng nguồn trong 42 ngày trước kỳ mới được publish.
 
-Sau publish gate, `make process` dịch sang tiếng Việt tiêu đề, tóm tắt, phản hồi nổi
-bật, lý do cần kiểm tra và thông số sản phẩm còn ở tiếng nước ngoài (cấu hình
-`translation` trong `config/pipeline.yaml`). Snapshot đã kiểm chứng giữ nguyên chữ gốc;
-bản dịch nằm ở bảng `translations` (model, phiên bản prompt, chi phí) và được áp khi đọc
-cho dashboard, Excel và email. Tên quốc gia được chuẩn hóa theo `country_aliases`.
-Dashboard ghi "Bản dịch máy" và hiện bản gốc trong phần đối chiếu. Lỗi dịch không làm
-hỏng lượt xử lý; chuỗi chưa dịch giữ chữ gốc và được thử lại ở lần sau.
+Sau publish gate, `make process` dịch các trường hiển thị trên bản tin, thông số, số
+liệu và nhận định có nguồn. Dashboard, Excel, email và Hỏi đáp đọc cùng lớp bản dịch
+từ bảng `translations`. Snapshot giữ bản gốc để đối chiếu. Tên quốc gia ưu tiên
+`country_aliases`, tên riêng dùng tên tiếng Việt hoặc phiên âm chuẩn khi có.
+
+`translate-vi-v4` kiểm chữ nước ngoài còn sót, số liệu, đồng tiền, ngày và một số
+điều kiện có thể đối chiếu trực tiếp. Danh sách `translation.foreign_terms` bổ sung
+các cụm dễ bị sót trong câu trộn ngôn ngữ. Mỗi mục gửi đi kèm danh sách cụm chữ
+Hàn/Hán/Kana cần dịch. Bản dịch còn chữ Hàn/Hán/Kana, cụm trong `foreign_terms` hoặc
+cụm hai từ tiếng Anh trở lên bị loại; một từ mượn đứng riêng (protein, salon) được giữ.
+Đặt `TRANSLATION_PROVIDER=gemini` cùng `GEMINI_API_KEY`, `GEMINI_MODEL` và hai giá token
+`GEMINI_*_USD_PER_MILLION` trong `.env` để chỉ bước dịch dùng Gemini; để trống thì dùng OpenAI. Trường chưa có bản dịch đạt hiện trạng
+thái **Đang chờ bản dịch tiếng Việt** và được thử lại. Email vẫn chạy theo lịch và
+báo số tin còn chờ trong từng kỳ. Thẻ nguồn Hỏi đáp dùng tiêu đề tiếng Việt và link
+nguồn khi đoạn trích còn ở ngôn ngữ gốc.
+
+`make translate TRANSLATION_ARGS=--preview` (Windows: `run.cmd translate --preview`)
+đếm mọi phiên bản tin đã xuất bản, kể cả tin thiếu bản dịch, cache lỗi hoặc cache
+phiên bản cũ. Các số thiếu, lỗi và cũ có thể trùng trên cùng một tin. Khi cần dịch
+bù, chạy `make translate` với provider đã duyệt. Lệnh chạy lại tiếp tục từ các
+trường còn thiếu. Sau khi dịch bù, dùng `make index` để cập nhật chỉ mục Hỏi đáp
+theo nội dung mới, rồi đo độ phủ lại. Bộ kiểm tự động phát hiện các lỗi xác định
+được bằng quy tắc. Nghiệm thu dữ liệu thật gồm kiểm theo mẫu với nguồn gốc để xác
+nhận nghĩa và các trường hợp dùng chữ Latin dễ nhầm.
 
 Pipeline container (`schedule`) thu thập ngay khi khởi động rồi mỗi 2 giờ; lượt đang chạy thì lượt
 kế bị bỏ qua. Cron 01:00 thứ Hai, `Asia/Ho_Chi_Minh`, từ domain pack chạy `process` rồi báo cáo

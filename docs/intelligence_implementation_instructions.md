@@ -21,7 +21,7 @@ Người dùng chính (người dùng dự án, kiêm người gán nhãn) mở 
 Theo [AGENTS.md](../AGENTS.md):
 
 - Mọi tóm tắt và link trong dashboard, Excel, email lấy từ snapshot đã qua publish gate. Không hiện toàn văn.
-- Câu do LLM viết phải dẫn về tin nguồn và qua verifier. Câu không qua bị bỏ, kèm dòng "Đã bỏ n câu… Cần kiểm tra".
+- Câu do LLM viết phải dẫn về tin nguồn và qua verifier. Câu không qua bị bỏ. Từ 25/11/2026 Hỏi đáp không hiện dòng báo số câu đã bỏ theo yêu cầu người dùng; việc bỏ dòng này ở dashboard, Excel và email đang chờ xác nhận ([quyết định](open_decisions.md#quyết-định-đã-chốt)). Số câu bỏ vẫn lưu trong log và bản ghi tóm tắt.
 - Không lời khuyên y khoa, không khuyến nghị kinh doanh hay chiến lược. Được phép: "Nên tìm hiểu thêm: <chủ đề/dữ liệu còn thiếu>" (quyết định 19/11, câu 2b).
 - Email tối đa 1 bản/tuần, chỉ ghi outbox trong pilot (câu 18). Hai sheet BRD giữ đủ cột cũ; cột mới chỉ thêm vào cuối.
 - Trang Tổng quan kỳ, Danh sách tin, Excel và email luôn có dòng nhắc AI (`NOTICE`).

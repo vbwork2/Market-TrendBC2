@@ -16,6 +16,7 @@ REPORT_DATES = re.compile(
     rf"\b{REPORT_WEEK} ({REPORT_DATE}"
     rf"(?:\s*(?:,|và|đến|tới)\s*(?:{REPORT_WEEK} )?{REPORT_DATE})*)\b"
 )
+RELATIVE_FOLLOW_UP = re.compile(r"(?:(?:thế|vậy) )?còn (?:tuần|kỳ|kì) trước(?: thì sao)?[?!. ]*")
 
 
 @dataclass(frozen=True)
@@ -31,14 +32,26 @@ class ChatContext:
     as_of: datetime | None = None
 
 
-def calendar_period(question: str, today: date) -> tuple[str, tuple[str, ...]]:
+def previous_question(question: str, history: str) -> str:
+    """Read the latest user turn for a question that refers back to it."""
+    if re.match(r"^(?:(?:thế|vậy) )?còn\b", question.casefold()):
+        return next(
+            (line[6:] for line in reversed(history.splitlines()) if line.startswith("user: ")), ""
+        )
+    return ""
+
+
+def calendar_period(
+    question: str, today: date, reference_week: str = ""
+) -> tuple[str, tuple[str, ...]]:
     text = question.casefold()
     previous = re.search(r"\b(?:tuần|kỳ|kì) trước\b", text)
     current = re.search(r"\b(?:tuần|kỳ|kì) này\b", text)
     if previous and current:
         return "calendar", (week_start(today - timedelta(days=7)), week_start(today))
     if previous:
-        return "calendar", (week_start(today - timedelta(days=7)),)
+        anchor = date.fromisoformat(reference_week) if reference_week else today
+        return "calendar", (week_start(anchor - timedelta(days=7)),)
     if current:
         if match := re.search(rf"\b(?:tuần|kỳ|kì) bắt đầu ({DATE_TEXT})\b", text):
             try:

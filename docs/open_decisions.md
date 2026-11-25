@@ -10,6 +10,45 @@ trạng thái phê duyệt. Diễn giải đầy đủ, số liệu và bối c�
 
 ## Quyết định đã chốt
 
+Ngày 25/11/2026, người dùng dự án chốt các điểm sau cho [TODO mục 7.4–7.5](../TODO.md#74-câu-trả-lời-ngắn-và-thiếu-chi-tiết-với-câu-hỏi-một-phần-rà-24112026).
+
+| Mục | Quyết định | Phạm vi |
+| --- | --- | --- |
+| Model soạn | Thử GPT-5.4 mini qua OpenAI | Chỉ ghi đè bước `chat_answer` của benchmark golden giả lập. Router, kiểm chứng và cấu hình vận hành dùng GPT-4o mini theo phê duyệt hiện hành. |
+| Thời gian tới token đầu tiên | Đo token bản nháp nội bộ | Dashboard chỉ hiện câu trả lời sau kiểm chứng. |
+| Rubric | Dùng định nghĩa hiện tại, báo cả Faithfulness và Unsupported Claim Rate trên cùng mẫu số, áp trần 2% cho Unsupported Claim Rate | Trần này tương ứng Faithfulness tối thiểu 98% trên tập nhận định đã gán nhãn. |
+| Ví dụ thực tế | Bỏ qua mục thu ví dụ thiếu trọng tâm trong đợt này | Các phép đo đợt này dùng fixture. |
+| Bối cảnh cùng tin | Nhận định lấy từ chính tin được trích về điều kiện, phạm vi, thời điểm hoặc đơn vị tính là liên quan (Answer Relevancy) dù câu hỏi không nêu. Chốt sau khi người dùng nêu ví dụ câu trả lời quá ngắn | Áp dụng cho nhãn từ 25/11/2026 và dòng "Chi tiết khác trong tin" (`chatbot.story_context_sentences`). Bình luận, bối cảnh chính trị và mô tả quảng cáo vẫn không liên quan. |
+
+Cùng ngày 25/11/2026, người dùng dự án yêu cầu không còn các câu như hai ghi chú của Hỏi đáp: "Đã bỏ 2 câu không đối chiếu được với nguồn; …" và "Một số tin được trích đang gắn cờ Cần kiểm tra; …". Đây là yêu cầu của người dùng dự án, chưa phải phê duyệt chính thức của BO.
+
+| Mục | Quyết định | Hệ quả |
+| --- | --- | --- |
+| Ghi chú câu bị loại | Người dùng yêu cầu: không hiện ở Hỏi đáp | Câu không qua kiểm chứng vẫn bị loại. Số câu bỏ vẫn lưu trong log câu trả lời và bản ghi tóm tắt. Câu trả lời thiếu dữ liệu vẫn ghi `[Chưa có thông tin]` và `Cần kiểm tra`, mâu thuẫn vẫn nêu giá trị và gắn cờ |
+| Ghi chú tin gắn cờ | Người dùng yêu cầu: Hỏi đáp không thêm dòng này | Lý do cờ vẫn hiện trên thẻ nguồn của đúng tin được trích |
+| Cùng loại ghi chú ngoài Hỏi đáp | **Chờ người dùng xác nhận.** Agent hiểu "các câu như sau" gồm cả dòng "Đã bỏ n câu…" ở Tổng quan, trang chủ đề, nhận định kỳ, Excel và email, và đã gỡ trong code | Thay đổi đầu ra FR-07 cần người dùng đồng ý theo AGENTS.md. Nếu không đồng ý thì khôi phục dòng ghi chú ở `overview.py`, `topics.py`, `sections.py`, `excel.py`, `mail.py`, `artifact_workspace.py` và `artifact-workspace.js` |
+
+Ngày 25/11/2026, người dùng dự án cho biết đã đổi `OPENAI_CHAT_MODEL` sang `gpt-5.4-mini` và yêu cầu chạy lại Docker, đo lại cả router và agent. Biến này áp dụng cho mọi bước chatbot, gồm định tuyến và kiểm chứng, nên thay phạm vi GPT-4o mini ghi ở dòng "Model soạn" bên trên. Đây là quyết định của người dùng dự án, chưa phải phê duyệt chính thức của BO/DPO. [Số đo](product_workspace.md#đo-gpt-54-mini-router-và-agent-ngày-25112026)
+
+Actionable Intelligence theo hướng khuyến nghị có điều kiện vẫn chờ BO/DPO duyệt phạm vi.
+
+Ngày 24/11/2026, sau khi rà lỗi gộp tin trên dữ liệu thật, người dùng dự án chọn **sửa bug và giữ `story_merge.cosine_threshold: 0.88`**. Đây là quyết định của người dùng dự án, chưa phải phê duyệt chính thức của BO. [Kết quả rà soát](product_workspace.md#rà-lỗi-gộp-tin-và-dịch-ngày-24112026)
+
+| Mục | Quyết định | Hệ quả |
+| --- | --- | --- |
+| Chọn story khi gộp | Bài mới vào story **giống nhất** trong số các story vượt ngưỡng, thay cho story đầu tiên tìm thấy | Không đổi ngưỡng. Bản sao gần nguyên văn không còn bị tách khỏi bài gốc. Dữ liệu cũ chỉ đổi 1 bài đã xác minh (fnnews `1dd35b48` về story newsis `d836d8c5`), ánh xạ rollback ở `/app/data/restory_20261124.json` (volume `pipeline_data`) |
+| Tin cùng sự kiện dưới ngưỡng | Chưa gộp. Cụm cùng ngôn ngữ có cosine 0,84–0,86, cụm khác ngôn ngữ khoảng 0,72 | Vẫn chờ nhãn I8 và ba ngưỡng nghiệm thu ở [instruction I8](intelligence_implementation_instructions.md#39-i8-gộp-tin-khác-ngôn-ngữ) |
+| Provider dịch | Người dùng dự án chọn Gemini cho riêng bước dịch (`TRANSLATION_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL`, giá token trong `.env`). Tóm tắt, kiểm chứng và chatbot vẫn dùng OpenAI | Gemini nhận cùng prompt `translate-vi-v4`, cùng kiểm tra đầu ra và hạn mức `llm.max_cost_usd_per_run`. Văn bản gửi đi là trường hiển thị của tin đã publish. Chưa có phê duyệt BO/DPO cho provider mới; để trống `TRANSLATION_PROVIDER` thì quay về OpenAI |
+| Kiểm tra bản dịch `translate-vi-v4` (người dùng dự án xác nhận 24/11) | Bản dịch được giữ khi chỉ còn một từ mượn Latin đứng riêng (protein, salon, coaching). Vẫn loại chữ Hàn/Hán/Kana, `foreign_terms` và cụm hai từ Latin trở lên | Độ phủ 65,35% → 92,66% (OpenAI), 96,97% sau lượt Gemini. Đổi lại, một số từ tiếng Anh đơn lẻ có thể hiện trong bản dịch |
+
+Ngày 23/11/2026, người dùng dự án duyệt các đề xuất cải tiến chatbot trong [TODO mục 7.1–7.2](../TODO.md#71-trả-lời-đúng-trọng-tâm-và-đủ-ý). Đây là quyết định của người dùng dự án, chưa phải phê duyệt chính thức của BO.
+
+| Mục | Quyết định | Hệ quả |
+| --- | --- | --- |
+| Công cụ chatbot mới | Thêm `count_stories` (đếm tin đã xuất bản theo quốc gia, chủ đề, tuần hoặc vai trò nguồn) và `list_coverage` (scope, kỳ, quốc gia đã xuất bản) vào danh sách công cụ chỉ đọc của I7 | Hai công cụ vẫn tuân thủ quy tắc I7: chỉ đọc snapshot đã publish, không cào, không gọi mạng ngoài, không ghi DB. Làm ở TODO 7.1 C. Cập nhật mục 3.8 của instruction đợt 3 khi triển khai |
+| Tự vẽ hình trong Hỏi đáp | Cho phép code tự dựng biểu đồ, sơ đồ khi người dùng không yêu cầu, nếu dữ liệu đạt ngưỡng | `chatbot.visuals.auto` mặc định `false`. Chỉ bật sau khi đo trên golden và pilot |
+| Độ trễ | Đo độ trễ p50/p95 trước và sau mỗi thay đổi harness trên cùng model và golden dataset | Chưa chốt ngưỡng chấp nhận. Mỗi thay đổi bật mặc định phải có số đo ghép cặp |
+
 Ngày 20/11/2026, người dùng dự án duyệt bốn đề xuất sau khi xem [prototype giao diện mới](../data/mockups/bc02-dashboard-prototype.html) (file cục bộ, không commit). Đây là quyết định của người dùng dự án, chưa phải phê duyệt chính thức của BO.
 
 | Mục | Quyết định | Hệ quả |
@@ -101,6 +140,8 @@ Ngày 15/11/2026, người dùng duyệt các đề xuất P3, P1, P2, P7 trong 
 | 13/11 | **Chatbot không lưu lịch sử hội thoại, chỉ giữ context** (người dùng yêu cầu; thay phần "lưu lịch sử" của quyết định 11/11) | Cuộc trò chuyện đang mở chỉ nằm trong phiên trang, mất khi tải lại hoặc bấm "Cuộc trò chuyện mới"; `context_turns` lượt gần nhất gửi kèm câu hỏi. DB chỉ ghi nhật ký mỗi câu trả lời: intent, các bước, ID context, nguồn, lỗi, câu bị bỏ, model, phiên bản prompt, chi phí; không có câu hỏi hay câu trả lời. Memory giữ nguyên. Nhật ký và memory tự xóa sau 30 ngày. Dòng hội thoại cũ trong `chat_messages` chưa xóa, tự hết hạn theo `history_days` |
 | 13/11 | **Sửa lỗi RAG chatbot** sau câu hỏi "thông tin về chăm sóc sau sinh kì này" trả fallback | `chat-v3`: (1) sau lần sửa cuối, bỏ câu không qua kiểm chứng và giữ câu đúng, kèm dòng "Đã bỏ n câu… Cần kiểm tra"; fallback chỉ khi không còn câu nào; (2) bộ định tuyến nhận tuần hiện tại cho "kỳ này/tuần này/mới nhất" và xếp yêu cầu tổng hợp một scope theo kỳ vào `report`; (3) truy xuất `article` chỉ giữ bản mới nhất của mỗi tin + scope (chỉ mục có 2990 story doc cho 957 tin + scope), context mỗi tin một thẻ. Chưa đo lại golden set |
 | 16/11 | **Giao diện dashboard giữ trạng thái ngày 13/11; phần mới chỉ thêm vào** (người dùng yêu cầu) | Menu, trang mở đầu (Giới thiệu), Tổng quan kỳ, Báo cáo, Kiểm tra xuất bản và bố cục Hỏi đáp trở lại như 13/11. Cập nhật của tôi, Chủ đề, Số liệu thị trường, Bản tổng hợp (và Rà soát diễn ngôn khi bật) là nhóm "Theo dõi thị trường" thêm ở cuối thanh bên. Phạm vi hỏi đáp, bảng số liệu, câu hỏi tiếp và nút thử lại nằm trong trang Hỏi đáp cũ; câu gợi ý từ trang khác chỉ gửi khi bấm. Thay đổi mới cần người dùng xem lại trước khi thay phần đã có |
+
+Ngày 24/11/2026, người dùng yêu cầu thay **Hồ sơ của tôi** bằng trang **Hồ sơ** có thể tạo và chuyển giữa nhiều hồ sơ. Danh sách thực thể thuộc từng hồ sơ. Phần nhận báo cáo gồm người hoặc vai trò đọc báo cáo và nhóm email lấy từ biến môi trường. D5 áp dụng khi đưa địa chỉ nhận thật vào vận hành. [Hướng dẫn Hồ sơ](product_workspace.md#hồ-sơ-a1)
 
 ## MVP khác BRD
 

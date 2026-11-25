@@ -22,7 +22,13 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--metric-card-width)), 1fr)); }
   .sample-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .sample-muted { color: var(--ui-text-muted); }
-  .sample-stack [class*="st-key-"] {
+  .sample-chat-bars { display: grid; grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0; }
+  .sample-chat-bars dd { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+  .sample-chat-bars dd span { flex: 0 1 60%; block-size: var(--space-4);
+    background: light-dark(var(--color-chart-1), var(--color-dark-chart-1));
+    border-radius: var(--radius-control); }
+  .sample-stack [class*="st-key-"]:not(:where(.st-key-chat-sources-preview, .st-key-chat-source-preview)) {
     padding: var(--space-4); border: var(--border-width) solid var(--ui-border);
     border-radius: var(--radius-panel); background: var(--ui-surface);
   }
@@ -135,6 +141,7 @@
       <span class="status-badge" data-tone="warning">Bị giữ</span>
       <span class="status-badge" data-tone="error">Xử lý thất bại</span>
       <span class="status-badge" data-tone="info">Đang xử lý</span>
+      <span class="aw-load-status" role="status">Đang tải dữ liệu…</span>
     </div>
   </section>
 <section class="px-section"><div class="sample-stack">
@@ -160,6 +167,33 @@
         <strong>Hỏi gì về thị trường tuần này?</strong>
         <p>Trợ lý tìm trong tin đã xuất bản và dẫn nguồn để bạn đối chiếu.</p>
       </div>
+      <p class="chat-visual-note">Nguồn · 1</p>
+      <div class="st-key-chat-sources-preview">
+        <div class="st-key-chat-source-preview">
+          <p><strong>[1]</strong> <a href="https://jp-provider.example.invalid/night-nanny-may">Mây Nhật ra mắt dịch vụ chăm sóc sau sinh ban đêm</a></p>
+          <p class="chat-visual-note">Đăng 13/11/2026 · Bằng chứng E1 Một nguồn</p>
+        </div>
+      </div>
+      <p class="chat-visual-note">Đã tìm trong Chăm sóc sau sinh · 16/11/2026 – 22/11/2026</p>
+      <div class="st-key-chat-visual-preview chat-visual-example">
+        <div class="chat-visual-title" role="heading" aria-level="3">Số tin đã xuất bản theo quốc gia</div>
+        <dl class="sample-chat-bars" aria-label="Số tin theo quốc gia">
+          <dt>Hàn Quốc</dt><dd><span aria-hidden="true"></span>1 tin</dd>
+          <dt>Việt Nam</dt><dd><span aria-hidden="true"></span>1 tin</dd>
+        </dl>
+        <p class="chat-visual-note">Nguồn: [1]</p>
+        <p class="chat-visual-note">Số bài phản ánh độ phủ của nguồn đã thu, không phải mức cầu.</p>
+        <details open>
+          <summary>Bảng số liệu của hình</summary>
+          <div class="chat-visual-table" tabindex="0">
+            <table>
+              <caption>Kỳ 09/11/2026 – 15/11/2026</caption>
+              <thead><tr><th scope="col">Quốc gia</th><th scope="col">Số tin</th><th scope="col">Nguồn</th></tr></thead>
+              <tbody><tr><td>Hàn Quốc</td><td>1</td><td>[1]</td></tr><tr><td>Việt Nam</td><td>1</td><td>[1]</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
     </div>
     <div class="st-key-chat-composer">
       <div class="sample-actions" data-testid="stChatInput">
@@ -169,6 +203,12 @@
     </div>
   </section>
   <div class="st-key-brief-editor"><p>Điểm mới · Diễn biến · Điều chưa rõ · Nguồn</p></div>
+  <div data-testid="stVerticalBlock" class="st-key-section-profile-preview" lang="vi">
+    <h3>Hồ sơ</h3>
+    <label for="sample-profile">Hồ sơ đang dùng</label>
+    <select id="sample-profile"><option>Nghiên cứu thị trường</option><option>Kinh doanh</option></select>
+    <p>Mối quan tâm · Theo dõi · Nhận báo cáo</p>
+  </div>
   <div data-testid="stVerticalBlock" class="st-key-section-assistant-matches" lang="vi">
     <h3>Phù hợp với bạn</h3>
     <p>Giá và gói dịch vụ · Hàn Quốc</p>

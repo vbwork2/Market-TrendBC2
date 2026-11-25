@@ -11,6 +11,17 @@ from bc02.fixtures import FixtureSummaryModel
 from bc02.pipeline.runner import run_fixture
 
 
+def test_workspace_omits_readings_for_weeks_with_no_verified_summary(engine, tmp_path):
+    config = load_config()
+    config.pipeline.dashboard.topic_workspace_db = tmp_path / "follows.db"
+    run_fixture(engine, config)
+    rows = published_rows(engine, True, include_history=True, evidence=True)
+    payload, _, _ = workspace_data(rows, period_status(engine, True), engine, config, True)
+
+    assert payload["weeks"]
+    assert payload["readings"] == {}
+
+
 def test_workspace_uses_published_evidence_and_saved_reading(engine, tmp_path):
     from bc02.assistant.market_summary import summarize_market
 
@@ -65,6 +76,17 @@ def test_approved_layout_never_draws_the_native_sidebar_or_header(engine, monkey
     assert not app.header
 
 
+def test_approved_workspace_uses_the_page_in_browser_history(engine, monkeypatch):
+    run_fixture(engine, load_config())
+    app = open_workspace(engine, monkeypatch, "Hỏi đáp")
+
+    app.query_params["page"] = "Vận hành"
+    app.run()
+
+    assert not app.exception
+    assert app.button(key="start_workflow")
+
+
 def test_chat_opens_inside_the_workspace_and_keeps_the_asked_question(engine, monkeypatch):
     from bc02.dashboard import chat
 
@@ -75,10 +97,10 @@ def test_chat_opens_inside_the_workspace_and_keeps_the_asked_question(engine, mo
     assert not app.exception
     assert len(app.get("bidi_component")) == 1
     assert not app.sidebar.radio
-    # Without a name the question waits beside the name field instead of being dropped.
+    # The question waits beside the profile picker until a profile is selected.
     app.session_state["chat_suggestion"] = "Có gì mới?"
     app.run()
-    assert app.text_input(key="chat_user")
+    assert app.selectbox(key="chat-profile-picker")
     assert any("Có gì mới?" in caption.value for caption in app.caption)
     assert app.session_state["chat_suggestion"] == "Có gì mới?"
 

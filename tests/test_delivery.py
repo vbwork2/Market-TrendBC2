@@ -220,6 +220,25 @@ def test_live_recipients_must_be_configured(monkeypatch) -> None:
     assert recipients(demo=False) == ["a@x.invalid", "b@x.invalid"]
 
 
+def test_profile_groups_use_only_approved_environment_addresses(engine, monkeypatch) -> None:
+    from bc02.assistant.profile import Profile, save
+
+    save(engine, "sales", Profile(report_audience="Kinh doanh", report_group="sales"))
+    save(engine, "ops", Profile(report_group="unconfigured"))
+    monkeypatch.delenv("REPORT_RECIPIENTS", raising=False)
+    monkeypatch.setenv(
+        "REPORT_RECIPIENT_GROUPS",
+        '{"sales":["a@example.invalid","a@example.invalid"],"unused":["b@example.invalid"]}',
+    )
+    assert recipients(demo=False, profiles=engine) == ["a@example.invalid"]
+    assert recipients(demo=True, profiles=engine) == [mail.DEMO_RECIPIENT]
+    save(engine, "sales", Profile())
+    assert recipients(demo=False, profiles=engine, required=False) == []
+    monkeypatch.setenv("REPORT_RECIPIENT_GROUPS", '{"outside":["invalid"]}')
+    with pytest.raises(ValueError, match="REPORT_RECIPIENT_GROUPS"):
+        recipients(demo=False, profiles=engine)
+
+
 def test_approved_smtp_uses_the_configured_server(monkeypatch, config) -> None:
     sent: list = []
 

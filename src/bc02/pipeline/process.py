@@ -4,7 +4,7 @@ import logging
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session
 from bc02.adapters.clients import (
     EmbeddingClient,
     LLMClient,
-    Translator,
     enrich,
     live_clients,
+    translation_client,
 )
 from bc02.adapters.openai import ProviderConfigError
 from bc02.config import Configuration
@@ -205,10 +205,12 @@ def translate_after_processing(
     engine: Engine, config: Configuration, llm: LLMClient, run_id: str
 ) -> None:
     """Translate newly published foreign text; the outcome is recorded on the run."""
-    if not hasattr(llm, "translate"):
-        return
     try:
-        summary = translate_published(engine, config, cast(Translator, llm))
+        # TRANSLATION_PROVIDER=gemini swaps only this step; the processing LLM is unchanged.
+        translator = translation_client(llm)
+        if translator is None:
+            return
+        summary = translate_published(engine, config, translator)
     except Exception:
         # Translation only changes the display layer, so it never fails a processed run.
         logger.exception("Translation after processing failed")

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
 from pydantic import Field, field_validator
 
@@ -211,6 +211,20 @@ def llm_client() -> LLMClient:
     if provider != "fake":
         raise ValueError("Use the fake LLM for fixtures or the approved openai provider")
     return FakeLLMClient()
+
+
+def translation_client(llm: object | None) -> Translator | None:
+    """Gemini when TRANSLATION_PROVIDER=gemini, otherwise the processing LLM if it translates."""
+    provider = os.getenv("TRANSLATION_PROVIDER", "").strip() or "llm"
+    if provider == "gemini":
+        from bc02.adapters.gemini import GeminiTranslator
+        from bc02.config import load_config
+
+        pipeline = load_config().pipeline
+        return GeminiTranslator(pipeline.llm, pipeline.translation)
+    if provider != "llm":
+        raise ValueError("TRANSLATION_PROVIDER must be empty or gemini")
+    return cast(Translator, llm) if hasattr(llm, "translate") else None
 
 
 def embedding_client() -> EmbeddingClient:

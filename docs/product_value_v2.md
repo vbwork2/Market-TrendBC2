@@ -69,7 +69,7 @@ Vai trò nguồn được cấu hình trong `config/discourse.yaml`: mặc đị
 ### 3.4 Chatbot
 
 - Ngữ cảnh gửi LLM có thêm dòng "Nguồn theo thứ tự đăng" của mỗi tin, tối đa 6 bài, để trả lời câu hỏi "ai đăng trước, tin lan qua đâu" bằng dữ liệu thật. Prompt nâng lên `chat-v5`.
-- Dưới mỗi câu trả lời có bảng **"Số liệu trong nguồn đã trích"**. Bảng do code dựng từ `facts` của các tin được trích, nên số liệu không phụ thuộc vào cách LLM diễn đạt.
+- Mục **"Số liệu khác trong nguồn đã trích"** chỉ hiện khi tin được trích có số kèm đơn vị mà câu trả lời chưa nêu và chưa có hình hoặc biểu đồ giá trị. Bảng lấy số từ `facts` của đúng phiên bản tin đã xuất bản. Nếu nhiều dòng có cùng thực thể, quốc gia hoặc tên tin, bảng ẩn cột tương ứng.
 - **Gợi ý hỏi tiếp** (tối đa 3), dựng bằng code từ tin được trích và ngữ cảnh: đường đi nguồn, số liệu ở quốc gia khác, quốc gia riêng, diễn biến chủ đề. Bấm gợi ý chỉ điền vào ô hỏi; người dùng gửi thì mới gọi API.
 - **Câu hỏi khởi đầu** theo dữ liệu: chủ đề có nhiều tin nhất trong kỳ, quốc gia có nhiều số liệu giá nhất.
 - Source entry của chat có khóa `story`, nên UI nối được câu trả lời với tin, số liệu và đường đi nguồn.

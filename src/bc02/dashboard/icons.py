@@ -23,7 +23,7 @@ ICON_PATHS = {
     "Số liệu thị trường": "M3 20h18M7 16v-6m5 6V6m5 10v-3",
     "Bản tổng hợp": "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
     "Rà soát diễn ngôn": "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2",
-    "Hồ sơ của tôi": "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 21v-2a7 7 0 0 1 14 0v2",
+    "Của tôi": "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 21v-2a7 7 0 0 1 14 0v2",
 }
 
 
@@ -44,6 +44,7 @@ def render_navigation_icons(pages: Iterable[str]) -> None:
         f'.st-key-navigation-rail .st-key-rail-entry-{index} [data-testid^="stBaseButton-"] '
         f'{{ --nav-icon: url("{icon_url(page, "black")}"); }}'
         for index, page in enumerate(pages)
+        if page in ICON_PATHS
     )
     st.html(f"<style>{rules}</style>")
 

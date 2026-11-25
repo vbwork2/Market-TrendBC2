@@ -11,7 +11,6 @@ import streamlit as st
 from sqlalchemy import Engine
 
 from bc02.assistant.market_summary import MARKET_HEADING, market_for_rows, market_lines
-from bc02.assistant.summaries import DROPPED_NOTE
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
 from bc02.dashboard.briefs import select_item
@@ -173,5 +172,3 @@ def render_quick_overview(
                         st.text(line["text"])
                         if line["links"]:
                             summary_links(line["links"])
-                if dropped := summary.payload.get("dropped"):
-                    st.caption(DROPPED_NOTE.format(count=dropped))

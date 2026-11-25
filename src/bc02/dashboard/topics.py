@@ -6,8 +6,8 @@ from datetime import UTC
 import streamlit as st
 from sqlalchemy import Engine
 
-from bc02.assistant.profile import facets, matches
-from bc02.assistant.summaries import DROPPED_NOTE, cited_topic_lines, mark_read, read_marker
+from bc02.assistant.profile import facets, matches, watched_names
+from bc02.assistant.summaries import cited_topic_lines, mark_read, read_marker
 from bc02.assistant.summaries import latest as latest_topic_summary
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
@@ -27,6 +27,7 @@ from bc02.dashboard.stories import normalized
 from bc02.dashboard.time_display import display_time, period_label
 from bc02.dashboard.watch import render_watches
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.entities import load_entities
 from bc02.pipeline.insights import FACT_KINDS, evidence_text, published_after
 from bc02.pipeline.topic_profiles import (
     Change,
@@ -186,7 +187,19 @@ def render_updates(
     if assistant is not None and current_user():
         render_watches(assistant, rows, navigate)
     render_signals(rows, config, assistant)
-    st.caption(FOLLOW_LABEL)
+    st.caption(f"Theo dõi của hồ sơ · {current_user()}" if profile else FOLLOW_LABEL)
+    if profile and profile.watched_entities:
+        entities = load_entities(config)
+        watched = [row for row in current if watched_names(row, profile, entities)]
+        with st.container(key="section-watched-entities", border=True):
+            st.subheader("Tin về thực thể đang theo dõi")
+            if not watched:
+                st.caption("Chưa có tin khớp thực thể trong kỳ đang hiển thị.")
+            for row in paginate(
+                watched, "watched_entity_page", config.pipeline.dashboard.stories_per_page
+            ):
+                st.text(row["title"])
+                sources(row)
     if not followed:
         st.info("Chọn chủ đề để theo dõi")
         st.button("Mở danh mục chủ đề", on_click=open_topic, args=("", navigate))
@@ -383,7 +396,8 @@ def render_topics(
 ) -> None:
     topics = catalogue(config)
     followed, _ = follows.read()
-    st.caption(FOLLOW_LABEL)
+    user = current_user() if assistant is not None else ""
+    st.caption(f"Theo dõi của hồ sơ · {user}" if user else FOLLOW_LABEL)
     topic = topics.get(st.session_state.get("topic_profile", ""))
     if topic:
         if st.button("Quay lại danh mục chủ đề"):
@@ -468,8 +482,6 @@ def render_topic_summary(
             if "conflict" in line.get("flags", []):
                 st.caption("Tiêu điểm · Nguồn ghi các giá trị khác nhau")
             summary_links(line["links"])
-        if dropped := summary.sentences[0].get("dropped"):
-            st.caption(DROPPED_NOTE.format(count=dropped))
 
 
 def render_profile(

@@ -85,11 +85,19 @@ class ScriptedModel:
                 "countries": [],
                 "search_query": QUESTION,
                 "remember": [],
+                # A planned route also asks for the requested parts.
+                **({"parts": []} if "parts" in schema.model_fields else {}),
                 **self.route,
             }
         if stage == "chat_answer":
             answer = self.answers[0] if len(self.answers) == 1 else self.answers.pop(0)
-            return answer(citation_ids(schema))
+            result = answer(citation_ids(schema))
+            if "part_status" in schema.model_fields:
+                # A planned answer tags sentences with part IDs and reports each part.
+                result = {"part_status": [], **result}
+                for sentence in result["sentences"]:
+                    sentence.setdefault("part_ids", [])
+            return result
         # A check is True/False for every sentence, or {index: bool} with True as default.
         check = self.checks[0] if len(self.checks) == 1 else self.checks.pop(0)
         sentences = prompt.split("<sentences>", 1)[1].split("</sentences>", 1)[0]
@@ -108,6 +116,8 @@ class ScriptedModel:
                     "problem": "none" if supported else "unsupported",
                 }
             )
+        if "parts" in schema.model_fields:
+            return {"checks": result, "missing_parts": [], "parts": []}
         if "missing_parts" in schema.model_fields:
             return {"checks": result, "missing_parts": []}
         return {"checks": result}
@@ -348,7 +358,8 @@ def test_sentences_that_still_fail_are_dropped_and_the_rest_kept(published) -> N
     reply, session_id = chat(published, model)
     assert model.stages().count("chat_verification") == 2
     assert good in reply.text and bad not in reply.text
-    assert "Đã bỏ 1 câu" in reply.text and "Cần kiểm tra" in reply.text
+    # The dropped count stays in the log; the answer carries no note about it (25/11/2026).
+    assert "Đã bỏ" not in reply.text
     assert not reply.text.startswith(MISSING) and NOTICE not in reply.text
     assert reply.problems and "sentence 1" in reply.problems[0]
     assert store.answer_logs(published, session_id)[0].payload["dropped"] == [1]
@@ -367,7 +378,7 @@ def test_last_attempt_checks_the_sentences_without_code_problems(published) -> N
         "chat_verification",
     ]
     assert model.verified == [[0]]
-    assert good in reply.text and "999" not in reply.text and "Đã bỏ 1 câu" in reply.text
+    assert good in reply.text and "999" not in reply.text and "Đã bỏ" not in reply.text
 
 
 def test_contact_data_is_masked_and_conversation_text_is_not_stored(published) -> None:
@@ -539,6 +550,7 @@ def test_chat_stage_uses_the_chat_model_without_tools(openai_env, monkeypatch) -
         client.request("prompt", Route, "chat_route", 100)
     assert sent[0]["model"] == "gpt-4o-mini" and sent[0]["tools"] == []
     assert sent[0]["store"] is False
+    assert sent[0]["temperature"] == 0
     schema = sent[0]["text"]["format"]["schema"]
     assert "const" not in json.dumps(schema)
 
@@ -567,8 +579,10 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
 ) -> None:
     from test_artifact_workspace import open_workspace
 
+    from bc02.assistant.profile import Profile, save
     from bc02.dashboard import chat as page
 
+    save(published, "lan", Profile())
     model = ScriptedModel()
     monkeypatch.setattr(page, "processing_blocker", lambda config: None)
     monkeypatch.setattr(page, "live_chat_model", lambda config: model)
@@ -584,7 +598,7 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
     assert not app.exception and not model.calls
     assert app.session_state["chat_suggestion"] == QUESTION
 
-    app.text_input(key="chat_user").set_value("lan").run()
+    app.selectbox(key="chat-profile-picker").select("lan").run()
     assert not app.exception
     assert [message.name for message in app.chat_message] == ["user", "assistant"]
     assert app.chat_message[1].avatar.startswith("data:image/svg+xml")
@@ -629,3 +643,11 @@ def test_chat_page_shows_the_open_conversation_memory_and_index(
     assert [message.name for message in app.chat_message] == ["user", "assistant"]
     app.button(key="chat_new").click().run()
     assert not app.chat_message
+
+
+def test_same_story_comparison_searches_the_stories(published) -> None:
+    model = ScriptedModel(route={"intent": "period_compare"})
+    reply, _ = chat(published, model, "So hai mức gói lưu trú ở cữ trong cùng bản tin.")
+    assert reply.intent == "article" and reply.sources
+    prompt = next(text for stage, text in model.calls if stage == "chat_answer")
+    assert "chưa đủ 2 kỳ" not in prompt

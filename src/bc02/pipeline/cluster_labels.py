@@ -73,7 +73,7 @@ def load_cluster_articles(
                 continue
             summary = str(row["summary"])
             if needs_translation(
-                summary, row["language"], config.pipeline.llm.max_foreign_script_ratio
+                summary, row["language"], config.pipeline.translation.foreign_terms
             ):
                 summary = MISSING
             anchors: set[tuple[str, ...]] = set()

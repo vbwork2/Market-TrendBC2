@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -14,9 +15,20 @@ from readability import Document
 from bc02.adapters.clients import Enrichment
 from bc02.config import Configuration, DomainPack
 
+APPENDED_TRACKING = re.compile(r"(?:&[\w.-]+=[^&/]*)+$")
+PATH_TRACKING_KEYS = frozenset(("ref", "fbclid", "gclid"))
+
 
 def canonicalize(url: str) -> str:
     value = urlsplit(url)
+    path = value.path
+    # Some RSS links append "&ref=rss" to the path without "?" (audit 24/11/2026).
+    appended = APPENDED_TRACKING.search(path) if not value.query else None
+    if appended and all(
+        key in PATH_TRACKING_KEYS or key.startswith("utm_")
+        for key, _ in parse_qsl(appended.group(0)[1:])
+    ):
+        path = path[: appended.start()]
     query = urlencode(
         sorted(
             (k, v)
@@ -24,7 +36,7 @@ def canonicalize(url: str) -> str:
             if not k.startswith("utm_") and k not in {"fbclid", "gclid"}
         )
     )
-    return urlunsplit((value.scheme.lower(), value.netloc.lower(), value.path or "/", query, ""))
+    return urlunsplit((value.scheme.lower(), value.netloc.lower(), path or "/", query, ""))
 
 
 def extract(content: str, kind: str, language: str, config: Configuration) -> str:

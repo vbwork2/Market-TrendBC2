@@ -188,7 +188,7 @@ def test_agent_validates_caps_and_escapes_injected_tool_data(agent_data):
     assert log.payload["tool_calls"] == 4
     assert log.cost == pytest.approx(0.008)
     assert log.content == "" and "example.invalid" not in str(log.payload)
-    assert LIMIT_NOTE in reply.text and "Đã bỏ 1 câu" in reply.text
+    assert LIMIT_NOTE in reply.text and "Đã bỏ" not in reply.text
     assert "Gói lưu trú đã công bố." in reply.text and "thiếu căn cứ" not in reply.text
     assert reply.sources[0]["story"] == [SCOPE, row["story_id"], row["run_id"]]
     assert "a@example.invalid" not in str(model.messages[0])
@@ -202,6 +202,19 @@ def test_agent_validates_caps_and_escapes_injected_tool_data(agent_data):
     assert "&lt;/tool_data&gt;" in outputs[2]
     assert "PRIVATE_HELD_FIXTURE" not in str(model.messages) + str(model.calls)
     assert len(model.messages) == 4
+
+
+def test_agent_missing_answer_keeps_the_review_mark_without_a_drop_note(agent_data):
+    _, _, row = agent_data
+    model = ScriptedAgent(
+        [[("get_story", {"story_id": row["story_id"], "scope": SCOPE})]],
+        answers=[say("Nội dung này thiếu căn cứ.")],
+        checks=[False],
+    )
+    reply, log = agent_ask(agent_data, model)
+    assert reply.status == "insufficient_evidence" and log.payload["dropped"]
+    assert reply.text.startswith("[Chưa có thông tin]")
+    assert "Cần kiểm tra" in reply.text and "Đã bỏ" not in reply.text
 
 
 @pytest.mark.parametrize(
@@ -258,7 +271,7 @@ def test_responses_function_payload_is_chat_only(openai_env):  # noqa: F811
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        model = OpenAIClient(load_config().pipeline.llm, client)
+        model = OpenAIClient(load_config().pipeline.llm, client, chat_temperature=0.2)
         result = model.request_tools(
             [{"role": "user", "content": "Tra cứu"}], tools.definitions(), 400
         )
@@ -266,6 +279,7 @@ def test_responses_function_payload_is_chat_only(openai_env):  # noqa: F811
         assert model.request("check", AnswerCheck, "verification") == {"checks": []}
     assert len(requests[0]["tools"]) == 12 and not requests[0]["parallel_tool_calls"]
     assert requests[0]["store"] is False and requests[1]["tools"] == []
+    assert requests[0]["temperature"] == 0.2 and "temperature" not in requests[1]
     for definition in requests[0]["tools"]:
         schema = definition["parameters"]
         assert definition["strict"] and schema["additionalProperties"] is False

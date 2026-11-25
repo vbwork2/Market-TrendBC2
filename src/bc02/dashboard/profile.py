@@ -1,6 +1,7 @@
 """Shared identity, profile settings and interest defaults for the reader workspace."""
 
 from collections.abc import Callable
+from hashlib import sha256
 from typing import Literal
 
 import streamlit as st
@@ -9,17 +10,22 @@ from sqlalchemy import Engine
 from bc02.assistant.profile import (
     EventKind,
     Profile,
+    WatchedEntity,
+    create,
     delete_all,
     load,
     log_event,
-    save,
+    profile_names,
     suggestions,
+    update_fields,
 )
 from bc02.config import Configuration
-from bc02.pipeline.insights import FACT_KINDS
-from bc02.pipeline.topic_profiles import Row
+from bc02.dashboard.follows import Follows
+from bc02.delivery.mail import recipient_groups
+from bc02.pipeline.insights import FACT_KINDS, MISSING, plain
+from bc02.pipeline.topic_profiles import Row, catalogue
 
-PROFILE_PAGE = "Hồ sơ của tôi"
+PROFILE_PAGE = "Hồ sơ"
 IDENTITY_NOTE = "Tên do bạn tự khai và hệ thống không xác thực danh tính."
 
 
@@ -33,6 +39,62 @@ def name_field() -> str:
     ).strip()
 
 
+def switch_profile(user: str) -> None:
+    previous = current_user()
+    if previous != user:
+        drafts = st.session_state.setdefault("profile_drafts", {})
+        drafts[previous] = {}
+        for key in list(st.session_state):
+            if str(key).startswith(("brief_", "brief-prepared-", "prep_")):
+                drafts[previous][key] = st.session_state.pop(key)
+            elif key in {
+                "market_query",
+                "market_entity",
+                "topic_opened_change",
+                "topic_profile",
+                "update_mode",
+                "update_topics",
+                "update_date_picker",
+                "update_dates",
+            }:
+                st.session_state.pop(key, None)
+        st.session_state.update(drafts.pop(user, {}))
+        if previous:
+            for key in ("chat_context", "chat_handoff", "chat_suggestion"):
+                st.session_state.pop(key, None)
+        reset_delete_confirmation()
+    st.session_state["chat_user"] = user
+
+
+def profile_picker(engine: Engine, key: str) -> str:
+    names = profile_names(engine)
+    user = current_user()
+    if user not in names:
+        user = ""
+    if st.session_state.get(key) != (user or None):
+        st.session_state[key] = user or None
+
+    def select_profile() -> None:
+        switch_profile(st.session_state[key] or "")
+
+    st.selectbox(
+        "Hồ sơ đang dùng",
+        names,
+        index=None,
+        key=key,
+        placeholder="Chọn hồ sơ",
+        help=IDENTITY_NOTE,
+        on_change=select_profile,
+    )
+    return user
+
+
+def workspace_follows(config: Configuration, database: str) -> Follows:
+    return Follows(
+        config.pipeline.dashboard.topic_workspace_db, sha256(database.encode()).hexdigest()
+    )
+
+
 def reset_delete_confirmation() -> None:
     st.session_state.pop("profile-delete-confirm", None)
 
@@ -40,7 +102,7 @@ def reset_delete_confirmation() -> None:
 def reader_profile(engine: Engine | None) -> Profile | None:
     if engine is None:
         return None
-    user = current_user() or name_field()
+    user = current_user()
     return load(engine, user) if user else None
 
 
@@ -66,7 +128,7 @@ def configure_filters(prefix: str, defaults: dict[str, list[str]]) -> bool:
 
 def render_setup(navigate: Callable[[str], None]) -> None:
     user = current_user()
-    if not user or st.session_state.get("profile_setup_dismissed") == user:
+    if st.session_state.get("profile_setup_dismissed") == user:
         return
     with st.container(key="section-assistant-setup", border=True):
         st.text("Chọn thị trường và loại số liệu bạn muốn ưu tiên.")
@@ -78,11 +140,59 @@ def render_setup(navigate: Callable[[str], None]) -> None:
 
 
 def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) -> None:
-    st.subheader(PROFILE_PAGE)
-    name_field()
-    user = current_user()
-    if not user:
+    if message := st.session_state.pop("profile_notice", None):
+        st.success(message)
+    user = profile_picker(engine, "profile-picker")
+    with st.expander("Tạo hồ sơ mới", expanded=not user):
+        with st.form("create-profile", clear_on_submit=True, border=False):
+            name = st.text_input("Tên hồ sơ", max_chars=80)
+            if st.form_submit_button("Tạo hồ sơ", type="primary"):
+                try:
+                    created = create(engine, name)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    if created:
+                        switch_profile(name.strip())
+                        st.session_state["profile_notice"] = "Đã tạo hồ sơ."
+                        st.rerun()
+                    st.error("Tên hồ sơ đã tồn tại. Chọn hồ sơ đó trong danh sách.")
+    if not user or (profile := load(engine, user)) is None:
         return
+    database = engine.url.render_as_string(hide_password=False)
+    shared = workspace_follows(config, database)
+    follows = shared.for_profile(user)
+    interests, tracking, delivery = st.tabs(["Mối quan tâm", "Theo dõi", "Nhận báo cáo"])
+    with interests:
+        render_interests(engine, config, rows, user, profile)
+    with tracking:
+        render_tracking(engine, config, user, profile, follows, shared)
+    with delivery:
+        render_report_settings(engine, user, profile)
+    with st.expander("Xóa dữ liệu cá nhân"):
+        st.caption("Xóa hồ sơ đang chọn, dữ liệu theo dõi và dữ liệu trợ lý gắn với hồ sơ.")
+        confirmed = st.checkbox(
+            "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
+        )
+        if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
+            follows.clear()
+            delete_all(engine, user)
+            for key in (
+                f"visit-{user}",
+                f"digest-all-{user}",
+                f"digest-seen-{user}",
+                f"chat-conversation-{user}",
+            ):
+                st.session_state.pop(key, None)
+            switch_profile("")
+            st.session_state["profile_drafts"].pop(user, None)
+            st.session_state["profile_notice"] = "Đã xóa dữ liệu trợ lý cá nhân."
+            st.rerun()
+
+
+def render_interests(
+    engine: Engine, config: Configuration, rows: list[Row], user: str, profile: Profile
+) -> None:
     settings = config.pipeline.assistant
     profile = load(engine, user) or Profile()
     domains = {pack.domain_id: pack.name for pack in config.domains}
@@ -99,7 +209,7 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
         "short": "Ngắn gọn",
         "full": "Đầy đủ",
     }
-    with st.container(key="assistant-profile-form"), st.form("personal-profile", border=True):
+    with st.form(f"personal-profile-{user}", border=True):
         roles = st.multiselect(
             "Vai trò",
             settings.roles,
@@ -130,15 +240,17 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
             format_func=lambda value: detail_labels[value],
         )
         if st.form_submit_button("Lưu hồ sơ", type="primary"):
-            profile = Profile(
+            update_fields(
+                engine,
+                user,
                 roles=roles,
                 domains=selected_domains,
                 countries=countries,
                 fact_kinds=selected_kinds,
                 detail=detail,
             )
-            save(engine, user, profile)
-            st.success("Đã lưu hồ sơ.")
+            st.session_state["profile_notice"] = "Đã lưu mối quan tâm."
+            st.rerun()
     labels = {
         "domains": domains,
         "countries": dict(zip(markets, markets, strict=True)),
@@ -154,27 +266,110 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
     for item in pending:
         label = labels[item.field][item.value]
         if st.button(f"Thêm {label} vào hồ sơ?", key=f"profile-suggest-{item.field}-{item.value}"):
-            save(
+            update_fields(
                 engine,
                 user,
-                profile.model_copy(
-                    update={item.field: [*getattr(profile, item.field), item.value]}
-                ),
+                **{item.field: [*getattr(profile, item.field), item.value]},
             )
             st.rerun()
-    with st.expander("Xóa dữ liệu cá nhân"):
-        st.caption("Xóa hồ sơ và các dữ liệu trợ lý cá nhân gắn với tên đang dùng.")
-        confirmed = st.checkbox(
-            "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
+
+
+def render_tracking(
+    engine: Engine,
+    config: Configuration,
+    user: str,
+    profile: Profile,
+    follows: Follows,
+    shared: Follows,
+) -> None:
+    topics = catalogue(config)
+    followed = follows.followed_topics()
+    with st.form(f"profile-topics-{user}", border=True):
+        st.subheader("Chủ đề đang theo dõi")
+        selected = st.multiselect(
+            "Chủ đề",
+            list(topics),
+            default=sorted(followed & topics.keys()),
+            format_func=lambda key: f"{topics[key].name} · {topics[key].scope_name}",
         )
-        if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
-            delete_all(engine, user)
-            st.session_state.pop(f"visit-{user}", None)
-            st.session_state.pop(f"digest-all-{user}", None)
-            st.session_state[f"digest-seen-{user}"] = True
-            reset_delete_confirmation()
-            st.session_state["profile_setup_dismissed"] = user
-            st.session_state["profile_deleted"] = user
+        if st.form_submit_button("Lưu chủ đề"):
+            follows.edit(set(selected) - followed, (followed & topics.keys()) - set(selected))
+            st.session_state["profile_notice"] = "Đã lưu chủ đề theo dõi."
             st.rerun()
-    if st.session_state.pop("profile_deleted", None) == user:
-        st.success("Đã xóa dữ liệu trợ lý cá nhân.")
+    if (new_topics := (shared.followed_topics() & topics.keys()) - followed) and st.button(
+        "Sao chép chủ đề theo dõi chung", key=f"profile-copy-topics-{user}"
+    ):
+        follows.edit(new_topics, set())
+        st.session_state["profile_notice"] = "Đã sao chép chủ đề vào hồ sơ."
+        st.rerun()
+    with st.form(f"profile-entities-{user}", border=True):
+        st.subheader("Thực thể đang theo dõi")
+        st.caption("Thêm, sửa hoặc xóa dòng. Bỏ trống quốc gia để khớp ở mọi thị trường.")
+        editor_rows = [
+            {"Tên thực thể": item.name, "Quốc gia": item.country}
+            for item in profile.watched_entities
+        ]
+        edited = st.data_editor(
+            editor_rows or [{"Tên thực thể": "", "Quốc gia": ""}],
+            num_rows="dynamic",
+            key=f"profile-entities-editor-{user}",
+            hide_index=True,
+            column_config={
+                "Tên thực thể": st.column_config.TextColumn(max_chars=160),
+                "Quốc gia": st.column_config.TextColumn(max_chars=80),
+            },
+        )
+        if st.form_submit_button("Lưu thực thể"):
+            entities: list[WatchedEntity] = []
+            seen: set[tuple[str, str]] = set()
+            for row in edited:
+                name = (row.get("Tên thực thể") or "").strip()
+                country = (row.get("Quốc gia") or "").strip()
+                if not name and not country:
+                    continue
+                identity = plain(name), plain(country)
+                if not identity[0] or identity[0] == plain(MISSING) or "@" in name + country:
+                    st.error("Mỗi thực thể cần tên hợp lệ và không chứa địa chỉ email.")
+                    break
+                if identity in seen:
+                    st.error("Tên thực thể và quốc gia đang bị trùng.")
+                    break
+                seen.add(identity)
+                entities.append(WatchedEntity(name=name, country=country))
+            else:
+                update_fields(
+                    engine, user, watched_entities=[item.model_dump() for item in entities]
+                )
+                st.session_state["profile_notice"] = "Đã lưu thực thể theo dõi."
+                st.rerun()
+
+
+def render_report_settings(engine: Engine, user: str, profile: Profile) -> None:
+    try:
+        groups = sorted(recipient_groups())
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    if profile.report_group and profile.report_group not in groups:
+        st.warning("Nhóm email đã chọn hiện không có trong cấu hình.")
+    with st.form(f"profile-report-{user}", border=True):
+        audience = st.text_input(
+            "Người hoặc nhóm đọc báo cáo", value=profile.report_audience, max_chars=120
+        )
+        options = ["", *groups]
+        if profile.report_group and profile.report_group not in groups:
+            options.append(profile.report_group)
+        group = st.selectbox(
+            "Nhóm email nhận báo cáo định kỳ",
+            options,
+            index=options.index(profile.report_group),
+            format_func=lambda key: key or "Chưa chọn",
+        )
+        st.caption("Quản trị viên cấu hình địa chỉ của từng nhóm qua REPORT_RECIPIENT_GROUPS.")
+        if st.form_submit_button("Lưu người nhận"):
+            if "@" in audience:
+                st.error("Nhập tên hoặc vai trò của người đọc. Chọn nhóm email ở bên dưới.")
+            else:
+                update_fields(engine, user, report_audience=audience.strip(), report_group=group)
+                st.session_state["profile_notice"] = "Đã lưu người nhận báo cáo."
+                st.rerun()

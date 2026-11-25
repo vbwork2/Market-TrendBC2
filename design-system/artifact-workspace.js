@@ -5,21 +5,22 @@ const byId = id => root.querySelector("#" + id);
 const listen = (target, type, callback, options = {}) =>
   target.addEventListener(type, callback, {...options, signal: events.signal});
 // Native Streamlit content (chat, downloads, operations) drawn under this page header, if any.
-let NATIVE = data.native || null;
+const NATIVE = data.native || null;
 const NATIVE_ROUTES = data.nativeRoutes || {};
+root.querySelector('[data-route="ho-so"]').hidden = !NATIVE_ROUTES["ho-so"];
 const docEl = document.documentElement;
-docEl.removeAttribute("data-aw-leaving");
 root.classList.toggle("native-host", !!NATIVE);
-root.classList.remove("pending");
 let pendingTimer = 0;
-// Every request to the server shows a progress bar until the next render replaces this view.
+const clearPending = () => {
+  clearTimeout(pendingTimer);
+  pendingTimer = 0;
+  docEl.removeAttribute("data-aw-request");
+};
 const openNative = (page, details = {}) => {
+  if (pendingTimer) return;
   if (page !== "follow-topic") {
-    // A drawer belongs to the page being left.
-    closeDrawer(true);
-    root.classList.add("pending");
-    clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(() => root.classList.remove("pending"), 20000);
+    docEl.setAttribute("data-aw-request", "");
+    pendingTimer = setTimeout(clearPending, 20000);
   }
   setTriggerValue("open_view", {page, ...details});
 };
@@ -86,7 +87,7 @@ const state = {
     per: store.get("list-per", 15), top: store.get("list-top", 10),
     compact: store.get("list-compact", false) },
   stream: "", streamScope: "", dim: "",
-  market: { country: "", kind: "", q: "", allWeeks: false },
+  market: { country: "", kind: "", q: "", allWeeks: false, useProfile: !!data.profile },
 };
 if (!SCOPE_IDS.includes(state.scope)) state.scope = SCOPE_IDS[0];
 
@@ -224,7 +225,6 @@ function readingBox(wi, full) {
     ${!full && reading.cards.length > 4 ? '<button class="btn" data-go="bao-cao">Đọc đủ nhận định</button>' : ""}
     <details class="rd-flow"><summary>Cách hệ thống tạo nhận định</summary>
       <p class="disclaimer">${metadata}</p>
-      <p class="disclaimer">${reading.dropped ? `Đã bỏ ${reading.dropped} câu không đối chiếu được với nguồn. Cần kiểm tra.` : ""}</p>
     </details>${NOTICE}
   </section>`;
 }
@@ -383,13 +383,13 @@ function render() {
   VIEW_DM = DIM_PAGES.includes(r) ? state.dim : "";
   const view = byId("view");
   const needsStories = !["cua-toi", "luong-loc", "quan-tri", "hoi-dap"].includes(r);
-  if (needsStories && !WEEKS.length) {
+  if (NATIVE && !NATIVE.below) {
+    renderNativeHeader(view);
+  } else if (needsStories && !WEEKS.length) {
     view.innerHTML = `<header class="page"><h1>${PAGE_NAMES[r]}</h1></header>
       <section class="panel"><h2>Chưa có kỳ xuất bản</h2>
         <p class="lede">Giao diện hiển thị dữ liệu khi có snapshot qua publish gate.</p>
       </section>${NOTICE}`;
-  } else if (NATIVE && !NATIVE.below) {
-    renderNativeHeader(view);
   } else {
     PAGES[r](view);
   }
@@ -409,31 +409,20 @@ function setHash(page, push = true) {
 function go(page, push = true) {
   const target = NATIVE_ROUTES[page];
   if (target && !(NATIVE && NATIVE.page === target)) {
-    setHash(page, push);
-    leave({ page: target, route: page, title: PAGE_NAMES[page], sub: "Đang mở…", below: page === "bao-cao", section: "" });
     openNative(target);
     return;
   }
   if (!target && NATIVE) {
-    setHash(page, push);
-    leave(null);
-    openNative("route", { route: page });
+    openNative("route", {route: page});
     return;
   }
   setHash(page, push);
   showRoute();
 }
-// Hide the previous Streamlit content right away so it never shows under another page.
-function leave(next) {
-  docEl.setAttribute("data-aw-leaving", "");
-  NATIVE = next;
-  root.classList.toggle("native-host", !!NATIVE);
-  showRoute();
-}
 listen(window, "hashchange", () => {
   const h = location.hash.slice(1);
   // Anchors inside the Streamlit content are not workspace pages.
-  if (!Object.hasOwn(PAGES, h)) return;
+  if (!Object.hasOwn(PAGES, h) && !Object.hasOwn(NATIVE_ROUTES, h)) return;
   if (NATIVE ? h !== NATIVE.route : Object.hasOwn(NATIVE_ROUTES, h)) go(h, false);
   else showRoute();
 });
@@ -752,6 +741,8 @@ function renderTrendsHeat(v) {
 // Verified market figures.
 function renderMarket(v) {
   const m = state.market, wi = state.week;
+  const p = data.profile;
+  const profileFilter = m.useProfile && p && (p.scopes.length || p.countries.length || p.kinds.length);
   const period = m.allWeeks ? WEEKS.flatMap((_, i) => inWeek(i)) : inWeek(wi);
   const facts = factsOf(period);
   const cnt = Object.create(null); facts.forEach(f => { cnt[f.s.c] ||= Object.create(null); cnt[f.s.c][f.kind] = (cnt[f.s.c][f.kind] || 0) + 1; });
@@ -760,7 +751,10 @@ function renderMarket(v) {
   if (m.country && !countries.includes(m.country) && cnt[m.country]) countries.push(m.country);
   const max = Math.max(1, ...countries.flatMap(c => KIND_ORDER.map(k => cnt[c][k] || 0)));
   const q = m.q.toLowerCase();
-  const list = facts.filter(f => (!m.country || f.s.c === m.country) && (!m.kind || f.kind === m.kind) && (!q || (f.entity + " " + f.value + " " + f.s.t).toLowerCase().includes(q)));
+  const list = facts.filter(f => (!m.country || f.s.c === m.country) && (!m.kind || f.kind === m.kind)
+    && (!profileFilter || ((!p.scopes.length || p.scopes.includes(f.s.d))
+      && (!p.countries.length || p.countries.includes(f.s.c)) && (!p.kinds.length || p.kinds.includes(f.kind))))
+    && (!q || (f.entity + " " + f.value + " " + f.s.t).toLowerCase().includes(q)));
   v.innerHTML = `
   <header class="page"><div><h1>Thị trường</h1><p class="sub">Số liệu trích từ tin: giá, chính sách, dịch vụ, quy mô, theo quốc gia.</p></div>
     <div class="controls">${weekSelect("wk")}<label class="controls"><input type="checkbox" id="allw" ${m.allWeeks ? "checked" : ""}> Cả 8 tuần</label></div></header>
@@ -772,7 +766,8 @@ function renderMarket(v) {
     </tbody></table></div>
     ${insight(marketInsight(cnt, countries))}</section>
   <section class="panel"><div class="panel-head"><div><h2>Bảng số liệu</h2><p class="lede">${fmt(list.length)} số liệu${m.country ? " · " + esc(m.country) : ""}${m.kind ? " · " + KIND_SHORT[m.kind] : ""}. Bấm dòng để mở tin gốc.</p></div></div>
-    <div class="controls"><input type="search" id="fq" placeholder="Tìm thực thể, giá trị…" value="${esc(m.q)}" aria-label="Tìm số liệu">${KIND_ORDER.map(k => `<button class="chip" data-kind="${k}" aria-pressed="${m.kind === k}">${KIND_SHORT[k]}</button>`).join("")}${m.country || m.kind || m.q ? '<button class="btn" id="fclear">Bỏ lọc</button>' : ""}</div>
+    ${profileFilter ? `<p class="lede">Theo hồ sơ ${esc(p.name)} · ${esc([...p.scopes.map(id => SCOPE_SHORT[id]), ...p.countries, ...p.kinds.map(id => KIND_SHORT[id])].filter(Boolean).join(", "))}</p>` : ""}
+    <div class="controls"><input type="search" id="fq" placeholder="Tìm thực thể, giá trị…" value="${esc(m.q)}" aria-label="Tìm số liệu">${KIND_ORDER.map(k => `<button class="chip" data-kind="${k}" aria-pressed="${m.kind === k}">${KIND_SHORT[k]}</button>`).join("")}${m.country || m.kind || m.q || profileFilter ? '<button class="btn" id="fclear">Bỏ lọc</button>' : ""}</div>
     <div class="tablebox"><table class="data"><thead><tr><th>Loại</th><th>Thực thể</th><th>Giá trị</th><th>Đơn vị</th><th>Thời điểm</th><th>Quốc gia</th><th>Tin</th></tr></thead><tbody>
     ${list.slice(0, 200).map(f => `<tr class="click" data-story="${esc(f.s.id)}|${f.s.w}"><td><span class="pill info">${KIND_SHORT[f.kind] || esc(f.kind)}</span></td><td>${esc(f.eid && ENT[f.eid] ? ENT[f.eid].name : f.entity)}</td><td>${f.value === MISSING ? '<span class="pill warn">Chưa có thông tin</span>' : esc(plainAmount(f.value))}</td><td>${f.unit === MISSING ? "–" : esc(f.unit)}</td><td>${f.asOf === MISSING ? "–" : esc(f.asOf)}</td><td>${esc(f.s.c)}</td><td>${esc(f.s.t)}</td></tr>`).join("") || '<tr><td colspan="7">Không có số liệu khớp bộ lọc. Thử bật “Cả 8 tuần”.</td></tr>'}
     </tbody></table></div>${list.length > 200 ? `<p class="disclaimer">Đang hiện 200 / ${fmt(list.length)} dòng. Thu hẹp bộ lọc để xem thêm.</p>` : ""}</section>
@@ -785,9 +780,9 @@ function renderMarket(v) {
   bindWeek("wk");
   byId("allw").addEventListener("change", e => { m.allWeeks = e.target.checked; render(); });
   byId("fq").addEventListener("input", debounce(e => { m.q = e.target.value; render(); refocus("fq"); }, 250));
-  v.querySelectorAll("[data-kind]").forEach(b => b.addEventListener("click", () => { m.kind = m.kind === b.dataset.kind ? "" : b.dataset.kind; render(); }));
-  v.querySelectorAll("[data-cell]").forEach(td => td.addEventListener("click", () => { const [c, k] = td.dataset.cell.split("|"); const same = m.country === c && m.kind === k; m.country = same ? "" : c; m.kind = same ? "" : k; render(); }));
-  const fc = byId("fclear"); if (fc) fc.addEventListener("click", () => { Object.assign(m, { country: "", kind: "", q: "" }); render(); });
+  v.querySelectorAll("[data-kind]").forEach(b => b.addEventListener("click", () => { m.useProfile = false; m.kind = m.kind === b.dataset.kind ? "" : b.dataset.kind; render(); }));
+  v.querySelectorAll("[data-cell]").forEach(td => td.addEventListener("click", () => { const [c, k] = td.dataset.cell.split("|"); const same = m.country === c && m.kind === k; Object.assign(m, {country: same ? "" : c, kind: same ? "" : k, useProfile: false}); render(); }));
+  const fc = byId("fclear"); if (fc) fc.addEventListener("click", () => { Object.assign(m, { country: "", kind: "", q: "", useProfile: false }); render(); });
 
 }
 
@@ -824,7 +819,8 @@ function renderMine(v) {
   const scope = p?.scopes || [];
   const countries = p?.countries || [];
   const kinds = p?.kinds || [];
-  const selection = inWeek(state.week).filter(story => p &&
+  const hasInterests = scope.length || countries.length || kinds.length;
+  const selection = inWeek(state.week).filter(story => hasInterests &&
     (!scope.length || scope.includes(story.d)) &&
     (!countries.length || countries.includes(story.c)) &&
     (!kinds.length || story.fx.some(fact => kinds.includes(fact[0]))));
@@ -839,16 +835,16 @@ function renderMine(v) {
       <p class="lede">Xem cập nhật của các chủ đề bạn đang theo dõi.</p></div>
       <button class="btn primary" data-native="Cập nhật của tôi">Xem cập nhật</button></div></section>
     <div class="grid2">
-      <section class="panel"><h2>Hồ sơ quan tâm</h2>
+      <section class="panel"><h2>${p ? esc(p.name) : "Hồ sơ quan tâm"}</h2>
         ${profile("Scope", chips(scope, id => SCOPE_SHORT[id]))}
         ${profile("Thị trường", chips(countries, value => value))}
         ${profile("Loại số liệu", chips(kinds, id => KIND_SHORT[id]))}
-        <button class="btn" data-native="profile">Mở hồ sơ</button>
+        ${NATIVE_ROUTES["ho-so"] ? '<button class="btn" data-go="ho-so">Mở hồ sơ</button>' : ""}
       </section>
       <section class="panel"><h2>Luồng tin đang theo dõi</h2>
-        ${profile("Chủ đề", chips([...state.follows], key => topicLabel(...key.split("|"))))}
+        ${profile(p ? "Chủ đề" : "Chủ đề chung", chips([...state.follows], key => topicLabel(...key.split("|"))))}
         <div class="chart" id="me-chart"></div>
-        <button class="btn" data-native="Chủ đề">Quản lý chủ đề theo dõi</button>
+        ${p ? '<button class="btn" data-go="ho-so">Quản lý chủ đề theo dõi</button>' : '<button class="btn" data-native="Chủ đề">Mở danh mục chủ đề</button>'}
       </section>
     </div>
     <section class="panel"><div><h2>Phù hợp với bạn · Tuần ${wRange(WEEKS[state.week])}</h2>
@@ -856,11 +852,14 @@ function renderMine(v) {
       <div class="items">${selection.slice(0, 6).map(itemHtml).join("") || '<div class="empty">Chưa có tin khớp hồ sơ.</div>'}</div>
     </section>
     <div class="grid2">
-      <section class="panel"><h2>Thực thể đang theo dõi</h2><button class="btn" data-go="thi-truong">Mở thực thể</button></section>
-      <section class="panel"><h2>Câu hỏi đang chờ</h2><button class="btn" data-native="profile">Mở câu hỏi đang chờ</button></section>
+      ${NATIVE_ROUTES["ho-so"] ? `<section class="panel"><h2>Thực thể đang theo dõi</h2>
+        ${profile("Thực thể", chips(p?.entities || [], value => value))}
+        <div class="items">${inWeek(state.week).filter(story => p?.entityStories.includes(story.id)).slice(0, 6).map(itemHtml).join("")}</div>
+        <button class="btn" data-go="ho-so">Quản lý thực thể</button></section>` : ""}
+      <section class="panel"><h2>Câu hỏi đang chờ</h2><button class="btn" data-native="Cập nhật của tôi">Mở câu hỏi đang chờ</button></section>
     </div>${NOTICE}`;
   bindWeek("wk");
-  if (p) {
+  if (hasInterests) {
     const totals = WEEKS.map((_, index) => inWeek(index).filter(story =>
       (!scope.length || scope.includes(story.d)) &&
       (!countries.length || countries.includes(story.c)) &&
@@ -1293,7 +1292,7 @@ listen(root, "click", e => {
   const en = e.target.closest("[data-entity]"); if (en) { openEntity(en.dataset.entity); return; }
   const ts = e.target.closest(".stat[data-tscope]"); if (ts) { state.scope = ts.dataset.tscope; store.set("scope", state.scope); go("xu-huong"); return; }
   const sm = e.target.closest("[data-stream]"); if (sm) { state.stream = sm.dataset.stream; closeDrawer(true); go("luong-loc"); return; }
-  const mk = e.target.closest("[data-market]"); if (mk) { const [c, k] = mk.dataset.market.split("|"); Object.assign(state.market, { country: c, kind: k, q: "" }); closeDrawer(true); go("thi-truong"); return; }
+  const mk = e.target.closest("[data-market]"); if (mk) { const [c, k] = mk.dataset.market.split("|"); Object.assign(state.market, { country: c, kind: k, q: "", useProfile: false }); closeDrawer(true); go("thi-truong"); return; }
   const g = e.target.closest("[data-go]"); if (g) {
     if (g.dataset.filter === "week") Object.assign(state.list, LIST_RESET, { week: String(state.week) });
     if (g.dataset.filter === "multi") Object.assign(state.list, LIST_RESET, { week: String(state.week), multi: true });
@@ -1305,7 +1304,7 @@ listen(root, "keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.tar
 
 // ---------- visual layer: theme, reveal, count-up, spotlight ----------
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const PAGE_NAMES = { "tong-quan": "Tổng quan", "cua-toi": "Của tôi", "xu-huong": "Xu hướng", "thi-truong": "Thị trường", "tin-nguon": "Tin & nguồn", "hoi-dap": "Hỏi đáp", "bao-cao": "Báo cáo", "luong-loc": "Luồng thông tin", "quan-tri": "Vận hành hệ thống" };
+const PAGE_NAMES = { "tong-quan": "Tổng quan", "cua-toi": "Của tôi", "xu-huong": "Xu hướng", "thi-truong": "Thị trường", "tin-nguon": "Tin & nguồn", "hoi-dap": "Hỏi đáp", "bao-cao": "Báo cáo", "ho-so": "Hồ sơ", "luong-loc": "Luồng thông tin", "quan-tri": "Vận hành hệ thống" };
 // Streamlit reads its theme choice from this key when the page loads; both sides use one choice.
 const ST_THEME_KEY = `stActiveTheme-${location.pathname}-v2`;
 const ST_THEME_NAME = { light: "Light", dark: "Dark", auto: "System" };
@@ -1395,9 +1394,10 @@ function setSide(collapsed) {
 listen(byId("side-toggle"), "click", () => { hideTip(); setSide(!root.querySelector(".shell").classList.contains("collapsed")); });
 setSide(store.get("side", "open") === "collapsed");
 
-// Follow a page change made on the server once; afterwards the reader's own links win.
+// Streamlit updates browser history for server navigation. Add the hash to that entry.
+const navigated = data.go && session.get("go") !== data.go;
 if (NATIVE) setHash(NATIVE.route, false);
-else if (data.go && session.get("go") !== data.go && Object.hasOwn(PAGES, data.route)) setHash(data.route, false);
+else if (navigated && Object.hasOwn(PAGES, data.route)) setHash(data.route, false);
 if (data.go) session.set("go", data.go);
 // Streamlit content sits right of the sidebar, so it needs the sidebar's live width.
 const aside = root.querySelector("aside");
@@ -1405,14 +1405,14 @@ const sideWidth = () => docEl.style.setProperty("--aw-side", aside.getBoundingCl
 const sideObserver = new ResizeObserver(sideWidth);
 sideObserver.observe(aside);
 sideWidth();
-render();
+if (navigated) showRoute(); else render();
 if (NATIVE && NATIVE.section) jumpTo(NATIVE.section, false);
 // A bookmarked page with Streamlit content is requested once the page is mounted.
 const opened = location.hash.slice(1);
 if (!NATIVE && Object.hasOwn(NATIVE_ROUTES, opened)) setTimeout(() => go(opened, false), 0);
 return () => {
   sideObserver.disconnect();
-  clearTimeout(pendingTimer);
+  clearPending();
   events.abort();
   io?.disconnect();
   observers.splice(0).forEach(observer => observer.disconnect());

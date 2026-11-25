@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -15,11 +15,18 @@ from sqlalchemy.orm import Session
 from bc02.chat.store import purge_personal_data
 from bc02.config import AssistantSettings, StrictModel
 from bc02.db.models import UserEvent, UserProfile, utcnow
+from bc02.pipeline.entities import EntityCatalog
+from bc02.pipeline.insights import plain
 from bc02.pipeline.topic_profiles import Row
 
 EventKind = Literal["open_topic", "open_story", "add_brief", "follow"]
 Interest = Literal["domains", "countries", "fact_kinds"]
 INTERESTS: tuple[Interest, ...] = ("domains", "countries", "fact_kinds")
+
+
+class WatchedEntity(StrictModel):
+    name: str = Field(min_length=1, max_length=160)
+    country: str = Field(default="", max_length=80)
 
 
 class Profile(StrictModel):
@@ -28,6 +35,9 @@ class Profile(StrictModel):
     countries: list[str] = Field(default_factory=list)
     fact_kinds: list[str] = Field(default_factory=list)
     detail: Literal["short", "full"] | None = None
+    watched_entities: list[WatchedEntity] = Field(default_factory=list)
+    report_audience: str = ""
+    report_group: str = ""
 
 
 @dataclass(frozen=True)
@@ -43,6 +53,52 @@ def load(engine: Engine, user: str) -> Profile | None:
     with Session(engine) as session:
         row = session.get(UserProfile, user.strip())
         return Profile.model_validate(row, from_attributes=True) if row else None
+
+
+def profile_names(engine: Engine) -> list[str]:
+    with Session(engine) as session:
+        return sorted(session.scalars(select(UserProfile.user_name)), key=str.casefold)
+
+
+def create(engine: Engine, user: str) -> bool:
+    user = user.strip()
+    if not user or len(user) > 80 or "@" in user or any(ord(char) < 32 for char in user):
+        raise ValueError("Nhập tên hồ sơ hợp lệ, tối đa 80 ký tự và không chứa email.")
+    insert = postgres_insert if engine.dialect.name == "postgresql" else sqlite_insert
+    statement = insert(UserProfile).values(user_name=user).on_conflict_do_nothing()
+    with engine.begin() as connection:
+        return connection.execute(statement).rowcount == 1
+
+
+def update_fields(engine: Engine, user: str, **fields: object) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            update(UserProfile)
+            .where(UserProfile.user_name == user)
+            .values(**fields, updated_at=utcnow())
+        )
+
+
+def watched_names(row: Row, profile: Profile, catalog: EntityCatalog) -> list[str]:
+    country = row.get("country", "")
+    names = {plain(fact["entity"]) for fact in row.get("facts", []) if fact.get("entity")}
+    canonical = {
+        entity.id
+        for fact in row.get("facts", [])
+        if fact.get("entity") and (entity := catalog.canonical(fact["entity"], country))
+    }
+    return [
+        item.name
+        for item in profile.watched_entities
+        if (not item.country or plain(item.country) == plain(country))
+        and (
+            plain(item.name) in names
+            or (
+                (entity := catalog.canonical(item.name, country)) is not None
+                and entity.id in canonical
+            )
+        )
+    ]
 
 
 def save(engine: Engine, user: str, profile: Profile) -> None:

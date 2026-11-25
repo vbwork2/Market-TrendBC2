@@ -405,6 +405,15 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
         width: 1px; height: 1px; padding: 0;
         overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
+    .stApp .st-key-navigation-rail .st-key-profile-nav [data-testid^="stBaseButton-"]::before {
+        display: none;
+    }
+    .stApp .st-key-navigation-rail .st-key-profile-nav [data-testid^="stBaseButton-"] {
+        width: calc(var(--sidebar-item-height) + var(--space-2));
+    }
+    .stApp .st-key-navigation-rail .st-key-profile-nav [data-testid^="stBaseButton-"] > div {
+        position: static; width: auto; height: auto; clip-path: none;
+    }
 }
 @media (width < 768px) {
     .stApp :is(.st-key-sidebar-toggle, .st-key-workspace-top-links, .workspace-shell) { display: none; }
@@ -655,6 +664,8 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
 .chat-welcome p { margin: 0; color: var(--ui-text-muted); }
 .st-key-chat-thread .stButton > button { justify-content: flex-start; text-align: left;
     border-color: var(--ui-border); background: var(--ui-card); border-radius: var(--radius-panel); }
+.st-key-chat-follow [data-testid="stMarkdownContainer"] p { white-space: normal;
+    overflow-wrap: anywhere; }
 .st-key-chat-thread .stButton > button:hover,
 [class*="st-key-chat-source-"]:hover { border-color: var(--chat-accent); }
 .st-key-chat-thread [data-testid="stChatMessage"] {
@@ -770,19 +781,31 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
 /* The workspace script overwrites this with the live sidebar width on the root element. */
 :root { --aw-side: var(--aw-side-default); }
 [data-testid="stElementContainer"]:has(.aw-mode) { display: none; }
-/* Until the workspace mounts, cover the page with its background and a loading ring. */
-.stApp:has(.aw-mode):not(:has(.st-key-artifact-workspace))::before {
-    content: ""; position: fixed; inset: 0; z-index: 1000; background: var(--ui-background);
+/* Render the loading status in the content area, then float it over the mounted workspace. */
+:is(html[data-aw-request] .stApp, .stApp:is([data-test-script-state="running"],
+    [data-test-script-state="rerunRequested"])) [data-testid="stElementContainer"]:has(.aw-mode) {
+    display: block;
 }
-.stApp:has(.aw-mode):not(:has(.st-key-artifact-workspace))::after {
-    content: ""; position: fixed; z-index: 1001; top: 50%; left: 50%;
-    width: var(--space-8); height: var(--space-8); margin: calc(var(--space-8) / -2);
-    border-radius: 50%; border: 3px solid var(--ui-border); border-top-color: var(--ui-accent);
-    animation: aw-boot-spin 0.9s linear infinite;
+.aw-mode { padding: var(--space-5); }
+.stApp:has(.st-key-artifact-workspace) [data-testid="stElementContainer"]:has(.aw-mode) {
+    position: fixed; inset-inline-end: var(--space-4); inset-block-end: var(--space-4);
+    width: auto; z-index: 41; pointer-events: none;
 }
-@keyframes aw-boot-spin { to { transform: rotate(360deg); } }
+.stApp:has(.st-key-artifact-workspace) .aw-mode { padding: 0; }
+.aw-load-status {
+    display: inline-flex; align-items: center; gap: var(--space-2);
+    padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--ui-border);
+    border-radius: var(--radius-control); background: var(--ui-card);
+    color: var(--ui-text); font-size: var(--text-caption); box-shadow: var(--shadow-panel);
+}
+.aw-load-status::before {
+    content: ""; width: var(--space-4); height: var(--space-4); box-sizing: border-box;
+    border-radius: 50%; border: 2px solid var(--ui-border); border-top-color: var(--ui-accent);
+    animation: aw-load-spin var(--motion-loading) linear infinite;
+}
+@keyframes aw-load-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-    .stApp:has(.aw-mode):not(:has(.st-key-artifact-workspace))::after { animation: none; }
+    .aw-load-status::before { animation: none; }
 }
 /* Streamlit content after the workspace sits right of its sidebar, in line with its page column. */
 .stApp:has(.aw-mode) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {
@@ -802,9 +825,6 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
     .stApp:has(.aw-mode) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"]
         > .st-key-artifact-workspace ~ * { margin-left: 0; width: 100%; padding-inline: var(--space-4); }
 }
-/* The previous page's Streamlit content hides as soon as the reader leaves it. */
-html[data-aw-leaving] [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"]
-    > .st-key-artifact-workspace ~ * { display: none; }
 [class*="st-key-admin-"] { scroll-margin-top: var(--space-4); gap: var(--space-4); }
 [class*="st-key-admin-"] + [class*="st-key-admin-"] {
     border-top: var(--border-width) solid var(--ui-border); padding-top: var(--space-6);
@@ -812,3 +832,27 @@ html[data-aw-leaving] [data-testid="stMainBlockContainer"] > [data-testid="stVer
 .aw-section-head h2 { margin: 0; font-size: var(--text-h2); letter-spacing: var(--text-h2--letter-spacing); color: var(--ui-heading); }
 .aw-section-head p { margin: var(--space-1) 0 0; color: var(--ui-text-muted); font-size: var(--text-body); }
 .st-key-chat-identity { max-width: var(--chat-width); margin-inline: auto; }
+.chat-visual-title { color: var(--ui-heading); font-size: var(--text-label); font-weight: 600;
+    overflow-wrap: anywhere; }
+[class*="st-key-chat-visual-"] { min-inline-size: 0; max-inline-size: 100%; }
+[class*="st-key-chat-visual-"] [data-testid="stVegaLiteChart"],
+[class*="st-key-chat-visual-"] [data-testid="stMermaidChart"],
+[class*="st-key-chat-visual-"] [data-testid="stGraphVizChart"] { max-inline-size: 100%; }
+[class*="st-key-chat-visual-"] [data-testid="stMermaidChart"] {
+    display: block; overflow-x: auto; overscroll-behavior-inline: contain;
+}
+[class*="st-key-chat-visual-"] [data-testid="stMermaidChart"] img {
+    display: block; inline-size: auto; max-inline-size: none; block-size: auto;
+}
+.chat-visual-scroll { display: none; }
+@media (max-width: 640px) { .chat-visual-scroll { display: block; } }
+.chat-visual-note { color: var(--ui-text-muted); font-size: var(--text-caption); margin: 0;
+    overflow-wrap: anywhere; }
+.chat-visual-table { overflow-x: auto; }
+.chat-visual-table table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-body); }
+.chat-visual-table caption { text-align: start; color: var(--ui-text-muted);
+    padding-block-end: var(--space-2); }
+.chat-visual-table :is(th, td) { padding: var(--space-2); text-align: start;
+    min-inline-size: 5rem; overflow-wrap: anywhere; border-block-end: var(--border-width) solid var(--ui-border); }
+.chat-visual-example { border: var(--border-width) solid var(--ui-border); background: var(--ui-card);
+    border-radius: var(--radius-panel); padding: var(--space-4); margin: var(--space-4) 0; }

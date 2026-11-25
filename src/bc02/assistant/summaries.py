@@ -16,6 +16,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.adapters.openai import OpenAIBudgetError, OpenAIClient
+from bc02.assistant.profile import profile_names
 from bc02.config import Configuration, StrictModel
 from bc02.dashboard.follows import Follows
 from bc02.dashboard.repository import published_rows, with_trails
@@ -30,7 +31,6 @@ if TYPE_CHECKING:
     from bc02.chat.assistant import ChatModel, Item
 
 logger = logging.getLogger(__name__)
-DROPPED_NOTE = "Đã bỏ {count} câu không đối chiếu được với nguồn. Cần kiểm tra."
 
 
 class SummarySentence(StrictModel):
@@ -219,7 +219,8 @@ def summarize_topics(
         mounted = os.getenv("BC02_FOLLOWS_DB")
         path = Path(mounted) if mounted else config.pipeline.dashboard.topic_workspace_db
         workspace = sha256(engine.url.render_as_string(hide_password=False).encode()).hexdigest()
-        followed = Follows(path, workspace).followed_topics()
+        users = profile_names(engine) if config.pipeline.dashboard.personal_assistant else ()
+        followed = Follows(path, workspace).followed_topics(users)
     topics = sorted(
         catalogue(config).values(), key=lambda topic: (topic.id not in followed, topic.id)
     )

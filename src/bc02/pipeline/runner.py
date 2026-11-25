@@ -48,8 +48,9 @@ logger = logging.getLogger(__name__)
 
 
 def assign_story(session: Session, raw_id: str, vector: list[float], config: Configuration) -> str:
-    """Join the first recent story above the merge threshold, or start a new one."""
+    """Join the most similar recent story above the merge threshold, or start a new one."""
     story_id = raw_id
+    best = config.pipeline.story_merge["cosine_threshold"]
     raw = session.get(RawDocument, raw_id)
     assert raw is not None
     run = session.get(CrawlRun, raw.run_id)
@@ -68,9 +69,12 @@ def assign_story(session: Session, raw_id: str, vector: list[float], config: Con
             created = created.replace(tzinfo=utcnow().tzinfo)
         if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
             continue
-        if cosine(vector, prior.embedding) >= config.pipeline.story_merge["cosine_threshold"]:
+        # The first match depended on row order: a verbatim syndicated copy could join an older
+        # same-topic story instead of its original (audit 24/11/2026).
+        similarity = cosine(vector, prior.embedding)
+        if similarity >= best:
+            best = similarity
             story_id = prior.story_id
-            break
     if session.get(Story, story_id) is None:
         session.add(Story(id=story_id))
         session.flush()

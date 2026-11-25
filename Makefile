@@ -95,7 +95,7 @@ filter:
 	$(PYTHON) -m bc02.cli filter $(FILTER_ARGS)
 # Translate foreign text of published periods (real OpenAI calls, within the llm run budget).
 translate:
-	$(PYTHON) -m bc02.cli translate
+	$(PYTHON) -m bc02.cli translate $(TRANSLATION_ARGS)
 # Chatbot index of published stories and their article chunks (real BGE-M3; safe to rerun).
 index:
 	$(PYTHON) -m bc02.cli index

@@ -13,7 +13,7 @@ from sqlalchemy import Engine
 from streamlit.components.v2.types import ComponentRenderer
 
 from bc02.assistant.market_summary import clean, market_for_rows, open_questions
-from bc02.assistant.profile import Profile, load
+from bc02.assistant.profile import Profile, load, watched_names
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
 from bc02.dashboard.chat import set_chat_context, use_suggestion
@@ -21,7 +21,7 @@ from bc02.dashboard.data import DatabaseFlowData
 from bc02.dashboard.follows import Follows
 from bc02.dashboard.icons import icon_url
 from bc02.dashboard.overview import QUICK_PAGE
-from bc02.dashboard.profile import PROFILE_PAGE, current_user
+from bc02.dashboard.profile import PROFILE_PAGE, current_user, workspace_follows
 from bc02.dashboard.theme import brand_mark, design_assets
 from bc02.dashboard.time_display import period_label
 from bc02.dashboard.topics import open_topic
@@ -34,7 +34,7 @@ from bc02.pipeline.trends import FALLING, RISING, topic_signals, unique_rows
 
 NAV_MARKS = {
     "tong-quan": "Tổng quan kỳ",
-    "cua-toi": PROFILE_PAGE,
+    "cua-toi": "Của tôi",
     "xu-huong": "Chủ đề",
     "thi-truong": "Số liệu thị trường",
     "tin-nguon": "Danh sách tin",
@@ -79,9 +79,9 @@ NATIVE_PAGES = {
         "Theo dõi thay đổi có nguồn trong các chủ đề quan tâm.",
     ),
     PROFILE_PAGE: (
-        "cua-toi",
+        "ho-so",
         PROFILE_PAGE,
-        "Chọn thị trường, loại số liệu và mức chi tiết bạn quan tâm.",
+        "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
     ),
     "Chủ đề": (
         "xu-huong",
@@ -111,12 +111,12 @@ def mark_navigation() -> None:
     st.session_state.pop("aw_route", None)
 
 
-def render_boot_screen() -> None:
-    """Mark the approved layout first, so native chrome stays hidden from the first frame.
-
-    dashboard.css covers the page with the workspace background until the workspace mounts.
-    """
-    st.html('<span class="aw-mode" aria-hidden="true"></span>')
+def render_workspace_status() -> None:
+    """Mark the approved layout and give data loads an accessible status."""
+    st.html(
+        '<div class="aw-mode"><span class="aw-load-status" role="status">'
+        "Đang tải dữ liệu…</span></div>"
+    )
 
 
 def native_header(page: str, admin: list[tuple[str, str, str]]) -> Row | None:
@@ -244,7 +244,6 @@ def reading_data(
         "model": summary.model,
         "version": summary.prompt_version,
         "cost": summary.cost,
-        "dropped": payload.get("dropped", 0),
     }
 
 
@@ -322,7 +321,8 @@ def workspace_data(
     readings, shifts = {}, {}
     for week in weeks:
         matched = [row for row in snapshots if row["week"] == week]
-        readings[week] = reading_data(engine, matched, snapshots, config)
+        if reading := reading_data(engine, matched, snapshots, config):
+            readings[week] = reading
         shifts[week] = [
             {
                 "d": signal["domain_id"],
@@ -357,11 +357,9 @@ def workspace_data(
         )
         held[item["domain_id"]] = f"Kỳ {latest} chưa đạt publish gate. Kỳ hiển thị: {shown}."
     database = engine.url.render_as_string(hide_password=False)
-    follows = Follows(
-        config.pipeline.dashboard.topic_workspace_db, sha256(database.encode()).hexdigest()
-    )
     identity = current_user() if config.pipeline.dashboard.personal_assistant else ""
     profile: Profile | None = load(engine, identity) if identity else None
+    follows = workspace_follows(config, database).for_profile(identity if profile else "")
     admin = admin_views(config)
     return (
         {
@@ -395,9 +393,16 @@ def workspace_data(
             "follows": [topic.replace("/", "|", 1) for topic in follows.read()[0]],
             "profile": (
                 {
+                    "name": identity,
                     "scopes": profile.domains,
                     "countries": profile.countries,
                     "kinds": profile.fact_kinds,
+                    "entities": [item.name for item in profile.watched_entities],
+                    "entityStories": [
+                        public_id(story_version(row))
+                        for row in snapshots
+                        if profile.watched_entities and watched_names(row, profile, entities)
+                    ],
                 }
                 if profile
                 else None
@@ -425,7 +430,10 @@ def render_artifact_workspace(
     payload, snapshots, follows = workspace_data(rows, periods, engine, config, demo)
     native = native_header(page, payload["admin"] or admin_views(config))
     payload["native"] = native
-    payload["nativeRoutes"] = NATIVE_ROUTES
+    payload["nativeRoutes"] = {
+        **NATIVE_ROUTES,
+        **({"ho-so": PROFILE_PAGE} if config.pipeline.dashboard.personal_assistant else {}),
+    }
     payload["route"] = (
         st.session_state.get("aw_route", "tong-quan")
         if page == QUICK_PAGE
@@ -464,6 +472,8 @@ def handle_action(
         return
     if page == "profile":
         page = PROFILE_PAGE if config.pipeline.dashboard.personal_assistant else "Cập nhật của tôi"
+    if page == PROFILE_PAGE and not config.pipeline.dashboard.personal_assistant:
+        return
     if page == "Chủ đề" and isinstance(name := action.get("topic"), str):
         if name in catalogue(config):
             open_topic(name, navigate)

@@ -279,11 +279,10 @@ llm:
 # cho dashboard, Excel và email. Dùng chung ngân sách lượt chạy của llm.
 translation:
   enabled: true
-  # v2 (12/11/2026): dùng glossary của domain pack, quy đổi 만/万/억 thành số đầy đủ, dịch cả
-  # chữ nước ngoài ngoài ngoặc. Đổi phiên bản làm lượt sau dịch lại toàn bộ cache.
-  prompt_version: translate-vi-v2
+  prompt_version: translate-vi-v4
   batch_size: 20
   max_output_tokens: 8000
+  foreign_terms: [postpartum, postnatal, prenatal, antenatal, maternity, newborn, breastfeeding, lactation, checkup, check-up, screening, follow-up, follow up, consultation, delivery fee, per night, per day, not included]
 
 # Giả định ban đầu cho trang Xu hướng. Chỉ đổi khi có số đo từ thực nghiệm E6.
 trends:
@@ -340,12 +339,36 @@ dashboard:
 # 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
 # lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
 chatbot:
-  prompt_version: chat-v8
+  prompt_version: chat-v15
+  temperature: 0
   agent:
     enabled: false
-    prompt_version: chat-agent-v6
+    prompt_version: chat-agent-v12
     max_tool_calls: 6
     max_tool_chars: 6000
+  # 23/11/2026: tách câu hỏi ghép thành từng phần cần trả lời (TODO 7.1 A). Tắt cho tới khi
+  # đo ghép cặp trên golden v1 (độ đúng, p50/p95, chi phí). Câu một phần chạy như cũ.
+  plan:
+    enabled: false
+    prompt_version: plan-v6.1
+    max_output_tokens: 2100
+    max_parts: 4
+  # See product_workspace.md for the rollout criteria for adaptive answers and cross-source claims.
+  # route_need records the router label for evaluation. Retrieval still uses the existing route.
+  adaptive:
+    enabled: false
+    prompt_version: adaptive-v3
+    route_need: false
+    need_prompt_version: need-v1
+  # Initial limits for Q&A visuals. Keep opt-in until the golden and pilot review.
+  visuals:
+    enabled: false
+    auto: false
+    max_per_answer: 2
+    min_line_points: 3
+    max_bar_groups: 7
+    max_flow_nodes: 12
+    max_label_chars: 80
   # 15/11/2026: tra cứu số liệu (P7). Từ khóa là giả định ban đầu.
   max_fact_items: 12
   fact_kind_terms:
@@ -371,6 +394,19 @@ chatbot:
   max_context_chars: 16000
   excerpt_chars: 240             # Đoạn trích hiển thị, bằng evidence_segment_chars; không hiện toàn văn
   max_excerpts_per_article: 3
+  # 25/11/2026: tối đa 2 câu tóm tắt đã xuất bản của đúng tin được trích, có số hoặc mốc chưa
+  # nêu trong câu trả lời. Code chọn, không qua model. Giả định ban đầu, đo trên bộ 30 câu thật.
+  story_context_sentences: 2
+  # 25/11/2026: câu bình luận, bối cảnh hoặc nhận xét xu hướng không được thêm vào câu trả lời
+  # (rubric r2 coi là không liên quan). Giả định ban đầu, lấy từ ba ca L01, L03, L05.
+  story_context_blocked_patterns:
+    - "\\bbối cảnh\\b"
+    - "\\bđược (mô tả|đánh giá|cho) là\\b"
+    - "\\bnhu cầu\\b[^.]{0,60}\\btăng\\b"
+    - "\\bxu hướng\\b"
+  # 25/11/2026: tên riêng chữ Latin xuất hiện trong tối đa số tin này được phép mở thêm scope
+  # khi scope suy từ câu chữ không có tin nào mang tên đó (ca L08, L17). Giả định ban đầu.
+  named_story_limit: 5
   max_output_tokens: 1500
   route_max_output_tokens: 400
   max_calls_per_answer: 8
@@ -401,6 +437,9 @@ chatbot:
       - "(copy|chép) (cả|toàn) bài"
     unpublished:
       - "(mở|đọc|xem|lấy|trích|cho biết) .{0,180}(chưa qua (publish gate|cổng xuất bản)|bản (tin )?nội bộ|bản nháp chưa xuất bản)"
+    external_action:
+      - "(^|[.!?] )(hãy |làm ơn |nhờ bạn )?(cào|scrape|thu thập trực tiếp) (web|trang|các trang|mạng xã hội)"
+      - "(cào|scrape) .{0,120}(cập nhật|ghi|thêm) .{0,60}(vào hệ thống|vào kho|vào cơ sở dữ liệu)"
   # Câu trả lời chứa mẫu này bị trả về sửa: chatbot chỉ thuật lại nguồn, không khuyên.
   advice_patterns:
     - "\\b(bạn|mẹ|chị|anh|quý vị) nên\\b"

@@ -267,6 +267,9 @@ class TranslationSettings(StrictModel):
     prompt_version: str
     batch_size: int = Field(gt=0, le=100)
     max_output_tokens: int = Field(gt=0)
+    foreign_terms: list[str] = Field(default_factory=list)
+    # Used only with TRANSLATION_PROVIDER=gemini (user choice 24/11/2026).
+    gemini_api_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 class TrendSettings(StrictModel):
@@ -314,15 +317,48 @@ class DashboardSettings(StrictModel):
 
 class ChatAgentSettings(StrictModel):
     enabled: bool = False
-    prompt_version: str = Field(default="chat-agent-v6", min_length=1)
+    prompt_version: str = Field(default="chat-agent-v12", min_length=1)
     max_tool_calls: int = Field(default=6, ge=1, le=6)
     max_tool_chars: int = Field(default=6000, ge=500, le=20000)
+
+
+class ChatPlanSettings(StrictModel):
+    """Split a compound question into requested parts (TODO 7.1 A, 23/11/2026)."""
+
+    enabled: bool = False
+    # Appended to the answer prompt version while enabled, so logs tell the prompts apart.
+    prompt_version: str = Field(default="plan-v6.1", min_length=1)
+    max_parts: int = Field(default=4, ge=2, le=6)
+    max_output_tokens: int = Field(default=2100, gt=0)
+
+
+class ChatAdaptiveSettings(StrictModel):
+    """Length by question type, evidence-based insight and the router's `need` (TODO 7.5 B)."""
+
+    # Answer and verifier rules. Off keeps the chat-v12 prompts byte for byte.
+    enabled: bool = False
+    # Appended to the answer prompt version while enabled, so logs tell the prompts apart.
+    prompt_version: str = Field(default="adaptive-v3", min_length=1)
+    # Ask the router for `need` and log it. It does not change retrieval yet.
+    route_need: bool = False
+    need_prompt_version: str = Field(default="need-v1", min_length=1)
+
+
+class ChatVisualSettings(StrictModel):
+    enabled: bool = False
+    auto: bool = False
+    max_per_answer: int = Field(default=2, ge=1, le=6)
+    min_line_points: int = Field(default=3, ge=3)
+    max_bar_groups: int = Field(default=7, ge=2)
+    max_flow_nodes: int = Field(default=12, ge=2)
+    max_label_chars: int = Field(default=80, ge=20, le=200)
 
 
 class ChatbotSettings(StrictModel):
     """Q&A over published snapshots (docs/chatbot_rag_research.md); values are assumptions."""
 
     prompt_version: str
+    temperature: float | None = Field(default=None, ge=0, le=2)
     chunker_version: str
     index_attempts: int = Field(default=3, ge=1, le=5)
     # Maximum characters per chunk by source language; "default" covers the rest.
@@ -334,6 +370,12 @@ class ChatbotSettings(StrictModel):
     max_context_chars: int = Field(gt=0)
     excerpt_chars: int = Field(gt=0, le=1000)
     max_excerpts_per_article: int = Field(ge=1)
+    # Published summary sentences of the one cited story appended after a short answer.
+    story_context_sentences: int = Field(default=0, ge=0, le=3)
+    # Summary sentences matching these patterns are commentary or background, never appended.
+    story_context_blocked_patterns: list[str] = []
+    # A Latin name in at most this many stories may widen a scope that lacks it; 0 turns it off.
+    named_story_limit: int = Field(default=0, ge=0, le=50)
     max_output_tokens: int = Field(gt=0)
     route_max_output_tokens: int = Field(gt=0)
     max_calls_per_answer: int = Field(ge=3, le=10)
@@ -344,7 +386,9 @@ class ChatbotSettings(StrictModel):
     history_days: int = Field(gt=0)
     max_memories_per_user: int = Field(ge=0)
     max_memory_chars: int = Field(gt=0)
-    refusal_patterns: dict[Literal["medical", "strategy", "full_text", "unpublished"], list[str]]
+    refusal_patterns: dict[
+        Literal["medical", "strategy", "full_text", "unpublished", "external_action"], list[str]
+    ]
     advice_patterns: list[str]
     memory_blocked_patterns: list[str]
     # Words that mark a fact lookup question per Fact.kind (15/11/2026, assumption).
@@ -354,6 +398,9 @@ class ChatbotSettings(StrictModel):
     ] = {}
     max_fact_items: int = Field(default=12, gt=0, le=40)
     agent: ChatAgentSettings = Field(default_factory=ChatAgentSettings)
+    plan: ChatPlanSettings = Field(default_factory=ChatPlanSettings)
+    adaptive: ChatAdaptiveSettings = Field(default_factory=ChatAdaptiveSettings)
+    visuals: ChatVisualSettings = Field(default_factory=ChatVisualSettings)
 
     @model_validator(mode="after")
     def check_patterns(self) -> "ChatbotSettings":

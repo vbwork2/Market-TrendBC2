@@ -242,7 +242,7 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
     app = native_app()
     choose_page(app.run(), "Tổng quan kỳ")
-    # 20/11/2026: 7 reading pages and the admin group; older pages are views inside them.
+    # The workspace places Profiles beside the reading pages when the assistant is enabled.
     assert app.sidebar.radio(key="navigation").options == [
         "Tổng quan",
         "Của tôi",
@@ -251,6 +251,7 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
         "Tin & nguồn",
         "Hỏi đáp",
         "Báo cáo",
+        "Hồ sơ",
         "Luồng thông tin",
         "Vận hành hệ thống",
     ]

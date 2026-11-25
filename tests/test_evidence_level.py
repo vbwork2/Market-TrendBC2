@@ -67,9 +67,8 @@ def test_chat_citations_show_evidence_from_the_exact_snapshot():
     app.session_state["versions"] = versions
     app.run()
     assert not app.exception
-    assert [item.value for item in app.caption] == [
-        "Mức bằng chứng: E3 Chính thức (Có nguồn từ cơ quan công quyền)"
-    ]
+    # The badge must come from snapshot r1 (official), not the later r2 (research).
+    assert [item.value for item in app.caption] == ["Bằng chứng E3 Chính thức"]
 
 
 def test_hot_stories_rank_by_roles_then_sources_then_date_within_the_window():

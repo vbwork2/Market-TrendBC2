@@ -12,7 +12,7 @@ from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from bc02.config import AssistantSettings
@@ -146,6 +146,11 @@ def purge_personal_data(engine: Engine, user: str) -> None:
     if not user:
         return
     with engine.begin() as connection:
+        # Keep answer costs in the daily budget after removing the profile identity.
+        connection.execute(
+            update(ChatSession).where(ChatSession.user_name == user).values(user_name="")
+        )
+        connection.execute(delete(ChatMemory).where(ChatMemory.user_name == user))
         for model in (UserProfile, UserEvent, UserVisit, WatchedQuestion, SummaryRead):
             connection.execute(delete(model).where(model.user_name == user))
 

@@ -118,7 +118,7 @@ class EnrichmentRun(Base):
 class Translation(Base):
     """Cached Vietnamese text for one source string; a display layer over published snapshots.
 
-    The key hashes the prompt version and source text, so a new prompt translates again.
+    The key hashes the source text. The recorded prompt version determines when to refresh it.
     """
 
     __tablename__ = "translations"
@@ -263,6 +263,9 @@ class UserProfile(Base):
     countries: Mapped[list[str]] = mapped_column(JSON, default=list)
     fact_kinds: Mapped[list[str]] = mapped_column(JSON, default=list)
     detail: Mapped[str | None] = mapped_column(String)
+    watched_entities: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    report_audience: Mapped[str] = mapped_column(String, default="")
+    report_group: Mapped[str] = mapped_column(String, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

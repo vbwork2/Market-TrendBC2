@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from bc02.adapters.clients import enrich
-from bc02.adapters.openai import OpenAIClient, check_connection
+from bc02.adapters.openai import ConnectionCheck, OpenAIClient, Pricing, check_connection
 from bc02.config import load_config
 from bc02.fixtures import TEXT
 
@@ -181,6 +181,59 @@ def test_extraction_audit_identifies_output_token_limit(openai_env) -> None:
         with pytest.raises(ValueError, match="extraction failed"):
             enrich(client, TEXT, pack, URL, "Rubric")
     assert client.audit[-1]["failure_code"] == "output_token_limit"
+
+
+@pytest.mark.parametrize("completed", [False, True])
+def test_chat_writer_stream_uses_only_the_validated_terminal_response(
+    openai_env, monkeypatch, completed
+):
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "router-model")
+
+    def handler(request):
+        payload = json.loads(request.content)
+        assert payload["store"] is False and payload["tools"] == []
+        data = {
+            "status": "completed",
+            "usage": {"input_tokens": 100, "output_tokens": 50},
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": '{"ok":true}'}]}
+            ],
+        }
+        if payload["model"] == "router-model":
+            assert "stream" not in payload and "reasoning" not in payload
+            return httpx.Response(200, json=data)
+        assert payload["model"] == "writer-model" and payload["stream"] is True
+        assert payload["reasoning"] == {"effort": "none"}
+        events = [
+            {"type": "response.output_text.delta", "delta": "unverified draft"},
+        ]
+        if completed:
+            events.append({"type": "response.completed", "response": data})
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text="".join(f"data: {json.dumps(event)}\n\n" for event in events),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = OpenAIClient(load_config().pipeline.llm, http)
+        client.chat_writer = (
+            "writer-model",
+            Pricing(input_per_million=0.75, output_per_million=4.5),
+        )
+        client.stream_chat_answer = True
+        assert client.request("check", ConnectionCheck, "chat_verification") == {"ok": True}
+        assert "first_output_at" not in client.audit[-1]
+        if completed:
+            assert client.request("write", ConnectionCheck, "chat_answer") == {"ok": True}
+            assert client.audit[-1]["cost"] == pytest.approx(0.0003)
+        else:
+            with pytest.raises(ValueError, match="held for review"):
+                client.request("write", ConnectionCheck, "chat_answer")
+            assert client.audit[-1]["failure_code"] == "stream_incomplete"
+        assert client.audit[-1]["first_output_at"] > 0
+        assert client.audit[-1]["valid"] == completed
+        assert "unverified draft" not in repr(client.audit)
 
 
 def test_connection_check_uses_one_bounded_call_and_persists_safe_audit(openai_env, tmp_path):

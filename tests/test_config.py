@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from bc02.config import AssistantSettings, load_config
+from bc02.config import AssistantSettings, ChatVisualSettings, load_config
 
 
 def copy_config(tmp_path: Path) -> Path:
@@ -64,6 +64,33 @@ def test_assistant_defaults_and_legacy_config(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(value), encoding="utf-8")
     legacy = load_config(root).pipeline
     assert legacy.assistant == pipeline.assistant and not legacy.dashboard.personal_assistant
+
+
+def test_visual_defaults_and_legacy_config(tmp_path: Path) -> None:
+    root = copy_config(tmp_path)
+    settings = load_config(root).pipeline.chatbot.visuals
+    assert settings == ChatVisualSettings()
+    assert not settings.enabled and not settings.auto
+    path = root / "pipeline.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value["chatbot"].pop("visuals")
+    path.write_text(yaml.safe_dump(value), encoding="utf-8")
+    assert load_config(root).pipeline.chatbot.visuals == settings
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"max_per_answer": 0},
+        {"min_line_points": 2},
+        {"max_bar_groups": 1},
+        {"max_flow_nodes": 1},
+        {"max_label_chars": 2},
+    ],
+)
+def test_invalid_visual_settings(settings: dict) -> None:
+    with pytest.raises(ValueError):
+        ChatVisualSettings.model_validate(settings)
 
 
 @pytest.mark.parametrize(

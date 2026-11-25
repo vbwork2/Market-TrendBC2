@@ -6,7 +6,6 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from hashlib import sha256
 from html import escape
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,7 +25,7 @@ from bc02.dashboard.artifact_workspace import (
     ADMIN_PAGES,
     mark_navigation,
     render_artifact_workspace,
-    render_boot_screen,
+    render_workspace_status,
 )
 from bc02.dashboard.briefs import render_draft
 from bc02.dashboard.charts import bar_chart, scope_chart
@@ -49,13 +48,20 @@ from bc02.dashboard.flow import (
     render_sources,
     render_stage_overview,
 )
-from bc02.dashboard.follows import Follows
 from bc02.dashboard.hub import render_hub
 from bc02.dashboard.icons import render_navigation_groups, render_navigation_icons
 from bc02.dashboard.market import render_market
 from bc02.dashboard.overview import QUICK_PAGE, render_quick_overview
 from bc02.dashboard.presentation import render_system
-from bc02.dashboard.profile import IDENTITY_NOTE, PROFILE_PAGE, render_user_profile
+from bc02.dashboard.profile import (
+    IDENTITY_NOTE,
+    PROFILE_PAGE,
+    current_user,
+    reader_profile,
+    render_user_profile,
+    switch_profile,
+    workspace_follows,
+)
 from bc02.dashboard.reports import published_report
 from bc02.dashboard.repository import (
     period_status,
@@ -116,6 +122,7 @@ LEGACY_PAGES = {
     "Xu hướng": "Tổng quan kỳ",
     "Tài liệu hệ thống": "Giới thiệu",
     "Cài đặt": "Giới thiệu",
+    "Hồ sơ của tôi": PROFILE_PAGE,
 }
 WORKSPACE_PAGES = {
     QUICK_PAGE: "Số liệu tuần, cập nhật mới và tin đang được nhắc nhiều trong các kỳ đã xuất bản.",
@@ -123,7 +130,7 @@ WORKSPACE_PAGES = {
     "Chủ đề": "Tìm chủ đề, xem diễn biến, luồng thông tin và bằng chứng qua các kỳ.",
     "Số liệu thị trường": "Giá, quy mô, chính sách và dịch vụ đã kiểm chứng, so theo quốc gia.",
     "Bản tổng hợp": "Soạn bản nháp từ bằng chứng đã chọn và tải Markdown.",
-    PROFILE_PAGE: "Chọn thị trường, loại số liệu và mức chi tiết bạn quan tâm.",
+    PROFILE_PAGE: "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
 }
 PAGE_SECTIONS = {
     "Theo dõi thị trường": (
@@ -549,7 +556,7 @@ def render_sidebar(
 def render_workspace_sidebar(
     available: set[str], start_page: str, draw: bool = True
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
-    """Seven reading pages and the admin group; old page names open the view inside a page."""
+    """Open workspace pages and resolve older links to their current views."""
     sections = available_sections(available)
     pages = {top: views for tops in sections.values() for top, views in tops.items()}
     initial = st.query_params.get("page", start_page)
@@ -557,6 +564,7 @@ def render_workspace_sidebar(
     requested = st.session_state.pop("active_page", None)
     page = (
         (resolve(requested, pages) if requested else None)
+        or (opened if not draw else None)
         or st.session_state.get("sidebar_page")
         or opened
     )
@@ -579,7 +587,9 @@ def render_workspace_sidebar(
                     for entry in entries:
                         st.button(
                             entry,
-                            key=f"rail-entry-{tops.index(entry)}",
+                            key="profile-nav"
+                            if entry == PROFILE_PAGE
+                            else f"rail-entry-{tops.index(entry)}",
                             help=entry,
                             type="secondary" if entry == top else "tertiary",
                             width="stretch",
@@ -660,7 +670,14 @@ def render_overview(engine: Engine, rows: list[dict[str, Any]], config: Configur
             "Ưu tiên tin được chọn theo xếp hạng hiện có, tối đa 5 tin mỗi scope. "
             "Đánh giá ngay trên thẻ; mở Chi tiết để đối chiếu nguồn."
         )
-        sender = reviewer.text_input("Người phản hồi", key="overview_reviewer")
+        dashboard = config.pipeline.dashboard
+        sender = (
+            current_user() if dashboard.topic_workspace and dashboard.personal_assistant else ""
+        )
+        if sender:
+            reviewer.text(f"Người phản hồi · {sender}")
+        else:
+            sender = reviewer.text_input("Người phản hồi", key="overview_reviewer")
         for pack in config.domains:
             selected = [
                 row for row in rows if row["domain_id"] == pack.domain_id and row["selected"]
@@ -683,6 +700,14 @@ def render_report(
     topic_preview: bool = False,
     demo: bool = False,
 ) -> None:
+    dashboard = config.pipeline.dashboard
+    if dashboard.topic_workspace and dashboard.personal_assistant:
+        profile = reader_profile(engine)
+        if profile and profile.report_audience:
+            st.text(f"Người đọc theo hồ sơ · {profile.report_audience}")
+        if profile and profile.report_group:
+            st.text(f"Nhóm email theo hồ sơ · {profile.report_group}")
+        st.button("Cài đặt người nhận", on_click=navigate_to, args=(PROFILE_PAGE,))
     if not rows:
         empty_state(
             "Chưa có báo cáo để tải",
@@ -780,7 +805,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
     # The approved workspace replaces the native sidebar and header on every page.
     approved = product and st.query_params.get("layout") != "native"
     if approved:
-        render_boot_screen()
+        render_workspace_status()
     page, pages, views = render_sidebar(
         product, review, personal, QUICK_PAGE if quick else "Giới thiệu", draw=not approved
     )
@@ -826,6 +851,8 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
 
             database = fixture_database_url()
         engine = dashboard_engine(database)
+        if personal and current_user() and reader_profile(engine) is None:
+            switch_profile("")
         rows, periods = (
             reader_data(
                 database,
@@ -850,9 +877,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             "và khởi động lại bằng run.cmd dashboard để áp dụng migration."
         )
         st.stop()
-    context = PageContext(
-        config, demo, product, personal, engine, database, rows, periods, fixture_clients
-    )
+    context = PageContext(config, demo, product, personal, engine, rows, periods, fixture_clients)
     if not approved:
         render_page(page, context, overview_filters)
         return
@@ -875,7 +900,6 @@ class PageContext:
     product: bool
     personal: bool
     engine: Engine
-    database: str
     rows: list[dict[str, Any]]
     periods: list[dict[str, Any]]
     fixture_clients: tuple[ChatModel, EmbeddingClient] | None
@@ -894,9 +918,8 @@ def render_page(
         context.product,
         context.personal,
     )
-    engine, database, rows, periods = (
+    engine, rows, periods = (
         context.engine,
-        context.database,
         context.rows,
         context.periods,
     )
@@ -928,9 +951,9 @@ def render_page(
         render_quick_overview(rows, config, navigate_to, assistant_engine, engine=engine)
         return
     if page in ("Cập nhật của tôi", "Chủ đề"):
-        follows = Follows(
-            config.pipeline.dashboard.topic_workspace_db,
-            sha256(database.encode()).hexdigest(),
+        database = engine.url.render_as_string(hide_password=False)
+        follows = workspace_follows(config, database).for_profile(
+            current_user() if personal else ""
         )
         if page == "Cập nhật của tôi":
             render_updates(rows, periods, config, follows, navigate_to, assistant_engine)
@@ -945,7 +968,12 @@ def render_page(
         return
     if page == "Hỏi đáp":
         render_chat(
-            engine, config, rows=rows, demo=demo, fixture_clients=fixture_clients if demo else None
+            engine,
+            config,
+            rows=rows,
+            demo=demo,
+            fixture_clients=fixture_clients if demo else None,
+            navigate=navigate_to,
         )
         return
     if page == "Kho bài đã cào":
@@ -1047,7 +1075,11 @@ def render_page(
             )
             rows, _ = filter_rows(rows, config, page)
             with st.popover("Người phản hồi"):
-                sender = st.text_input("Người phản hồi", key="reviewer_name")
+                sender = current_user() if personal else ""
+                if sender:
+                    st.text(sender)
+                else:
+                    sender = st.text_input("Người phản hồi", key="reviewer_name")
         if product:
             rows = dimension_filter(rows, config, "news-dimension")
             rows, stream, view = stream_filter(rows)

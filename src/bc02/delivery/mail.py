@@ -1,14 +1,22 @@
 """Compose the weekly email and send it through an outbox file or the approved SMTP server."""
 
+import json
 import os
+import re
 import smtplib
 from collections import Counter, defaultdict
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Protocol
 
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
 from bc02.assistant.market_summary import MARKET_HEADING
 from bc02.config import Configuration
+from bc02.db.models import UserProfile
 from bc02.delivery.excel import NOTICE
 from bc02.delivery.sections import ReportSections
 from bc02.pipeline.insights import SIGNAL_NOTE
@@ -58,13 +66,42 @@ class SmtpTransport:
             smtp.send_message(message)
 
 
-def recipients(demo: bool, *, required: bool = True) -> list[str]:
+def recipient_groups() -> dict[str, list[str]]:
+    try:
+        groups = json.loads(os.getenv("REPORT_RECIPIENT_GROUPS", "") or "{}")
+        if not isinstance(groups, dict):
+            raise ValueError
+        result: dict[str, list[str]] = {}
+        for name, addresses in groups.items():
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name) or not addresses:
+                raise ValueError
+            if not isinstance(addresses, list) or not all(
+                isinstance(item, str) for item in addresses
+            ):
+                raise ValueError
+            parsed = [Address(addr_spec=item.strip()) for item in addresses]
+            if not all(address.username and address.domain for address in parsed):
+                raise ValueError
+            result[name] = [address.addr_spec for address in parsed]
+    except (ValueError, TypeError, HeaderParseError):
+        raise ValueError(
+            "REPORT_RECIPIENT_GROUPS phải là JSON gồm mã nhóm và danh sách email hợp lệ."
+        ) from None
+    return result
+
+
+def recipients(demo: bool, *, required: bool = True, profiles: Engine | None = None) -> list[str]:
     values = [item.strip() for item in os.getenv("REPORT_RECIPIENTS", "").split(",")]
     values = [item for item in values if item]
     if demo:
         return values or [DEMO_RECIPIENT]
+    if profiles is not None and (groups := recipient_groups()):
+        with Session(profiles) as session:
+            assigned = session.scalars(select(UserProfile.report_group).distinct()).all()
+        values.extend(address for key in sorted(assigned) for address in groups.get(key, []))
+        values = list({address.casefold(): address for address in values}.values())
     if not values and required:
-        raise ValueError("Set REPORT_RECIPIENTS to the approved recipient list (D5)")
+        raise ValueError("Set REPORT_RECIPIENTS or assign an approved recipient group (D5)")
     return values
 
 
@@ -124,8 +161,6 @@ def compose(
         body = [NOTICE] if extra else [f"Số tin trong file: {len(rows)}."]
         if extra and sections and sections.market:
             body.extend(section_lines(MARKET_HEADING, sections.market))
-            if sections.market_note:
-                body.append(sections.market_note)
         if monthly_minimum:
             body.append(
                 "Tuần này không có tin mới; file tổng hợp các tin đang hiển thị để bảo đảm "
@@ -161,6 +196,8 @@ def compose(
         for period, period_rows in sorted(periods.items(), reverse=True):
             scopes = Counter(row["domain_id"] for row in period_rows)
             body.extend(["", f"Tóm tắt kỳ {week_range(period)}"])
+            if pending := sum(bool(row.get("translation_pending")) for row in period_rows):
+                body.append(f"{pending} tin còn nội dung đang chờ bản dịch tiếng Việt.")
             for scope, count in sorted(scopes.items()):
                 body.append(f"- {names.get(scope, scope)} · {count} tin")
             dimensions = Counter(row["dimension"] for row in period_rows if row.get("dimension"))

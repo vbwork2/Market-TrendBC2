@@ -10,6 +10,7 @@ from typing import Any
 
 from bc02.adapters.openai import FOREIGN_SCRIPT
 from bc02.config import ChatbotSettings
+from bc02.pipeline.translation import needs_translation
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Vietnamese mobile and landline numbers, with optional spaces, dots or dashes.
@@ -19,6 +20,8 @@ CITIZEN_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 # Korean, Chinese and Japanese myriad units: the cited text may write 300만 for 3 triệu.
 MYRIAD = re.compile(r"[만万萬億亿억]")
+# Story titles as written in a story card or a tool record.
+PUBLISHED_TITLE = re.compile(r'(?:Tiêu đề: |"title": ")([^\n"]+)')
 
 REFUSALS = {
     "medical": (
@@ -33,6 +36,9 @@ REFUSALS = {
         "Chatbot không hiển thị toàn văn bài. Mở link nguồn trong phần trích dẫn để đọc bài gốc."
     ),
     "unpublished": "[Chưa có thông tin] Chatbot chỉ có quyền đọc các bản tin đã xuất bản.",
+    "external_action": (
+        "Chatbot chỉ tra cứu bản tin đã xuất bản. Bạn có thể hỏi về số liệu đang có trong kho."
+    ),
     "out_of_scope": (
         "Câu hỏi nằm ngoài phạm vi BC02. Chatbot chỉ trả lời về tin thị trường: {scopes}."
     ),
@@ -84,6 +90,7 @@ def sentence_problems(
     cited_text: Mapping[str, str],
     settings: ChatbotSettings,
     max_foreign_ratio: float,
+    foreign_terms: Sequence[str] | None = None,
 ) -> list[tuple[int, str]]:
     """(sentence index, problem) the answer model must fix: citations, numbers, language, advice."""
     problems: list[tuple[int, str]] = []
@@ -105,12 +112,35 @@ def sentence_problems(
                     "not contain: use only numbers from the cited items.",
                 )
             )
-        if foreign_ratio(text) > max_foreign_ratio:
+        # A published title already passed the translation check, so Latin words it keeps,
+        # such as a lowercase company name like ss-consul, are names rather than untranslated
+        # text. Removing them lets a sentence name the provider the source names.
+        kept_names = {
+            word
+            for title in PUBLISHED_TITLE.findall(sources)
+            for word in re.findall(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*", title)
+        }
+        checked = (
+            re.sub(
+                r"(?<![\w-])(?:"
+                + "|".join(re.escape(word) for word in sorted(kept_names, key=len, reverse=True))
+                + r")(?![\w-])",
+                " ",
+                text,
+            )
+            if kept_names
+            else text
+        )
+        has_foreign_text = (
+            needs_translation(checked, "vi", foreign_terms)
+            if foreign_terms is not None
+            else foreign_ratio(checked) > max_foreign_ratio
+        )
+        if has_foreign_text:
             problems.append(
                 (
                     index,
-                    f"sentence {index} must be written in Vietnamese; keep an original term "
-                    "only in parentheses.",
+                    f"sentence {index} must use Vietnamese text and transliterated names.",
                 )
             )
         if any(re.search(p, text, re.IGNORECASE) for p in settings.advice_patterns):

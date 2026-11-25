@@ -39,6 +39,34 @@ def publication_revision(engine: Engine, demo: bool = False) -> tuple[int, datet
     return count, translated_at
 
 
+def published_weeks(
+    engine: Engine, demo: bool, timezone: str, as_of: datetime | None = None
+) -> set[tuple[str, str]]:
+    """Read scope publication metadata, including snapshots with no story rows."""
+    zone = ZoneInfo(timezone)
+    known: set[tuple[str, str]] = set()
+    with Session(engine) as session:
+        runs = session.execute(
+            select(
+                CrawlRun.started_at,
+                CrawlRun.metrics["publication"],
+                CrawlRun.metrics["published_at"].as_string(),
+            ).where(CrawlRun.fixture == demo, CrawlRun.status.in_(("published", "held")))
+        )
+        for started, publication, published_at in runs:
+            if as_of is not None and (
+                not published_at or datetime.fromisoformat(published_at) > as_of
+            ):
+                continue
+            local = (started if started.tzinfo else started.replace(tzinfo=UTC)).astimezone(zone)
+            known.update(
+                (scope, week_start(local.date()))
+                for scope, visible in (publication or {}).items()
+                if visible
+            )
+    return known
+
+
 def published_rows(
     engine: Engine,
     demo: bool,
@@ -154,8 +182,8 @@ def published_rows(
                         if output.get("verified")
                     ],
                 )
-        if translated and as_of is None:
-            apply_translations(result, session, config.pipeline.country_aliases)
+        if translated:
+            apply_translations(result, session, config)
         return result
 
 
