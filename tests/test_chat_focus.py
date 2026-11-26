@@ -18,6 +18,9 @@ def test_comparison_phrasing(phrase):
     assert plan_interaction(f"Dịch vụ này {phrase} các nước khác?", focused=True).needs_comparison
 
 
+DIRECT = {"requested_part": "câu hỏi", "relevance": "direct"}
+
+
 def story(key, country, text):
     row = snapshot_row(SNAPSHOT["stories"][0])
     return dict(row, story_id=key, title=text, summary=text, country=country, current=False)
@@ -48,7 +51,9 @@ def selected_passages(prompt, *quotes):
     for quote in quotes:
         for entry in items.split("\n\n"):
             if quote in entry:
-                found.append({"item_id": entry.split("]", 1)[0].lstrip("["), "quote": quote})
+                found.append(
+                    {"item_id": entry.split("]", 1)[0].lstrip("["), "quote": quote, **DIRECT}
+                )
     return found
 
 
@@ -206,8 +211,8 @@ def test_screen_rejects_unknown_id_and_invented_passage():
     def call(*args):
         return {
             "passages": [
-                {"item_id": "s1", "quote": "Không có trong tin"},
-                {"item_id": "s9", "quote": "Chế độ bảo hiểm mới."},
+                {"item_id": "s1", "quote": "Không có trong tin", **DIRECT},
+                {"item_id": "s9", "quote": "Chế độ bảo hiểm mới.", **DIRECT},
             ]
         }
 
@@ -270,10 +275,81 @@ def test_screen_limits_writer_to_selected_evidence():
     item = assistant.Item("s1", "story", "[s1] Nhật Bản\nCảm biến mới. Giá phòng tăng.")
 
     def screen(*args):
-        return {"passages": [{"item_id": "s1", "quote": "Cảm biến mới."}]}
+        return {"passages": [{"item_id": "s1", "quote": "Cảm biến mới.", **DIRECT}]}
 
     selected = assistant.direct_evidence(screen, "Thiết bị nào mới?", [item])
     assert [entry.text for entry in selected] == ["[s1] Nhật Bản\nCảm biến mới."]
+
+
+def test_screen_keeps_only_passages_labelled_direct():
+    # Terminal 26/11/2026 (round 2, S01): the price of a night nanny service was accepted as
+    # evidence for a question about new technology in Japan.
+    item = assistant.Item(
+        "s1", "story", "[s1] Nhật Bản\nGiá từ 66.000 yên/đêm. Cảm biến theo dõi giấc ngủ."
+    )
+
+    def screen(*args):
+        return {
+            "passages": [
+                {
+                    "item_id": "s1",
+                    "quote": "Giá từ 66.000 yên/đêm.",
+                    "requested_part": "công nghệ",
+                    "relevance": "context",
+                },
+                {
+                    "item_id": "s1",
+                    "quote": "Cảm biến theo dõi giấc ngủ.",
+                    "requested_part": "công nghệ",
+                    "relevance": "direct",
+                },
+            ]
+        }
+
+    kept = assistant.direct_evidence(screen, "Nhật Bản có công nghệ gì mới?", [item])
+    assert [entry.text for entry in kept] == ["[s1] Nhật Bản\nCảm biến theo dõi giấc ngủ."]
+    assert not assistant.direct_evidence(
+        lambda *args: {"passages": [screen()["passages"][0]]}, "Công nghệ?", [item]
+    )
+
+
+def test_figure_follow_up_looks_up_the_standalone_question(engine, monkeypatch):
+    # Terminal 26/11/2026 (focus-v6, S12): a figure-intent follow-up looked up "Ai được hưởng?"
+    # alone and answered about another country.
+    asked = []
+
+    def lookup(rows, config, query, **kwargs):
+        asked.append(query)
+        return [], []
+
+    monkeypatch.setattr(assistant, "fact_lookup", lookup)
+    config = load_config()
+    config.pipeline.chatbot.companion.focused_retrieval = True
+    model = ScriptedModel(
+        route=route(
+            intent="facts",
+            countries=[],
+            subject_terms=[],
+            open_country_comparison=False,
+            standalone_question="Ai được hưởng cơ chế một cửa hỗ trợ hiếm muộn của Jinju?",
+        ).model_dump()
+    )
+    assistant.ask(
+        engine,
+        config,
+        model,
+        FakeEmbeddingClient(),
+        "reader",
+        "test",
+        "Ai được hưởng?",
+        demo=True,
+        turns=[
+            ("user", "Cơ chế một cửa của Jinju gom bao nhiêu chương trình?"),
+            ("assistant", "5."),
+        ],
+        reader_rows=[story("jinju", "Hàn Quốc", "Jinju gom 5 chương trình hỗ trợ hiếm muộn.")],
+    )
+    assert asked and "Jinju" in asked[0]
 
 
 def test_screen_rejects_passage_copied_from_metadata_header():
@@ -283,7 +359,7 @@ def test_screen_rejects_passage_copied_from_metadata_header():
     item = assistant.Item("s1", "story", f"{header}\nTiêu đề: Dịch vụ trông trẻ ban đêm.")
 
     def screen(*args):
-        return {"passages": [{"item_id": "s1", "quote": "Nhật Bản · ngày đăng 05/11"}]}
+        return {"passages": [{"item_id": "s1", "quote": "Nhật Bản · ngày đăng 05/11", **DIRECT}]}
 
     assert assistant.direct_evidence(screen, "Có robot nào mới ra mắt không?", [item]) == []
 
@@ -308,9 +384,9 @@ def test_screen_keeps_verbatim_passages_of_built_chunk_and_fact_items():
     def screen(*args):
         return {
             "passages": [
-                {"item_id": "c1", "quote": quote},
-                {"item_id": "f1", "quote": fact},
-                {"item_id": "c1", "quote": "ngôn ngữ ja"},
+                {"item_id": "c1", "quote": quote, **DIRECT},
+                {"item_id": "f1", "quote": fact, **DIRECT},
+                {"item_id": "c1", "quote": "ngôn ngữ ja", **DIRECT},
             ]
         }
 
@@ -339,7 +415,7 @@ def test_coverage_retrieves_missing_story_and_keeps_checked_sentence(engine, ans
             if stage == "chat_relevance":
                 self.calls.append((stage, prompt))
                 key, row = ("r1", rows[1]) if "[r1]" in prompt else ("s1", rows[0])
-                return {"passages": [{"item_id": key, "quote": row["summary"]}]}
+                return {"passages": [{"item_id": key, "quote": row["summary"], **DIRECT}]}
             result = super().request(prompt, schema, stage, max_output_tokens)
             if stage == "chat_verification" and self.stages().count(stage) == 1:
                 result["missing_parts"] = ["Cảm biến được thử nghiệm ở đâu?"]
