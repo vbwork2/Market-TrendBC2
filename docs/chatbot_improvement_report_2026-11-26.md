@@ -1,5 +1,45 @@
 # Chatbot BC02 — kết quả thử nghiệm ngày 26/11/2026
 
+## Đợt 4 (khuya 26/11): trả lời có giới hạn từ bằng chứng liên quan (`focus-v9`)
+
+**Kết luận: chưa đạt dạng câu trả lời mẫu. Giữ cờ tắt.** Commit `434fdb0` thêm các phần sau:
+
+- Bộ chọn gán nhãn `direct` / `related` / `off_topic`. Dịch vụ, cơ sở lưu trú, giá, giờ và nhân sự là `off_topic` khi câu hỏi hỏi về công nghệ.
+- Chế độ trả lời có giới hạn: khi thiếu bằng chứng `direct` cho nước hoặc chủ thể được hỏi nhưng có đoạn `related`, người viết nhận luật riêng, và câu trả lời luôn kết bằng mục **Điều chưa xác minh được**.
+- Kiểm bằng code: loại câu chỉ dựa trên nguồn gián tiếp mà gọi thứ gì đó là “mới nhất”, “vượt trội”, “dẫn đầu”… khi câu không có phủ định.
+- Chỉ khi không còn cả `direct` lẫn `related` mới trả lời một dòng.
+- Test mới: đoạn `related` được đánh dấu gián tiếp, kiểm khẳng định quá mức, và luồng trả lời có giới hạn đầu-cuối có và không có nguồn liên quan.
+
+Kiểm offline:
+- Nhóm test chatbot đạt 267.
+- Ruff, format và mypy đạt.
+
+Đo trên terminal: chỉ bản mới, cùng hash nội dung `13aa872469…`, 10 lượt, 0,105820 USD trên trần 0,12 USD, 0 lỗi.
+
+| Câu | Kết quả | So với `focus-v7` |
+|---|---|---|
+| S01 Công nghệ Nhật ×4 | 3/4 vẫn một dòng “chưa có thông tin”. 1/4 vào chế độ có giới hạn nhưng chỉ kể metadata (tuần, nhãn chủ đề, ngày đăng) và dẫn bài cá nhân về IVF, INVO, AI Timelapse; không nêu PPOS hay tỷ lệ IVF | Gần như không đổi; lượt có giới hạn chưa có giá trị |
+| S14 Robot sơ sinh | Một dòng, 0 nguồn | Như cũ |
+| S05 Công nghệ Hàn | Một dòng | Kém hơn đợt 2, khi đó nêu được giải pháp vật tư và thiết bị |
+| S04 AI hỗ trợ sinh sản | Tổng hợp Trung Quốc, Mỹ, Việt Nam, Hàn Quốc; nêu giới hạn “áp dụng tùy trường hợp” | Như cũ hoặc tốt hơn |
+| S11 Jinju | Đúng 5 chương trình, liệt kê hạng mục | Như cũ |
+| S12 Ai được hưởng? | Bộ chọn xếp đoạn Jinju là `related`, nên câu trả lời vào chế độ có giới hạn và câu chữ vụng | **Kém hơn** (v7: 2/2 đúng, gọn) |
+| S03 Tổng quan Nhật | 5 nguồn: khách sạn, JTB, Villa Mom, Jicca, Ehime. Một câu lộ cụm “liên quan gián tiếp” | **Tốt hơn** (v7: 2 nguồn) |
+
+Nguyên nhân chưa đạt câu trả lời mẫu, theo JSONL:
+
+1. **Recall của đoạn liên quan.** Câu mẫu cần khảo sát PPOS, tỷ lệ IVF 1/8 so với Đan Mạch và Anh, và mốc bảo hiểm 4/2022. Các dữ kiện này có trong dữ liệu (baseline đợt 1 đã dẫn). Nhưng ở 3/4 lượt, bộ chọn không gán `related` cho đoạn nào. Truy vấn cho “công nghệ mới nhất” có thể không đưa các đoạn đó vào tập ứng viên. Terminal chưa ghi ID ứng viên, nên chưa phân biệt được lỗi do retrieval hay do bộ chọn.
+2. **Người viết dùng metadata làm nội dung.** Mục đã chọn giữ dòng header (phạm vi, tuần, nhãn chủ đề, ngày đăng). Khi đoạn nội dung ít, người viết kể lại header.
+3. **Nhãn `related` dùng chung cho mọi câu.** Với câu follow-up, đoạn trả lời đúng bị xếp `related`, kéo S12 vào chế độ có giới hạn.
+
+Hướng sửa tiếp:
+- Ghi ID ứng viên và nhãn vào nhật ký terminal để tách lỗi retrieval với lỗi bộ chọn.
+- Thêm một lượt truy vấn bù cho phần “liên quan” (phương pháp, số liệu sử dụng, chính sách của chủ thể được hỏi) trước khi kết luận thiếu.
+- Rút gọn header của mục đã chọn còn tiêu đề và nước.
+- Chỉ bật chế độ có giới hạn cho câu có đối chiếu hoặc thuộc tính “mới/vượt trội”, không bật cho câu hỏi điều kiện hay đối tượng.
+
+Rollback: `focus-v7` là commit `eaacc95` (đầu nhánh trước đợt 4); cờ vẫn tắt mặc định.
+
 ## Đợt 3 (đêm 26/11): nhãn bằng chứng và follow-up cho mọi intent
 
 **Kết luận cho người duyệt: giữ `focused_retrieval=false` trên dashboard. Đủ điều kiện đề xuất thử có kiểm soát trong terminal, chưa đủ để bật cho người dùng.** Trên code cuối `focus-v7`:
