@@ -24,6 +24,9 @@ ROUTE = {"intent": "article"}
 
 
 def prompts(engine, monkeypatch, corpus, **flags):  # noqa: F811
+    # The brief layout also checks observations with the cross-source rule; keep it off
+    # so these tests measure the adaptive flag alone.
+    flags.setdefault("brief_layout", False)
     route = ROUTE | ({"need": "lookup"} if flags.get("route_need") else {})
     model = ScriptedAgent([], route=route, answers=[say("Giá trong kỳ.")])
     with Session(engine) as session:
@@ -40,6 +43,7 @@ def prompts(engine, monkeypatch, corpus, **flags):  # noqa: F811
 
 def test_adaptive_settings_default_to_off_and_keep_the_version():
     chat = load_config().pipeline.chatbot
+    chat.companion.brief_layout = False
     assert chat.adaptive == ChatAdaptiveSettings()
     assert not chat.adaptive.enabled and not chat.adaptive.route_need
     base = answer_version(chat)

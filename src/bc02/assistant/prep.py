@@ -19,6 +19,7 @@ from bc02.pipeline.insights import (
     MISSING,
     coverage,
     fact_changes,
+    fact_date_label,
     fact_rows,
     latest_versions,
     pathways,
@@ -217,7 +218,7 @@ def prep_sections(
     facts = fact_rows(selected, names, entities)
     figures = [
         f"- {fact.get('entity_name', fact['entity'])} · {fact['country']}: "
-        f"{fact['value']} {fact['unit']} · áp dụng {fact['as_of']} · "
+        f"{fact['value']} {fact['unit']} · {fact_date_label(fact['kind'])} {fact['as_of']} · "
         f"tuần {week_range(fact['week'])} · {references([fact['url']])}"
         for fact in facts
         if fact["url"]

@@ -2,13 +2,13 @@
 
 ## Sử dụng
 
-1. Mở **Cập nhật của tôi**. Xem kỳ và giờ xuất bản của từng scope, sau đó chọn **Xem tất cả cập nhật** hoặc mở **Chủ đề** để tìm và theo dõi. Khi một scope bị giữ, trang hiển thị kỳ đang dùng của scope đó.
-2. Chọn **Xem diễn biến**, mở **Bằng chứng** rồi dùng **Mở bằng chứng** để đối chiếu bài gốc. Trong hồ sơ có thể chọn hai kỳ để xem mốc tin và phần thay đổi. Thời điểm bài đăng và thời điểm phát hiện có nhãn riêng.
-3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Hỏi đáp** dùng hồ sơ đang chọn cho cuộc trò chuyện và memory. Khung **Phạm vi hỏi đáp** trên đầu luồng chat cho biết chủ đề, scope, quốc gia và kỳ. Bấm câu hỏi gợi ý để gửi. **Bỏ phạm vi** hoặc **Cuộc trò chuyện mới** quay về hỏi đáp thường có memory. Có thể đặt phạm vi trong nút tùy chọn. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
+1. Mở **Tôi → Cập nhật**. Xem kỳ và giờ xuất bản của từng scope, rồi đi theo 3 bước trên trang: kiểm tra hoặc bấm chọn tại **Bạn đang theo dõi** (mở thẳng **Tôi → Hồ sơ** theo từng tab chủ đề hoặc thực thể), chuyển chế độ xem (**Chủ đề theo dõi**, **Thực thể theo dõi**, **Tất cả chủ đề** hoặc **Điều đáng chú ý**), rồi mở thẻ để đọc thay đổi mới. Khi một scope bị giữ, trang hiển thị kỳ đang dùng của scope đó.
+2. Chọn **Xem diễn biến** trên thẻ để mở dòng thời gian ngay trong **Tôi → Cập nhật** (có nút **Quay lại danh sách cập nhật**), hoặc bấm **Mở hồ sơ chủ đề đầy đủ** để sang trang **Chủ đề**, mở **Bằng chứng** rồi dùng **Mở bằng chứng** đối chiếu bài gốc. Trong hồ sơ chủ đề có thể chọn hai kỳ để xem mốc tin và phần thay đổi. Thời điểm bài đăng và thời điểm phát hiện có nhãn riêng.
+3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Trợ lý** dùng hồ sơ đang chọn cho cuộc trò chuyện và memory. Từ 26/11/2026, câu hỏi mặc định tìm trong toàn bộ tin đã xuất bản. Thanh tùy chọn bên phải không còn bộ lọc phạm vi, theo yêu cầu người dùng. Khi mở từ trang khác, phạm vi của trang đó (chủ đề, scope, quốc gia) hiện thành nhãn trên thanh đầu trang, kèm câu hỏi gợi ý để bấm gửi. Bấm **Cuộc trò chuyện mới** để quay về hỏi toàn hệ thống. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
 4. Mở **Số liệu thị trường** để xem giá, quy mô, chính sách, dịch vụ đã kiểm chứng theo loại và quốc gia, ma trận độ phủ và link nguồn. Chọn một dòng để thêm vào bản tổng hợp hoặc hỏi tiếp. Trong hồ sơ chủ đề, tab **Luồng thông tin** cho biết nhóm nguồn nào đăng trước, tin đi qua những trang và ngôn ngữ nào. Vai trò nguồn cấu hình trong `config/discourse.yaml`. Chi tiết ở [giá trị sản phẩm đợt 2](product_value_v2.md).
 5. Chọn **Thêm vào bản tổng hợp** trên thẻ cập nhật hoặc mốc tin. Trong **Báo cáo → Bản tổng hợp**, đổi thứ tự, bỏ mục, thêm ghi chú riêng và tải Markdown UTF-8. Mục **Báo cáo** cùng trang có Excel bốn sheet, email xem trước, mục Điều đáng chú ý và phần Chủ đề và thay đổi trong kỳ.
 
-Khi bật workspace chủ đề, nhóm **Đọc thị trường** gồm **Tổng quan**, **Của tôi**, **Xu hướng**, **Thị trường**, **Tin & nguồn**, **Hỏi đáp** và **Báo cáo**. **Hồ sơ** xuất hiện ở cuối nhóm khi bật trợ lý cá nhân. Nhóm **Quản trị** có **Luồng thông tin** và **Vận hành hệ thống**. Link `?page=` mở trực tiếp chức năng tương ứng. **Tổng quan → Tổng quan nhanh** là mục mở đầu theo cấu hình hiện tại.
+Khi bật workspace chủ đề, nhóm **Đọc thị trường** gồm **Tổng quan**, **Xu hướng**, **Thị trường**, **Tin & nguồn**, **Trợ lý**, **Báo cáo** và **Tôi**. Nhóm **Quản trị** có **Luồng thông tin** và **Vận hành hệ thống**. Link `?page=` mở trực tiếp chức năng tương ứng. **Tổng quan → Tổng quan nhanh** là mục mở đầu theo cấu hình hiện tại.
 
 Mọi trang mở trong workspace theo artifact đã duyệt, kể cả link `?page=` cũ.
 Thanh bên và đầu trang Streamlit cũ không còn hiện, kể cả lúc tải trang. Chọn
@@ -16,14 +16,14 @@ tuần, chủ đề, chỉ số hoặc dòng tin để cập nhật các bảng 
 Trang cần thao tác Streamlit hiện nội dung đó ngay dưới tiêu đề trang của
 workspace. Ví dụ là hỏi chatbot, tải Excel và email, lưu hồ sơ, theo dõi chủ đề
 hay chạy pipeline. **Báo cáo** giữ phần đọc kỳ ở trên, phần tải tệp và email ở
-dưới. **Bản tổng hợp**, **Cập nhật của tôi** và **Chủ đề**
+dưới. **Bản tổng hợp** và **Chủ đề**
 có nút quay lại trang mẹ.
 
-**Hỏi đáp** mở thẳng cuộc trò chuyện trong giao diện của mockup. Ô nhập ở chân
+**Trợ lý** mở thẳng cuộc trò chuyện trong giao diện của mockup. Ô nhập ở chân
 khung dùng cho cả câu đầu và các câu tiếp theo. Trong khi AI tìm và kiểm chứng,
 trang hiển thị bước đang chạy. Câu trả lời đã kiểm chứng hiện dần rồi hiển thị
 thẻ nguồn. Nếu bạn gửi trước khi chọn hồ sơ, câu hỏi
-chờ bên ô **Hồ sơ đang dùng** rồi gửi khi chọn hồ sơ. Câu hỏi đã gửi từ ngăn chi
+chờ đến khi bạn chọn hoặc tạo hồ sơ trong **Tôi → Thông tin cá nhân**. Câu hỏi đã gửi từ ngăn chi
 tiết tin cũng được xử lý theo luồng này.
 Bốn gợi ý mở đầu lấy nguyên văn các ca `a04`, `a12`, `a14` và `a05` trong bộ
 golden 49 câu. Lượt đánh giá ngày 12/11/2026 trả lời các ca này và dẫn đúng
@@ -60,12 +60,12 @@ Theo dõi dùng chung trong workspace ở `data/topic_workspace.db`. Bản nháp
 
 ## Hồ sơ (A1)
 
-Bật `dashboard.personal_assistant` cùng với `dashboard.topic_workspace` và áp dụng migration `0012` trước khi mở dashboard. Migration giữ các thiết lập hiện có và thêm hồ sơ mặc định cho tên đã có dữ liệu trợ lý hoặc chatbot. Link cũ `?page=Hồ sơ của tôi` mở **Hồ sơ**. Mỗi tên là một hồ sơ trong workspace và người dùng tự chọn hồ sơ cần dùng. Workspace hiện dùng tên tự khai và không có phân quyền theo hồ sơ.
+Bật `dashboard.personal_assistant` cùng với `dashboard.topic_workspace` và áp dụng migration `0012` trước khi mở dashboard. Migration giữ các thiết lập hiện có và thêm hồ sơ mặc định cho tên đã có dữ liệu trợ lý hoặc chatbot. Link cũ `?page=Hồ sơ của tôi` mở **Tôi → Thông tin cá nhân**. Mỗi tên là một hồ sơ trong workspace và người dùng tự chọn hồ sơ cần dùng. Workspace hiện dùng tên tự khai và không có phân quyền theo hồ sơ.
 
-1. Dùng **Tạo hồ sơ mới** và **Hồ sơ đang dùng** để tạo và chuyển giữa các hồ sơ. Trong **Mối quan tâm**, chọn vai trò, scope, quốc gia, loại số liệu hoặc mức chi tiết rồi bấm **Lưu hồ sơ**. Sau 5 sự kiện trong 30 ngày cùng scope, quốc gia hoặc loại số liệu ngoài hồ sơ, hệ thống hiện gợi ý để người dùng xác nhận.
-2. Trong **Theo dõi**, chọn chủ đề và dùng bảng để thêm, sửa hoặc xóa thực thể của hồ sơ. Tên thực thể khớp số liệu trong tin đã xuất bản theo tên hoặc alias đã biết. Có thể sao chép danh sách chủ đề chung vào từng hồ sơ. **Của tôi** hiển thị các tin khớp thực thể và ưu tiên tin theo thiết lập mối quan tâm. **Số liệu thị trường** dùng mối quan tâm làm bộ lọc mặc định.
-3. Trong **Nhận báo cáo**, nhập tên hoặc vai trò người đọc và chọn một nhóm email đã được quản trị viên cấu hình. **Báo cáo** hiển thị thiết lập của hồ sơ đang dùng. Tác vụ hằng tuần gộp địa chỉ của các nhóm được chọn với danh sách `REPORT_RECIPIENTS`, bỏ trùng và ghi một lượt giao cho cả tuần. Địa chỉ của nhóm chỉ ở biến môi trường `REPORT_RECIPIENT_GROUPS`. Ví dụ cú pháp với địa chỉ mẫu `REPORT_RECIPIENT_GROUPS='{"kinh_doanh":["reader@example.invalid"]}'`. D5 áp dụng trước khi cấu hình địa chỉ thật và gửi SMTP.
-4. Mở **Xóa dữ liệu cá nhân**, xác nhận rồi bấm **Xóa dữ liệu** để xóa hồ sơ đang dùng cùng dữ liệu theo dõi và trợ lý của hồ sơ đó. Nhật ký chi phí chatbot được bỏ tên hồ sơ và tiếp tục theo thời hạn lưu hiện hành. Hỏi đáp tiếp tục quản lý memory trong phần tùy chọn của trang.
+1. Dùng **Tạo hồ sơ mới** và **Hồ sơ đang dùng** để tạo và chuyển giữa các hồ sơ. Trong **Mối quan tâm**, chọn vai trò, scope, quốc gia, loại số liệu hoặc mức chi tiết rồi bấm **Lưu thay đổi**. Sau 5 sự kiện trong 30 ngày cùng scope, quốc gia hoặc loại số liệu ngoài hồ sơ, hệ thống hiện gợi ý để người dùng xác nhận.
+2. Trong **Tôi → Hồ sơ**, mở **Chủ đề** để chọn chủ đề. Trong **Thực thể**, tìm theo tên, tên gọi khác hoặc quốc gia để thêm mục từ danh mục, hoặc bỏ theo dõi ở danh sách bên dưới. Tên thực thể khớp số liệu trong tin đã xuất bản theo tên hoặc alias đã biết. Có thể sao chép danh sách chủ đề chung vào từng hồ sơ. **Tôi → Cập nhật → Thực thể theo dõi** hiển thị tin khớp thực thể; Xem diễn biến mở mọi tin đã xuất bản về thực thể đó. **Số liệu thị trường** dùng mối quan tâm làm bộ lọc mặc định.
+3. Trong **Báo cáo → Cài đặt người nhận**, nhập tên hoặc vai trò người đọc và chọn một nhóm email đã được quản trị viên cấu hình. **Báo cáo** hiển thị thiết lập của hồ sơ đang dùng. Tác vụ hằng tuần gộp địa chỉ của các nhóm được chọn với danh sách `REPORT_RECIPIENTS`, bỏ trùng và ghi một lượt giao cho cả tuần. Địa chỉ của nhóm chỉ ở biến môi trường `REPORT_RECIPIENT_GROUPS`. Ví dụ cú pháp với địa chỉ mẫu `REPORT_RECIPIENT_GROUPS='{"kinh_doanh":["reader@example.invalid"]}'`. D5 áp dụng trước khi cấu hình địa chỉ thật và gửi SMTP.
+4. Mở **Tôi → Thông tin cá nhân → Xóa hồ sơ**, xác nhận rồi bấm **Xóa dữ liệu** để xóa hồ sơ đang dùng cùng dữ liệu theo dõi và trợ lý của hồ sơ đó. Nhật ký chi phí chatbot được bỏ tên hồ sơ và tiếp tục theo thời hạn lưu hiện hành. Hỏi đáp tiếp tục quản lý memory trong phần tùy chọn của trang.
 
 Chatbot dùng scope, quốc gia, loại số liệu, vai trò và mức chi tiết của hồ sơ làm ngữ cảnh. Đổi hồ sơ sẽ đổi cuộc trò chuyện, memory, câu hỏi đang theo dõi và bản nháp. Khi quay lại hồ sơ trong cùng phiên, bản nháp của hồ sơ đó hiện lại. Lịch dọn hằng ngày của scheduler áp dụng thời hạn cho các sự kiện và câu hỏi. [Sổ quyết định](open_decisions.md#quyết-định-đã-chốt)
 
@@ -108,7 +108,7 @@ Tóm tắt thị trường tuần qua cần bản đã kiểm chứng từ I6. K
 
 ## Giai đoạn 4–5. Câu hỏi chờ, thực thể và Chuẩn bị nhanh
 
-- Trong **Hỏi đáp**, chọn **Báo tôi khi có thông tin** nếu chưa đủ dữ liệu hoặc **Theo dõi câu hỏi này** nếu đã có câu trả lời. Câu hỏi lưu sau khi che PII, hết hạn theo `assistant.watch.days`. **Cập nhật của tôi → Câu hỏi của bạn** hiện câu đã có trả lời trước, kèm nguồn và nút **Hỏi tiếp** hoặc **Bỏ theo dõi**.
+- Trong **Hỏi đáp**, chọn **Báo tôi khi có thông tin** nếu chưa đủ dữ liệu hoặc **Theo dõi câu hỏi này** nếu đã có câu trả lời. Câu hỏi lưu sau khi che PII, hết hạn theo `assistant.watch.days`. **Tôi → Câu hỏi** hiện câu đã có trả lời trước, kèm nguồn và nút **Hỏi tiếp** hoặc **Bỏ theo dõi**.
 - Sau khi chỉ mục của lượt xuất bản sẵn sàng, hệ thống so khớp embedding với tin mới đúng phạm vi. Mỗi câu cùng một lượt chỉ gọi chatbot tối đa một lần. Lượt tự kiểm tra dùng hạn mức chatbot theo ngày. Lệnh chạy tay là `make watch-recheck` hoặc `make watch-recheck WATCH_ARGS="--run-id <id>"`. **Vận hành** chỉ hiện số đếm theo scope, quốc gia và loại số liệu.
 - **Số liệu thị trường** có bộ lọc **Thực thể** và cột **Thực thể chuẩn**. Cập nhật tên hoặc alias trong `config/entities.yaml`, tăng `version` và dùng `make config` để kiểm tra số mục, alias và số facts khớp trong snapshot hiện tại. Chỉnh file có hiệu lực lúc đọc dữ liệu. Để rollback phần thực thể, để `entities: []`.
 - Sau publish, **Vận hành → Gợi ý thực thể** hiện tên chưa khớp và hai tin ví dụ. `make entity-suggest` tính lại từ kho đã xuất bản bằng BGE-M3. Người dùng quyết định alias nào được đưa vào YAML.
@@ -740,3 +740,8 @@ Fixture kiểm tra công cụ và ranh giới dữ liệu. Chưa có holdout nh�
 Qua DB fixture SQLite, lệnh đọc được 5 bài thuộc snapshot fixture và báo thiếu cặp để đạt hạn mức xuất. Kiểm thử bộ embedding tổng hợp xác nhận xuất đủ 200 cặp và ít nhất 80 cặp đa ngôn ngữ. `cluster-label-export` với cấu hình pilot chưa đọc được PostgreSQL, do đó chưa có CSV thực để gán nhãn.
 
 Chưa có kết quả đánh giá gộp tin có nhãn, đối chiếu chatbot trên golden set 49 câu và 30 câu pilot đã che PII, bộ 100 facts/60 mức bằng chứng/30 bản A3 do người dùng rà soát, hoặc chi phí provider thật. Hai chế độ chatbot phải chạy trên cùng tập câu hỏi, model và snapshot. Người rà soát đối chiếu từng nhận định với nguồn được trích, ghi số nhận định được hỗ trợ và số trích dẫn đúng. Giữ cờ agent ở trạng thái pilot cho đến khi cả hai tỷ lệ đạt điều kiện I7. [Điều kiện I7](intelligence_implementation_instructions.md#38-i7-chatbot-agent-chỉ-đọc), [theo dõi pilot](mvp_status.md#theo-dõi-hai-kỳ-pilot)
+
+
+### Chuyển hồ sơ trong Tôi
+
+Mở **Tôi → Thông tin cá nhân** để chọn, tạo hoặc xóa hồ sơ. Họ tên và tên hiển thị dùng chung trong phiên Streamlit. Mục **Hồ sơ** quản lý mối quan tâm, chủ đề và thực thể từ danh mục cấu hình. Khi đổi hồ sơ, Trợ lý mở hội thoại của hồ sơ đó trong phiên, mục Câu hỏi đọc danh sách theo dõi tương ứng và **Báo cáo → Cài đặt người nhận** nạp nhóm nhận đã lưu. Các kỳ báo cáo lấy từ snapshot đã xuất bản dùng chung.

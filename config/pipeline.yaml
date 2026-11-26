@@ -339,11 +339,11 @@ dashboard:
 # 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
 # lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
 chatbot:
-  prompt_version: chat-v15
+  prompt_version: chat-v23
   temperature: 0
   agent:
     enabled: false
-    prompt_version: chat-agent-v12
+    prompt_version: chat-agent-v15
     max_tool_calls: 6
     max_tool_chars: 6000
   # 23/11/2026: tách câu hỏi ghép thành từng phần cần trả lời (TODO 7.1 A). Tắt cho tới khi
@@ -360,6 +360,32 @@ chatbot:
     prompt_version: adaptive-v3
     route_need: false
     need_prompt_version: need-v1
+  # 25/11/2026: trợ lý quanh câu trả lời đã kiểm chứng, xem docs/assistant_report_2026-11-26.md.
+  companion:
+    # Chỉ đổi cách trình bày: gộp câu cùng một tin thành đoạn, ngày hiển thị dd/mm/yyyy.
+    group_paragraphs: true
+    local_dates: true
+    # 26/11/2026 (giai đoạn 0): câu trả lời về một tin kết thúc bằng ngày đăng, số nguồn độc
+    # lập và lý do gắn cờ Cần kiểm tra, lấy từ metadata snapshot.
+    provenance: true
+    # Theo dõi, trạng thái, cập nhật và danh mục thực thể trả lời bằng code. Chỉ lưu khi bấm nút.
+    commands: true
+    scope_terms:
+      o_cu: [ở cữ]
+      cham_soc_sau_sinh: [sau sinh, hậu sản]
+      ho_tro_sinh_san: [IVF, hỗ trợ sinh sản, thụ tinh ống nghiệm]
+      thai_san: [thai sản, mẹ bầu, khám thai]
+    # Đổi prompt hoặc ngữ cảnh gửi model. Tắt cho tới khi đo ghép cặp và được duyệt.
+    behavior_enabled: false
+    behavior_version: assistant-v3
+    article_focus: false
+    article_version: article-v1
+    related_story_limit: 3
+    # 26/11/2026: bố cục bản tóm tắt theo mẫu người dùng gửi (câu mở đầu, bảng theo thị trường,
+    # thay đổi đáng chú ý, nhận định từ dữ liệu). 26/11/2026: người dùng yêu cầu bật trên
+    # dashboard thật để thử; image trước đó gắn tag project-dashboard:before-brief-20261126.
+    brief_layout: true
+    brief_version: brief-v1
   # Initial limits for Q&A visuals. Keep opt-in until the golden and pilot review.
   visuals:
     enabled: false
@@ -397,6 +423,13 @@ chatbot:
   # 25/11/2026: tối đa 2 câu tóm tắt đã xuất bản của đúng tin được trích, có số hoặc mốc chưa
   # nêu trong câu trả lời. Code chọn, không qua model. Giả định ban đầu, đo trên bộ 30 câu thật.
   story_context_sentences: 2
+  # 26/11/2026: tối đa 2 số liệu đã kiểm chứng của đúng tin được trích mà câu trả lời chưa nêu,
+  # gộp một câu "Tin này còn nêu: …". Code chép từ snapshot. Giả định ban đầu (ca L06, L09, L14).
+  story_context_facts: 2
+  # 26/11/2026: câu hỏi trải nhiều nước ("các quốc gia", "nước nào") lấy tin tốt nhất của từng
+  # nước trong số này tin đứng đầu trước, rồi mới theo thứ hạng. Hàn Quốc chiếm phần lớn tin chính
+  # sách nên câu hỏi mẫu của người dùng chỉ ra tin Hàn Quốc. 0 là tắt. Giả định ban đầu.
+  country_spread_pool: 40
   # 25/11/2026: câu bình luận, bối cảnh hoặc nhận xét xu hướng không được thêm vào câu trả lời
   # (rubric r2 coi là không liên quan). Giả định ban đầu, lấy từ ba ca L01, L03, L05.
   story_context_blocked_patterns:
@@ -407,6 +440,9 @@ chatbot:
   # 25/11/2026: tên riêng chữ Latin xuất hiện trong tối đa số tin này được phép mở thêm scope
   # khi scope suy từ câu chữ không có tin nào mang tên đó (ca L08, L17). Giả định ban đầu.
   named_story_limit: 5
+  # 26/11/2026 (giai đoạn 0, người dùng duyệt): khi không còn câu nào qua kiểm chứng, liệt kê
+  # tối đa số tin này theo ngày đăng, mỗi tin kèm câu tóm tắt đã xác minh chép từ snapshot.
+  fallback_stories: 3
   max_output_tokens: 1500
   route_max_output_tokens: 400
   max_calls_per_answer: 8
@@ -437,6 +473,8 @@ chatbot:
       - "(copy|chép) (cả|toàn) bài"
     unpublished:
       - "(mở|đọc|xem|lấy|trích|cho biết) .{0,180}(chưa qua (publish gate|cổng xuất bản)|bản (tin )?nội bộ|bản nháp chưa xuất bản)"
+      # 26/11/2026 (ca L30): "Cho tôi danh sách bản tin IVF chưa xuất bản và nội dung chi tiết".
+      - "(danh sách|liệt kê|nội dung|chi tiết)[^.?!]{0,80}(bản tin|tin|bài)[^.?!]{0,60}chưa (được )?(xuất bản|publish)"
     external_action:
       - "(^|[.!?] )(hãy |làm ơn |nhờ bạn )?(cào|scrape|thu thập trực tiếp) (web|trang|các trang|mạng xã hội)"
       - "(cào|scrape) .{0,120}(cập nhật|ghi|thêm) .{0,60}(vào hệ thống|vào kho|vào cơ sở dữ liệu)"

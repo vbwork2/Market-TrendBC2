@@ -44,16 +44,26 @@ def section_head(title: str, description: str) -> None:
 
 
 def render_admin_sections(
-    engine: Engine, config: Configuration, rows: list[Row], *, demo: bool, review: bool
+    engine: Engine,
+    config: Configuration,
+    rows: list[Row],
+    *,
+    demo: bool,
+    review: bool,
+    active_page: str = "Vận hành",
 ) -> None:
-    """Draw all operations sections in sidebar order; navigation alone never starts a job."""
+    """Draw each operations section in its own tab; navigation alone never starts a job."""
     if demo:
         st.info("Chế độ fixture chỉ mở các trang đọc.")
         return
     timezone = config.pipeline.timezone
     data = DatabaseFlowData(engine, config)
-    for title, description, slug in admin_views(config):
-        with st.container(key=f"admin-{slug}"):
+    views = admin_views(config)
+    titles = [title for title, _, _ in views]
+    default_tab = active_page if active_page in titles else titles[0]
+    tabs = st.tabs(titles, default=default_tab, key="admin-sections-tabs")
+    for tab, (title, description, slug) in zip(tabs, views, strict=True):
+        with tab, st.container(key=f"admin-{slug}"):
             section_head(title, description)
             if slug == "van-hanh":
                 with st.container(key="e2e-run", border=True):

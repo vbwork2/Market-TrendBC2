@@ -245,13 +245,12 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     # The workspace places Profiles beside the reading pages when the assistant is enabled.
     assert app.sidebar.radio(key="navigation").options == [
         "Tổng quan",
-        "Của tôi",
         "Xu hướng",
         "Thị trường",
         "Tin & nguồn",
-        "Hỏi đáp",
+        "Trợ lý",
         "Báo cáo",
-        "Hồ sơ",
+        "Tôi",
         "Luồng thông tin",
         "Vận hành hệ thống",
     ]
@@ -263,14 +262,18 @@ def test_product_navigation_and_session_draft(engine, versions, monkeypatch, tmp
     ]
     choose_page(app, "Cập nhật của tôi")
     assert not app.exception and active_view(app) == "Cập nhật của tôi"
-    app.radio(key="update_mode").set_value("Xem tất cả cập nhật").run()
+    app.segmented_control(key="update_mode").set_value("Tất cả chủ đề").run()
     next(button for button in app.button if button.label == "Xem diễn biến").click().run()
-    assert not app.exception and active_view(app) == "Chủ đề"
+    assert not app.exception and active_view(app) == "Cập nhật của tôi"
+    assert "update_detail" in app.session_state
+    assert any(item.value.startswith("Diễn biến · ") for item in app.subheader)
     next(button for button in app.button if button.label == "Theo dõi chủ đề").click().run()
     next(button for button in app.button if button.label == "Thêm vào bản tổng hợp").click().run()
+    next(button for button in app.button if button.label == "Mở hồ sơ chủ đề đầy đủ").click().run()
+    assert not app.exception and active_view(app) == "Chủ đề"
     next(button for button in app.button if button.label == "Hỏi về chủ đề").click().run()
     assert not app.exception and active_view(app) == "Hỏi đáp"
-    assert app.sidebar.radio(key="navigation").value == "Hỏi đáp"
+    assert app.sidebar.radio(key="navigation").value == "Trợ lý"
     assert app.session_state["chat_context"].snapshots
     # The suggested question waits for a click; nothing is asked on arrival.
     assert app.session_state["chat_handoff"]

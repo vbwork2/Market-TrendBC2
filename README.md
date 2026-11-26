@@ -381,6 +381,7 @@ trong môi trường PowerShell trước khi chạy `make dry-run`.
 | `make cluster-label-export` | Xuất 200 cặp từ liên kết đã xuất bản vào `data/labels/cluster_pairs.csv` để người dùng gán nhãn. |
 | `make cluster-evaluate` | Đọc CSV đã gán nhãn và báo precision/recall cho baseline và phương án hai bước. [Chi tiết](docs/product_workspace.md#đánh-giá-gộp-tin-đa-ngôn-ngữ-i8) |
 | `make chat CHAT_USER=lan Q="..."` | Hỏi chatbot một câu từ dòng lệnh; chỉ ghi nhật ký trả lời, không lưu nội dung hội thoại |
+| `make chat-terminal` (Windows: `.venv\Scripts\python.exe scripts\chat_terminal.py`) | Hỏi đáp nhiều lượt trên terminal theo đúng luồng của dashboard, DB chỉ đọc, không ghi nhật ký hay memory. Đổi setting tạm bằng `/set`, ghi kết quả vào `data/chat-terminal/` để so phương án trước khi áp dụng |
 | `make live` | `crawl` rồi `process` trong một lệnh |
 | `make backfill-crawl` | Một lượt thu thập tải lại link tới `BACKFILL_DAYS` ngày (mặc định 84), chỉ cho lượt này. Nguồn có `backfill_max_pages` đọc tới số trang đó thay cho `max_pages` |
 | `make backfill-periods` | Dựng lại `BACKFILL_WEEKS` kỳ tuần quá khứ (mặc định 12), cũ trước mới sau; không tạo Excel/email |

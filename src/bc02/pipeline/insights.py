@@ -35,6 +35,17 @@ FACT_KINDS = {
     "technology": "Công nghệ",
 }
 MISSING = "[Chưa có thông tin]"
+# The extraction prompt does not define as_of: it is the date the source gives for a fact. Only
+# for these kinds is that an effective or start date (audit 26/11/2026: a household count of a
+# trial read "áp dụng từ 10/11/2026" in a chatbot answer).
+EFFECTIVE_DATE_KINDS = frozenset({"price", "policy", "service"})
+
+
+def fact_date_label(kind: str) -> str:
+    """How to name a fact's as_of date: 'áp dụng' for terms that take effect, else neutral."""
+    return "áp dụng" if kind in EFFECTIVE_DATE_KINDS else "mốc theo nguồn"
+
+
 # Shown with the notable items in the dashboard, Excel and email.
 SIGNAL_NOTE = (
     "Chọn bằng quy tắc: số liệu thay đổi so với kỳ trước, tin mới được nhiều nguồn cùng đưa, "

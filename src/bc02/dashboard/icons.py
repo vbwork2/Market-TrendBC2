@@ -27,6 +27,10 @@ ICON_PATHS = {
 }
 
 
+ICON_PATHS["Tôi"] = ICON_PATHS["Của tôi"]
+ICON_PATHS["Trợ lý"] = ICON_PATHS["Hỏi đáp"]
+
+
 def icon_url(page: str, color: str) -> str:
     # Use a data image so Streamlit's HTML sanitizer can keep the local vector.
     svg = (

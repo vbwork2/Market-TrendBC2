@@ -24,7 +24,8 @@ def page_actions(app: AppTest):
     return [
         button
         for button in app.main.button
-        if button.key != "sidebar-toggle" and not (button.key or "").startswith("workspace-")
+        if button.key != "sidebar-toggle"
+        and not (button.key or "").startswith(("workspace-", "apply-filters-"))
     ]
 
 

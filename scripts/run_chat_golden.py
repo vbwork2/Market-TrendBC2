@@ -41,6 +41,14 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, choices=(0, 0.2))
     parser.add_argument("--adaptive", action="store_true", help="Enable adaptive writing")
     parser.add_argument("--route-need", action="store_true", help="Record router need labels")
+    parser.add_argument(
+        "--behavior", action="store_true", help="Enable the shared assistant behaviour contract"
+    )
+    parser.add_argument(
+        "--article-focus",
+        action="store_true",
+        help="Keep selected article as primary context with labelled related stories",
+    )
     parser.add_argument("--stream-answer", action="store_true", help="Measure private draft TTFT")
     parser.add_argument("--writer", choices=("gpt-5.4-mini-2026-03-17",))
     parser.add_argument(
@@ -99,6 +107,10 @@ def main() -> None:
         settings.adaptive.enabled = True
     if args.route_need:
         settings.adaptive.route_need = True
+    if args.behavior:
+        settings.companion.behavior_enabled = True
+    if args.article_focus:
+        settings.companion.article_focus = True
     version = assistant.answer_version(settings)
     now = datetime.fromisoformat(SNAPSHOT["as_of"])
 
@@ -223,6 +235,8 @@ def main() -> None:
         "stream_answer": args.stream_answer,
         "adaptive": settings.adaptive.enabled,
         "route_need": settings.adaptive.route_need,
+        "behavior": settings.companion.behavior_enabled,
+        "article_focus": settings.companion.article_focus,
         "as_of": now.isoformat(),
         "case_ids": ids,
         "suite": suite_name,

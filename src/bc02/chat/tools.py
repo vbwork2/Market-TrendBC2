@@ -647,9 +647,15 @@ def initial_records(
                 if record.data["topic"] == topic.name and record.data["scope"] == topic.scope
             ]
         elif scope:
-            counts = [
-                record for record in period_report(corpus, period) if isinstance(record.data, str)
-            ]
+            reports = period_report(corpus, period)
+            if count_only(question) and re.search(r"\bchi can tong(?: so)?[?!. ]*$", query):
+                counts = [
+                    Record(f"{record.data['total']} tin đã xuất bản.", record.sources)
+                    for record in reports
+                    if isinstance(record.data, dict) and "by_country" in record.data
+                ]
+            else:
+                counts = [record for record in reports if isinstance(record.data, str)]
         if counts and count_only(question):
             return counts
     if previous := previous_question(question, history):

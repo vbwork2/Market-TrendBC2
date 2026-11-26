@@ -154,11 +154,11 @@
   <div class="st-key-topic-timeline-preview"><p>Ngày phát hiện · Mốc tin đã xuất bản</p></div>
   <div class="st-key-topic-evidence-preview"><p>Nhận định · Nguồn · Thời điểm · Điều kiện · Cờ</p></div>
   <div class="st-key-chat-context"><p>Giá và gói dịch vụ · Ở cữ · Hàn Quốc</p></div>
-  <section class="st-key-chat-panel" aria-label="Hỏi đáp">
+  <section class="st-key-chat-panel" aria-label="Trợ lý">
     <div class="st-key-chat-bar">
       <div class="chat-assistant">
         <span class="chat-assistant-mark"><img src="assistant-mark.svg" alt=""></span>
-        <div><strong>Trợ lý Market Trends</strong><small>Chỉ đọc tin đã xuất bản</small></div>
+        <div><strong>Trợ lý</strong><small>Tra cứu tin và số liệu đã xuất bản, kèm nguồn đối chiếu.</small></div>
       </div>
     </div>
     <div class="st-key-chat-thread">
@@ -167,13 +167,14 @@
         <strong>Hỏi gì về thị trường tuần này?</strong>
         <p>Trợ lý tìm trong tin đã xuất bản và dẫn nguồn để bạn đối chiếu.</p>
       </div>
-      <p class="chat-visual-note">Nguồn · 1</p>
+      <details><summary>Nguồn đối chiếu · 1</summary>
       <div class="st-key-chat-sources-preview">
         <div class="st-key-chat-source-preview">
           <p><strong>[1]</strong> <a href="https://jp-provider.example.invalid/night-nanny-may">Mây Nhật ra mắt dịch vụ chăm sóc sau sinh ban đêm</a></p>
           <p class="chat-visual-note">Đăng 13/11/2026 · Bằng chứng E1 Một nguồn</p>
         </div>
       </div>
+      </details>
       <p class="chat-visual-note">Đã tìm trong Chăm sóc sau sinh · 16/11/2026 – 22/11/2026</p>
       <div class="st-key-chat-visual-preview chat-visual-example">
         <div class="chat-visual-title" role="heading" aria-level="3">Số tin đã xuất bản theo quốc gia</div>
@@ -198,7 +199,7 @@
     <div class="st-key-chat-composer">
       <div class="sample-actions" data-testid="stChatInput">
         <input aria-label="Hỏi về tin đã xuất bản" placeholder="Hỏi về tin đã xuất bản">
-        <button type="button" data-testid="stChatInputSubmitButton" aria-label="Gửi"></button>
+        <button type="button" data-testid="stChatInputSubmitButton" aria-label="Gửi câu hỏi"><span aria-hidden="true">↑</span></button>
       </div>
     </div>
   </section>

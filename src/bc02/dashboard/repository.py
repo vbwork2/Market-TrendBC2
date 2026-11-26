@@ -26,17 +26,21 @@ from bc02.pipeline.report import weekly_updates
 from bc02.pipeline.translation import apply_translations
 from bc02.pipeline.trends import week_start
 
+PublicationRevision = tuple[int, str | None, datetime | None]
 
-def publication_revision(engine: Engine, demo: bool = False) -> tuple[int, datetime | None]:
+
+def publication_revision(engine: Engine, demo: bool = False) -> PublicationRevision:
     """Read a small cache key that changes when processing or translation adds results."""
     translations = select(func.max(Translation.created_at)).scalar_subquery()
     with Session(engine) as session:
-        count, translated_at = session.execute(
-            select(func.count(CrawlRun.id), translations).where(
-                CrawlRun.fixture == demo, CrawlRun.status.in_(("published", "held"))
-            )
+        count, published_at, translated_at = session.execute(
+            select(
+                func.count(CrawlRun.id),
+                func.max(CrawlRun.metrics["published_at"].as_string()),
+                translations,
+            ).where(CrawlRun.fixture == demo, CrawlRun.status.in_(("published", "held")))
         ).one()
-    return count, translated_at
+    return count, published_at, translated_at
 
 
 def published_weeks(

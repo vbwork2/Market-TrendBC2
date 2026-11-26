@@ -1,16 +1,20 @@
 """Serve the approved workspace layout with published data and native Streamlit actions."""
 
+import json
+import pickle
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import lru_cache
-from hashlib import sha256
+from hashlib import blake2b, sha256
 from secrets import token_hex
 from urllib.parse import urlsplit
 
 import streamlit as st
-from sqlalchemy import Engine
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
 from streamlit.components.v2.types import ComponentRenderer
+from streamlit.delta_generator import DeltaGenerator
 
 from bc02.assistant.market_summary import clean, market_for_rows, open_questions
 from bc02.assistant.profile import Profile, load, watched_names
@@ -22,10 +26,12 @@ from bc02.dashboard.follows import Follows
 from bc02.dashboard.icons import icon_url
 from bc02.dashboard.overview import QUICK_PAGE
 from bc02.dashboard.profile import PROFILE_PAGE, current_user, workspace_follows
+from bc02.dashboard.reports import report_week_options
 from bc02.dashboard.theme import brand_mark, design_assets
 from bc02.dashboard.time_display import period_label
 from bc02.dashboard.topics import open_topic
 from bc02.dashboard.workspace import DISCOURSE_PAGE, TREND_PAGE
+from bc02.db.models import MarketSummary
 from bc02.pipeline.discourse import load_codebook
 from bc02.pipeline.entities import EntityCatalog, load_entities
 from bc02.pipeline.insights import FACT_KINDS, evidence_level, fact_changes, trail_of
@@ -64,8 +70,8 @@ ADMIN_DESCRIPTION = (
 NATIVE_PAGES = {
     "Hỏi đáp": (
         "hoi-dap",
-        "Hỏi đáp",
-        "Hỏi về tin, xu hướng và báo cáo đã xuất bản, kèm trích dẫn nguồn.",
+        "Trợ lý",
+        "Tra cứu tin và số liệu đã xuất bản, kèm nguồn đối chiếu.",
     ),
     "Báo cáo": ("bao-cao", "Báo cáo", ""),
     "Bản tổng hợp": (
@@ -75,13 +81,13 @@ NATIVE_PAGES = {
     ),
     "Cập nhật của tôi": (
         "cua-toi",
-        "Cập nhật của tôi",
+        "Tôi",
         "Theo dõi thay đổi có nguồn trong các chủ đề quan tâm.",
     ),
     PROFILE_PAGE: (
-        "ho-so",
-        PROFILE_PAGE,
-        "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
+        "cua-toi",
+        "Tôi",
+        "Thông tin cá nhân, hồ sơ và nội dung theo dõi.",
     ),
     "Chủ đề": (
         "xu-huong",
@@ -103,6 +109,7 @@ COMPONENT_ROUTES = {
 }
 ROUTES = {"tong-quan", "cua-toi", "xu-huong", "thi-truong", "tin-nguon", "luong-loc"}
 CONFIDENCE = {"Thấp": 1, "Vừa": 2, "Cao": 3}
+WORKSPACE_KEY = "artifact-workspace"
 
 
 def mark_navigation() -> None:
@@ -111,15 +118,17 @@ def mark_navigation() -> None:
     st.session_state.pop("aw_route", None)
 
 
-def render_workspace_status() -> None:
+def render_workspace_status() -> DeltaGenerator:
     """Mark the approved layout and give data loads an accessible status."""
-    st.html(
+    status = st.empty()
+    status.html(
         '<div class="aw-mode"><span class="aw-load-status" role="status">'
         "Đang tải dữ liệu…</span></div>"
     )
+    return status
 
 
-def native_header(page: str, admin: list[tuple[str, str, str]]) -> Row | None:
+def native_header(page: str, admin: list[tuple[str, str, str]], user_label: str = "") -> Row | None:
     """Header data for a native page drawn under the workspace, or None for reading pages."""
     if page in ADMIN_PAGES:
         section = next((slug for title, _, slug in admin if title == page), "")
@@ -134,6 +143,8 @@ def native_header(page: str, admin: list[tuple[str, str, str]]) -> Row | None:
     if page not in NATIVE_PAGES:
         return None
     route, title, description = NATIVE_PAGES[page]
+    if route == "cua-toi" and user_label:
+        title = user_label
     return {
         "page": page,
         "route": route,
@@ -265,6 +276,7 @@ def stream_statistics(database: str, config: Configuration, fixture: bool, _engi
     filtered: dict[str, Counter[str]] = defaultdict(Counter)
     reasons: dict[str, Counter[str]] = defaultdict(Counter)
     per_scope: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
+    by_scope_set: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
     raw: Counter[str] = Counter()
     processed: Counter[str] = Counter()
     run = None if fixture else data.latest_collection()
@@ -283,6 +295,8 @@ def stream_statistics(database: str, config: Configuration, fixture: bool, _engi
             raw[doc.stream] += 1
             processed[doc.stream] += doc.processed
             filtered[doc.stream][doc.filter_status] += 1
+            scope_key = "|".join(sorted(set(doc.scopes)))
+            by_scope_set[doc.stream][scope_key][doc.filter_status] += 1
             reasons[doc.stream].update(doc.filter_reasons)
             for domain in doc.scopes:
                 per_scope[doc.stream][domain][doc.filter_status] += 1
@@ -293,6 +307,7 @@ def stream_statistics(database: str, config: Configuration, fixture: bool, _engi
         "filter": dict(filtered),
         "reasons": dict(reasons),
         "scope_filter": {stream: dict(scopes) for stream, scopes in per_scope.items()},
+        "filter_by_scopes": {stream: dict(scopes) for stream, scopes in by_scope_set.items()},
         "raw": dict(raw),
         "processed": dict(processed),
         "latest_run": run.started_at.isoformat() if run else None,
@@ -303,25 +318,39 @@ def stream_statistics(database: str, config: Configuration, fixture: bool, _engi
     }
 
 
-def workspace_data(
-    rows: list[Row],
-    periods: list[Row],
-    engine: Engine,
+def content_key(value: object) -> str:
+    """Cheap cache key for the published rows.
+
+    Streamlit hashed the 3,811 rows (12 MB) item by item on every rerun, about 2 s per click
+    on 26/11/2026. Pickling and hashing the same content takes about a tenth of that.
+    """
+    return blake2b(pickle.dumps(value, pickle.HIGHEST_PROTOCOL), digest_size=16).hexdigest()
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def published_workspace(
+    _rows: list[Row],
+    _periods: list[Row],
+    content: str,
     config: Configuration,
-    demo: bool,
-) -> tuple[Row, list[Row], Follows]:
+    entities: EntityCatalog,
+    roles: dict[str, str],
+    database: str,
+    summary_revision: tuple[int, datetime | None],
+    _engine: Engine,
+) -> tuple[Row, list[Row]]:
+    """Prepare the shared reading pages from the published snapshot; content keys the rows."""
+    rows, periods = _rows, _periods
     snapshots = unique_rows(rows)
     weeks = sorted({row["week"] for row in snapshots})[-8:]
     snapshots = [row for row in snapshots if row["week"] in weeks]
     names = {pack.domain_id: pack.name for pack in config.domains}
-    entities = load_entities(config)
     topics = {pack.domain_id: pack.topics for pack in config.domains}
     settings = config.pipeline.trends
-    roles = load_codebook().source_roles
     readings, shifts = {}, {}
     for week in weeks:
         matched = [row for row in snapshots if row["week"] == week]
-        if reading := reading_data(engine, matched, snapshots, config):
+        if reading := reading_data(_engine, matched, snapshots, config):
             readings[week] = reading
         shifts[week] = [
             {
@@ -356,39 +385,69 @@ def workspace_data(
             period_label(item["shown_at"], timezone) if item["shown_at"] else "chưa có kỳ xuất bản"
         )
         held[item["domain_id"]] = f"Kỳ {latest} chưa đạt publish gate. Kỳ hiển thị: {shown}."
+    snapshot: Row = {
+        "catalogue": {
+            "scopes": names,
+            "topics": topics,
+            "kinds": FACT_KINDS,
+            "stories": [story_data(row, entities) for row in snapshots],
+        },
+        "extras": {
+            "entities": [entity.model_dump() for entity in entities.entities],
+            "roles": roles,
+            "changes": changes,
+            "questions": [
+                {"text": item["text"], "links": published_links(item["links"])}
+                for item in open_questions(snapshots, config)
+            ],
+        },
+        "weeks": weeks,
+        "scopeOrder": list(names),
+        "trends": {
+            "minStories": settings.min_week_stories,
+            "change": settings.share_change_points,
+            "baseline": settings.baseline_weeks,
+        },
+        "dimensions": config.pipeline.dimension_labels,
+        "readings": readings,
+        "shifts": shifts,
+        "held": held,
+        "brand": brand_mark(),
+        "navMarks": {route: icon_url(page, "black") for route, page in NAV_MARKS.items()},
+    }
+    version = sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return {"snapshot": snapshot, "snapshotVersion": version}, snapshots
+
+
+def workspace_data(
+    rows: list[Row], periods: list[Row], engine: Engine, config: Configuration, demo: bool
+) -> tuple[Row, list[Row], Follows]:
+    entities = load_entities(config)
     database = engine.url.render_as_string(hide_password=False)
     identity = current_user() if config.pipeline.dashboard.personal_assistant else ""
     profile: Profile | None = load(engine, identity) if identity else None
     follows = workspace_follows(config, database).for_profile(identity if profile else "")
     admin = admin_views(config)
-    return (
+    summary_revision: tuple[int, datetime | None] = (0, None)
+    if rows and config.pipeline.delivery.market_summary.enabled:
+        with Session(engine) as session:
+            count, latest = session.execute(
+                select(func.count(MarketSummary.id), func.max(MarketSummary.created_at))
+            ).one()
+            summary_revision = count, latest
+    payload, snapshots = published_workspace(
+        rows,
+        periods,
+        content_key((rows, periods)),
+        config,
+        entities,
+        load_codebook().source_roles,
+        database,
+        summary_revision,
+        engine,
+    )
+    payload.update(
         {
-            "catalogue": {
-                "scopes": names,
-                "topics": topics,
-                "kinds": FACT_KINDS,
-                "stories": [story_data(row, entities) for row in snapshots],
-            },
-            "extras": {
-                "entities": [entity.model_dump() for entity in entities.entities],
-                "roles": roles,
-                "changes": changes,
-                "questions": [
-                    {"text": item["text"], "links": published_links(item["links"])}
-                    for item in open_questions(snapshots, config)
-                ],
-            },
-            "weeks": weeks,
-            "scopeOrder": list(names),
-            "trends": {
-                "minStories": settings.min_week_stories,
-                "change": settings.share_change_points,
-                "baseline": settings.baseline_weeks,
-            },
-            "dimensions": config.pipeline.dimension_labels,
-            "readings": readings,
-            "shifts": shifts,
-            "held": held,
             "streams": stream_statistics(database, config, demo, engine),
             "follows": [topic.replace("/", "|", 1) for topic in follows.read()[0]],
             "profile": (
@@ -409,12 +468,9 @@ def workspace_data(
             ),
             "admin": [] if demo else admin,
             "fixture": demo,
-            "brand": brand_mark(),
-            "navMarks": {route: icon_url(page, "black") for route, page in NAV_MARKS.items()},
-        },
-        snapshots,
-        follows,
+        }
     )
+    return payload, snapshots, follows
 
 
 def render_artifact_workspace(
@@ -428,11 +484,34 @@ def render_artifact_workspace(
 ) -> str | None:
     """Draw the workspace for the page; return the native page to draw under it, if any."""
     payload, snapshots, follows = workspace_data(rows, periods, engine, config, demo)
-    native = native_header(page, payload["admin"] or admin_views(config))
+    profile_name = current_user() if config.pipeline.dashboard.personal_assistant else ""
+    account_name = str(
+        st.session_state.get("account_display")
+        or st.session_state.get("account_name")
+        or profile_name
+        or ""
+    ).strip()
+    native = native_header(page, payload["admin"] or admin_views(config), account_name)
     payload["native"] = native
+    if page == "Báo cáo":
+        options = report_week_options(rows)
+        selected = st.session_state.get("report_week")
+        payload["reportWeek"] = selected if selected in options else next(iter(options), "")
+        payload["reportWeeks"] = options
+        # The current report may include a carried-forward week for some scopes.
+        current = {(row["domain_id"], row["run_id"]) for row in rows if row["current"]}
+        latest = payload["snapshot"]["weeks"][-1] if payload["snapshot"]["weeks"] else ""
+        weekly = {(row["domain_id"], row["run_id"]) for row in snapshots if row["week"] == latest}
+        payload["currentSummaryWeek"] = latest if current == weekly else ""
+    payload["accountName"] = account_name
+    payload["profileName"] = profile_name
     payload["nativeRoutes"] = {
         **NATIVE_ROUTES,
-        **({"ho-so": PROFILE_PAGE} if config.pipeline.dashboard.personal_assistant else {}),
+        **(
+            {"ho-so": PROFILE_PAGE, "cua-toi": "Cập nhật của tôi"}
+            if config.pipeline.dashboard.personal_assistant
+            else {}
+        ),
     }
     payload["route"] = (
         st.session_state.get("aw_route", "tong-quan")
@@ -440,17 +519,29 @@ def render_artifact_workspace(
         else COMPONENT_ROUTES.get(page, "tong-quan")
     )
     payload["go"] = st.session_state.get("aw_token", "")
-    control = component()(data=payload, key="artifact-workspace", on_open_view_change=lambda: None)
-    action = control.get("open_view")
-    if isinstance(action, dict) and isinstance(target := action.get("page"), str):
-        handle_action(target, action, payload, snapshots, follows, config, navigate)
+    version = payload["snapshotVersion"]
+    if st.session_state.get("aw_snapshot_sent") == version:
+        del payload["snapshot"]
+
+    def open_view() -> None:
+        # Handle the click before the script reads data for the destination page.
+        action = st.session_state.get(WORKSPACE_KEY, {}).get("open_view")
+        if isinstance(action, dict) and isinstance(target := action.get("page"), str):
+            if target == "reload-snapshot":
+                st.session_state.pop("aw_snapshot_sent", None)
+            else:
+                if target == "Báo cáo" and action.get("week") in report_week_options(rows):
+                    st.session_state["report_week"] = action["week"]
+                handle_action(target, action, snapshots, follows, config, navigate)
+
+    component()(data=payload, key=WORKSPACE_KEY, on_open_view_change=open_view)
+    st.session_state["aw_snapshot_sent"] = version
     return native["page"] if native else None
 
 
 def handle_action(
     page: str,
     action: Row,
-    payload: Row,
     snapshots: list[Row],
     follows: Follows,
     config: Configuration,
@@ -468,7 +559,6 @@ def handle_action(
         if action.get("route") in ROUTES:
             navigate(QUICK_PAGE)
             st.session_state["aw_route"] = action["route"]
-            st.rerun()
         return
     if page == "profile":
         page = PROFILE_PAGE if config.pipeline.dashboard.personal_assistant else "Cập nhật của tôi"
@@ -477,7 +567,6 @@ def handle_action(
     if page == "Chủ đề" and isinstance(name := action.get("topic"), str):
         if name in catalogue(config):
             open_topic(name, navigate)
-            st.rerun()
         return
     if page == "Hỏi đáp" and isinstance(question := action.get("question"), str):
         question = question.strip()[: config.pipeline.chatbot.max_question_chars]
@@ -498,8 +587,5 @@ def handle_action(
                 context = ChatContext(topic_id=topic, domains=(topic.split("/", 1)[0],))
             set_chat_context(context)
             use_suggestion(question)
-    if page == "Báo cáo" and action.get("week") in payload["weeks"]:
-        st.session_state["report_week"] = action["week"]
     if page in NATIVE_PAGES or page in ADMIN_PAGES:
         navigate(page)
-        st.rerun()

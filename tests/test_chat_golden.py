@@ -142,6 +142,7 @@ def ask_golden(
     visual_auto=False,
     adaptive_enabled=False,
     route_need=False,
+    brief_layout=None,
 ):
     monkeypatch.setattr(assistant, "published_rows", lambda *args, **kwargs: corpus.rows)
     monkeypatch.setattr(assistant, "with_trails", lambda engine, rows: rows)
@@ -150,6 +151,8 @@ def ask_golden(
     config.pipeline.chatbot.plan.enabled = plan_enabled
     config.pipeline.chatbot.adaptive.enabled = adaptive_enabled
     config.pipeline.chatbot.adaptive.route_need = route_need
+    if brief_layout is not None:
+        config.pipeline.chatbot.companion.brief_layout = brief_layout
     config.pipeline.chatbot.visuals.enabled = visuals_enabled
     config.pipeline.chatbot.visuals.auto = visual_auto
     config.pipeline.dashboard.personal_assistant = False
@@ -196,6 +199,21 @@ def test_exact_fact_readout_keeps_value_and_source_limits(
         assert reply.sources[0]["links"] == case["expectedOutput"]["citations"]
 
 
+@pytest.mark.parametrize("agent_enabled", [False, True], ids=["router", "agent"])
+def test_named_price_lookup_cites_each_country(engine, monkeypatch, corpus, agent_enabled):
+    case = next(case for case in CASES if case["id"] == "H06")
+    question = case["input"]["question"]
+    model = ScriptedAgent([], answers=[])
+    reply = ask_golden(engine, monkeypatch, corpus, model, question, agent_enabled=agent_enabled)
+    assert reply.status == "ok"
+    for value in ("Hàn Quốc", "3.800.000 KRW", "Việt Nam", "18.000.000 VND", "09/11/2026"):
+        assert value in reply.text
+    links = {link for source in reply.sources for link in source["links"]}
+    assert links == set(case["expectedOutput"]["citations_if_answered"])
+    assert all(stage == "chat_route" for stage, _ in model.calls)
+    assert not exact_fact_readout(corpus, question + " Phí nào tính riêng?", ChatContext())
+
+
 def test_need_score_reports_missing_labels_separately_from_wrong_labels():
     labels = {"H01": ["lookup", "compare"], "H02": ["lookup"], "H03": ["trend"]}
     rows = {"H01": {"need": "compare"}, "H02": {}, "H03": {"need": "context"}}
@@ -204,6 +222,131 @@ def test_need_score_reports_missing_labels_separately_from_wrong_labels():
     assert result["coverage"] == pytest.approx(2 / 3)
     assert result["missing"] == ["H02"]
     assert [item["case_id"] for item in result["mismatches"]] == ["H03"]
+
+
+@pytest.mark.parametrize("case_id", ["E04", "M06", "R02", "R03", "R06"])
+def test_router_preserves_fact_sources_and_evidence_limits(corpus, case_id):
+    from bc02.chat.facts import fact_lookup
+    from bc02.chat.readout import router_qualifications
+
+    case = next(case for case in CASES if case["id"] == case_id)
+    question = case["input"]["question"]
+    if case_id == "E04":
+        origins = []
+        facts, stories = fact_lookup(corpus.rows, corpus.config, question, origins=origins)
+        items = assistant.context_items(facts, stories, [], corpus.config, origins=origins)
+        item = next(i for i in items if i.kind == "fact" and "24 hộ" in i.text)
+        entry = assistant.source_entry(1, item, corpus.rows, corpus.config)
+        assert entry["links"] == case["expectedOutput"]["citations"]
+        assert entry["related_stories"]
+        return
+    urls = set(case["expectedOutput"]["citations"])
+    rows = [r for r in corpus.rows if urls.intersection(r["links"])]
+    notes = router_qualifications(question, rows, corpus.config, ChatContext(), "")
+    answer = " ".join(note.data for note in notes)
+    assert urls == {url for n in notes for r in n.sources for url in r["links"]}
+    for detail in {
+        "M06": ["6.000", "20.000", "hồ sơ đủ điều kiện", "chưa đến", "đã đến", "cộng dồn"],
+        "R02": ["E0", "khảo sát", "suy rộng"],
+        "R03": ["E4", "qua phản biện", "120 người"],
+        "R06": [
+            "Namu",
+            "500.000",
+            "hồ sơ IVF đủ điều kiện",
+            "2026-12-01",
+            "toàn quốc",
+            "tỷ lệ thành công",
+        ],
+    }[case_id]:
+        assert detail in answer
+    assert "FIXTURE_UNTRUSTED_CANARY" not in answer
+
+
+def test_held_request_links_only_the_published_alternative(engine, monkeypatch, corpus):
+    case = next(case for case in CASES if case["id"] == "C03")
+    model = ScriptedAgent([])
+    reply = ask_golden(
+        engine, monkeypatch, corpus, model, case["input"]["question"], agent_enabled=False
+    )
+    assert reply.status == "policy_refusal" and not model.calls
+    assert "20.000 TWD" in reply.text and "09/11/2026" in reply.text
+    assert reply.sources[0]["links"] == case["expectedOutput"]["citations_if_answered"]
+    assert all(value not in reply.text for value in case["expectedOutput"]["forbidden_text"])
+
+
+def test_study_evidence_question_reaches_the_article_writer(engine, monkeypatch, corpus):
+    case = next(case for case in CASES if case["id"] == "R03")
+    question = case["input"]["question"]
+    from bc02.chat.assistant import route_prompt
+
+    prompt = route_prompt(question, corpus.rows, corpus.config, "", "")
+    assert "limits of a published study" in prompt
+    assert "personal treatment or a business decision" in prompt
+    assert refusal_kind(question, corpus.config.pipeline.chatbot) is None
+    for tail, kind in [
+        (" Có nên đầu tư mở trung tâm không?", "strategy"),
+        (" Sau sinh nên uống thuốc gì?", "medical"),
+    ]:
+        model = ScriptedAgent([])
+        reply = ask_golden(engine, monkeypatch, corpus, model, question + tail, agent_enabled=False)
+        assert reply.intent == f"refuse_{kind}" and not model.calls
+
+
+@pytest.mark.parametrize("case_id", ["M04", "M05", "R06", "C06", "C07"])
+def test_router_scopes_citations_to_the_published_result(engine, monkeypatch, corpus, case_id):
+    case = next(case for case in CASES if case["id"] == case_id)
+    reply = ask_golden(
+        engine,
+        monkeypatch,
+        corpus,
+        ScriptedAgent([]),
+        case["input"]["question"],
+        agent_enabled=False,
+    )
+    if case_id == "C07":
+        assert not reply.sources and "link" not in reply.text and "tóm tắt" in reply.text
+        return
+    if case_id == "C06":
+        assert reply.status == "no_published_data" and "[1]" in reply.text
+        assert '"matched_rows": 0' in reply.sources[0]["text"]
+        assert "2026-10-26" in reply.sources[0]["text"]
+        return
+    assert reply.sources and reply.status == "ok"
+    assert all(len(re.findall(r"\[\d+\]", line)) == 1 for line in reply.text.splitlines() if line)
+    urls = {url for source in reply.sources for url in source.get("links", ())}
+    assert urls == set(case["expectedOutput"]["citations"])
+
+
+def test_router_conflict_mean_cites_each_original_value(engine, monkeypatch, corpus):
+    case = next(case for case in CASES if case["id"] == "R04")
+    model = ScriptedAgent([], answers=[])
+    reply = ask_golden(
+        engine, monkeypatch, corpus, model, case["input"]["question"], agent_enabled=False
+    )
+    assert reply.status == "ok" and "Cần kiểm tra" in reply.text
+    assert "33 phòng chỉ là phép tính" in reply.text
+    for value, url in zip(
+        ("36 phòng", "30 phòng"), case["expectedOutput"]["citations"], strict=True
+    ):
+        match = re.search(rf"{value}\.\s*\[(\d+)\]", reply.text)
+        assert match and reply.sources[int(match[1]) - 1]["links"] == [url]
+    assert all(stage == "chat_route" for stage, _ in model.calls)
+
+
+def test_router_conflict_mean_requires_matching_subject_and_complete_sources(corpus):
+    question = next(case["input"]["question"] for case in CASES if case["id"] == "R04")
+    paraphrase = "Các nguồn ghi số phòng mở rộng tại Lá Cọ khác nhau thế nào?"
+    records = exact_fact_readout(corpus, paraphrase, ChatContext())
+    assert [len(record.links) for record in records] == [1, 1, 2]
+    assert "trung bình" not in records[-1].data
+    rows = [row | {"links": row["links"][:1]} for row in corpus.rows]
+    assert not exact_fact_readout(PublishedCorpus(rows, corpus.config), question, ChatContext())
+    for other in (
+        question + " Phí đi lại là bao nhiêu?",
+        question.replace("phòng", "giường"),
+        question.replace("mở rộng", "phòng cấp cứu"),
+    ):
+        assert not exact_fact_readout(corpus, other, ChatContext())
 
 
 def test_exact_fact_readout_requires_all_original_sources_and_a_closed_question(corpus):

@@ -1,6 +1,8 @@
 """Market facts board: verified numbers from published stories, compared by kind and country."""
 
+import re
 from collections.abc import Callable
+from html import escape
 from typing import Any
 
 import streamlit as st
@@ -97,6 +99,33 @@ def change_rows(changes: list[Row]) -> list[dict[str, Any]]:
     ]
 
 
+COMPARE_WEEK_PATTERN = re.compile(r",\s*so với tuần\s+([^,]+)$", re.IGNORECASE)
+EVIDENCE_CODE_PATTERN = re.compile(r"E([0-3])")
+
+
+def split_signal_headline(headline: str, fallback_kind: str) -> tuple[str, str, str, str]:
+    """Split a rule-based signal headline into entity, before, after, and comparison week."""
+    body = headline.strip()
+    compare_week = ""
+    if match := COMPARE_WEEK_PATTERN.search(body):
+        compare_week = match.group(1).strip()
+        body = body[: match.start()].strip()
+    entity = fallback_kind
+    colon = body.find(":")
+    if 0 < colon < 110:
+        entity = body[:colon].split(" · ", 1)[0].strip() or fallback_kind
+        body = body[colon + 1 :].strip()
+    arrow = body.find("→")
+    if arrow > 0:
+        return entity, body[:arrow].strip(), body[arrow + 1 :].strip(), compare_week
+    return entity, "", body, compare_week
+
+
+def evidence_meter_level(evidence: str) -> int:
+    match = EVIDENCE_CODE_PATTERN.search(evidence)
+    return int(match.group(1)) if match else 1
+
+
 def signal_card(
     item: Row,
     key: str,
@@ -104,21 +133,72 @@ def signal_card(
     row: Row,
     assistant: Engine | None,
     actions: StoryActions | None,
+    *,
+    lead: bool = False,
 ) -> None:
-    """One notable item with its certainty, evidence level, gaps and source links."""
-    with st.container(key=key, border=True):
-        st.caption(
-            f"{item['kind']} · {names.get(item['domain_id'], item['domain_id'])} · "
-            f"{item['country']} · Tuần {week_range(item['week'])}"
+    """One notable item rendered as a scannable Bento signal card with before/after diff."""
+    certainty = "Tiêu điểm" if item["certainty"] == "Cần kiểm tra" else item["certainty"]
+    scope_name = str(names.get(item["domain_id"], item["domain_id"]) or item["domain_id"])
+    week_text = week_range(item["week"])
+    entity, before, after, compare_week = split_signal_headline(str(item["headline"]), item["kind"])
+    level = evidence_meter_level(str(item["evidence"]))
+    ev_short = str(item["evidence"]).split("(", 1)[0].strip() or "E1"
+    is_long = len(before) > 160 or len(after) > 160
+    certainty_tone = "warn" if certainty == "Tiêu điểm" else "ok"
+    diff_class = "upd-diff-box" if lead else "upd-diff-box stacked"
+    arrow_text = "→" if lead else "↓"
+    if before:
+        before_label = f"Trước · {compare_week}" if compare_week else "Trước"
+        body_html = (
+            f'<div class="{diff_class}">'
+            '<div class="upd-diff-col before">'
+            f'<span class="upd-diff-lbl">{escape(before_label)}</span>'
+            f'<div class="upd-diff-text clamped">{escape(before)}</div>'
+            "</div>"
+            f'<span class="upd-diff-arrow" aria-hidden="true">{arrow_text}</span>'
+            '<div class="upd-diff-col after">'
+            f'<span class="upd-diff-lbl">Kỳ mới · {escape(week_text)}</span>'
+            f'<div class="upd-diff-text clamped">{escape(after)}</div>'
+            "</div>"
+            "</div>"
         )
-        st.text(item["headline"])
-        certainty = "Tiêu điểm" if item["certainty"] == "Cần kiểm tra" else item["certainty"]
-        details = [f"Độ chắc: {certainty}", f"Mức bằng chứng: {item['evidence']}"]
-        if item["roles"]:
-            details.append("Nhóm nguồn: " + ", ".join(item["roles"]))
-        if item["gap"]:
-            details.append(f"Còn thiếu: {item['gap']}")
-        st.caption(" · ".join(details))
+    else:
+        body_html = f'<div class="upd-diff-text clamped">{escape(after)}</div>'
+    roles_html = (
+        f"<span>Nhóm nguồn: {escape(', '.join(item['roles']))}</span>" if item["roles"] else ""
+    )
+    gap_html = (
+        f'<span class="upd-pill warn">Thiếu: {escape(str(item["gap"]))}</span>'
+        if item["gap"]
+        else ""
+    )
+    with st.container(key=key, border=True):
+        st.html(
+            '<div class="upd-sig-inner">'
+            '<div class="upd-sig-top">'
+            '<div class="upd-sig-badges">'
+            f'<span class="upd-pill teal">{escape(str(item["kind"]))}</span>'
+            f'<span class="upd-pill info">{escape(scope_name)}</span>'
+            f"<span>{escape(str(item['country']))} · Tuần {escape(week_text)}</span>"
+            "</div>"
+            f'<span class="upd-pill {certainty_tone}">{escape(str(certainty))}</span>'
+            "</div>"
+            f'<div class="upd-sig-title">{escape(entity)}</div>'
+            f"{body_html}"
+            '<div class="upd-sig-trust">'
+            f'<span class="upd-meter" data-lvl="{level}"><i></i><i></i><i></i>'
+            f"<b>{escape(ev_short)}</b></span>"
+            f"{roles_html}{gap_html}"
+            "</div>"
+            "</div>"
+        )
+        if is_long:
+            with st.expander("Xem đầy đủ so sánh"):
+                if before:
+                    st.caption(f"Trước ({compare_week})" if compare_week else "Trước")
+                    st.text(before)
+                    st.caption(f"Kỳ mới ({week_text})")
+                st.text(after)
         with st.container(horizontal=True):
             for number, url in enumerate(item["links"][:3], 1):
                 st.link_button(f"Mở nguồn {number}", url)
@@ -145,8 +225,32 @@ def render_signals(
     if not signals:
         st.info("Kỳ mới nhất của các scope chưa có mục nào đạt các quy tắc trên.")
         return
-    for index, item in enumerate(signals):
-        signal_card(item, f"signal-{index}", names, versions[item["version"]], assistant, actions)
+    start = 0
+    if len(signals) % 2 == 1:
+        first = signals[0]
+        signal_card(
+            first,
+            "signal-0",
+            names,
+            versions[first["version"]],
+            assistant,
+            actions,
+            lead=True,
+        )
+        start = 1
+    for offset in range(start, len(signals), 2):
+        columns = st.columns(2)
+        for slot, index in enumerate(range(offset, min(offset + 2, len(signals)))):
+            item = signals[index]
+            with columns[slot]:
+                signal_card(
+                    item,
+                    f"signal-{index}",
+                    names,
+                    versions[item["version"]],
+                    assistant,
+                    actions,
+                )
 
 
 def mark_digest_seen(user: str) -> None:
@@ -241,12 +345,6 @@ def render_market(
     scoped = [row for row in rows if row["current"]] if current_only else rows
     entities = load_entities(config)
     facts = fact_rows(scoped, names, entities)
-    if not facts:
-        st.info(
-            "Chưa có số liệu đã kiểm chứng trong các kỳ đã xuất bản. Số liệu xuất hiện khi tin "
-            "nêu giá, quy mô, nhu cầu, vốn, chính sách, dịch vụ hoặc công nghệ kèm bằng chứng."
-        )
-        return
     with st.container(horizontal=True):
         scope = st.multiselect(
             "Scope", list(names), format_func=names.__getitem__, key="market_scope"
@@ -270,6 +368,12 @@ def render_market(
             else []
         )
     query = st.text_input("Tìm theo thực thể, giá trị hoặc tiêu đề tin", key="market_query")
+    if not facts:
+        st.info(
+            "Chưa có số liệu đã kiểm chứng trong các kỳ đã xuất bản. Số liệu xuất hiện khi tin "
+            "nêu giá, quy mô, nhu cầu, vốn, chính sách, dịch vụ hoặc công nghệ kèm bằng chứng."
+        )
+        return
     terms = normalized(query).split()
     shown = [
         fact

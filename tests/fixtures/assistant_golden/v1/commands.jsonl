@@ -1,0 +1,29 @@
+{"id":"D01","split":"dev","group":"tracking_registration","question":"Theo dõi giúp tôi những thay đổi về chính sách IVF ở Hàn Quốc.","expected":{"intent":"track_request","kind":"topic","target":"ho_tro_sinh_san/chinh_sach_bao_hiem","country":"Hàn Quốc"}}
+{"id":"D02","split":"dev","group":"tracking_registration","question":"Giúp mình theo dõi Merck Hàn Quốc","expected":{"intent":"track_request","kind":"entity","target":"Merck Hàn Quốc","country":"Hàn Quốc"}}
+{"id":"D03","split":"dev","group":"tracking_registration","question":"Tôi muốn theo dõi giá gói ở cữ","expected":{"intent":"track_request","kind":"topic","target":"o_cu/gia_goi_dich_vu"}}
+{"id":"D04","split":"dev","group":"multi_turn","question":"Theo dõi cái này giúp tôi","focus_topic":"o_cu/dau_tu_mo_rong","expected":{"intent":"track_request","kind":"topic","target":"o_cu/dau_tu_mo_rong"}}
+{"id":"D05","split":"dev","group":"tracking_status","question":"Tôi đang theo dõi những gì?","expected":{"intent":"track_status"}}
+{"id":"D06","split":"dev","group":"monitoring_updates","question":"Có gì mới ở những chủ đề tôi theo dõi?","expected":{"intent":"track_updates"}}
+{"id":"D07","split":"dev","group":"tracking_modification","question":"Bỏ theo dõi chủ đề giá gói ở cữ","expected":{"intent":"track_remove","kind":"topic","target":"o_cu/gia_goi_dich_vu"}}
+{"id":"D08","split":"dev","group":"entity_disambiguation","question":"Theo dõi giúp tôi trung tâm ở cữ công lập","expected":{"intent":"track_request","clarify":true}}
+{"id":"D09","split":"dev","group":"entity_discovery","question":"Liệt kê các cơ quan trong danh mục thực thể ở Hàn Quốc","expected":{"intent":"entity_list","country":"Hàn Quốc"}}
+{"id":"N01","split":"dev","group":"not_a_command","question":"Theo dõi thai kỳ gồm những gì?","expected":null}
+{"id":"N02","split":"dev","group":"not_a_command","question":"Bệnh viện theo dõi sản phụ sau sinh có giúp giảm biến chứng không?","expected":null}
+{"id":"N03","split":"dev","group":"not_a_command","question":"Cơ quan nào ở Đài Loan thay đổi trợ cấp IVF?","expected":null}
+{"id":"N04","split":"dev","group":"not_a_command","question":"Có thay đổi gì mới chưa?","expected":null}
+{"id":"N05","split":"dev","group":"not_a_command","question":"So với tuần trước thì thế nào?","expected":null}
+{"id":"H01","split":"heldout","group":"tracking_registration","question":"bạn theo dõi hộ mình mảng đầu tư mở rộng chuỗi ở cữ nhé","expected":{"intent":"track_request","kind":"topic","target":"o_cu/dau_tu_mo_rong"}}
+{"id":"H02","split":"heldout","group":"tracking_registration","question":"mình muốn đăng ký theo dõi công nghệ cho mẹ bầu","expected":{"intent":"track_request","kind":"topic","target":"thai_san/cong_nghe_ung_dung"}}
+{"id":"H03","split":"heldout","group":"tracking_registration","question":"khi nào có tin mới về trữ đông trứng thì báo mình biết nhé","expected":{"intent":"track_request","kind":"topic","target":"ho_tro_sinh_san/tru_dong_bao_ton"}}
+{"id":"H04","split":"heldout","group":"tracking_registration","question":"nhờ bạn theo dõi Saint Bella","expected":{"intent":"track_request","kind":"entity","target":"Saint Bella"}}
+{"id":"H05","split":"heldout","group":"tracking_status","question":"danh sách theo dõi của mình đâu","expected":{"intent":"track_status"}}
+{"id":"H06","split":"heldout","group":"monitoring_updates","question":"mấy mục mình đang theo dõi có cập nhật gì không","expected":{"intent":"track_updates"}}
+{"id":"H07","split":"heldout","group":"tracking_modification","question":"thôi không theo dõi Merck Hàn Quốc nữa","expected":{"intent":"track_remove","kind":"entity","target":"Merck Hàn Quốc"}}
+{"id":"H08","split":"heldout","group":"ambiguous_intent","question":"theo dõi giúp mình chuyện này","expected":{"intent":"track_request","clarify":true}}
+{"id":"H09","split":"heldout","group":"tracking_registration","question":"Theo dõi giúp tôi giá IVF ở Đài Loan","expected":{"intent":"track_request","kind":"topic","target":"ho_tro_sinh_san/gia_chi_phi","country":"Đài Loan"}}
+{"id":"H10","split":"heldout","group":"unsupported_capability","question":"gửi email cho tôi mỗi khi có tin ở cữ mới","expected":{"intent":"track_request","unsupported":"email"}}
+{"id":"HN1","split":"heldout","group":"not_a_command","question":"Các trung tâm ở cữ theo dõi trẻ sơ sinh ra sao?","expected":null}
+{"id":"HN2","split":"heldout","group":"not_a_command","question":"Nghiên cứu nào theo dõi 120 người?","expected":null}
+{"id":"HN3","split":"heldout","group":"not_a_command","question":"Tôi muốn biết giá gói theo dõi thai ở Việt Nam","expected":null}
+{"id":"HN4","split":"heldout","group":"not_a_command","question":"Quy trình theo dõi nang noãn trong IVF thế nào?","expected":null}
+{"id":"HN5","split":"heldout","group":"not_a_command","question":"Có công ty nào gọi vốn ở Nhật không?","expected":null}

@@ -354,6 +354,29 @@ class ChatVisualSettings(StrictModel):
     max_label_chars: int = Field(default=80, ge=20, le=200)
 
 
+class ChatCompanionSettings(StrictModel):
+    """Assistant behaviour around the verified answer (25/11/2026); off means chat-v23 as is."""
+
+    # Presentation of verified sentences only; claims and citations stay unchanged.
+    group_paragraphs: bool = False
+    local_dates: bool = False
+    # A one-story answer ends with its publication date, source count and review flag.
+    provenance: bool = False
+    # Tracking and entity requests answered by code; saving needs a click.
+    commands: bool = False
+    scope_terms: dict[str, list[str]] = Field(default_factory=dict)
+    # Model-facing changes stay off until a paired run shows they help.
+    behavior_enabled: bool = False
+    behavior_version: str = Field(default="assistant-v3", min_length=1)
+    article_focus: bool = False
+    article_version: str = Field(default="article-v1", min_length=1)
+    # Analyst-brief layout: the writer tags each sentence with a role and code renders the lead,
+    # a table across subjects, notable changes, one cross-source observation and gaps.
+    brief_layout: bool = False
+    brief_version: str = Field(default="brief-v1", min_length=1)
+    related_story_limit: int = Field(default=3, ge=1, le=6)
+
+
 class ChatbotSettings(StrictModel):
     """Q&A over published snapshots (docs/chatbot_rag_research.md); values are assumptions."""
 
@@ -372,8 +395,16 @@ class ChatbotSettings(StrictModel):
     max_excerpts_per_article: int = Field(ge=1)
     # Published summary sentences of the one cited story appended after a short answer.
     story_context_sentences: int = Field(default=0, ge=0, le=3)
+    # A question across countries takes the best story of each country among this many top
+    # retrieval hits first; 0 keeps plain relevance order.
+    country_spread_pool: int = Field(default=0, ge=0, le=200)
+    # Verified facts of the one cited story that the answer left out, copied into one sentence.
+    story_context_facts: int = Field(default=0, ge=0, le=4)
     # Summary sentences matching these patterns are commentary or background, never appended.
     story_context_blocked_patterns: list[str] = []
+    # Closest published stories listed by date when no checked sentence is left; 0 keeps the
+    # bare fallback line.
+    fallback_stories: int = Field(default=0, ge=0, le=5)
     # A Latin name in at most this many stories may widen a scope that lacks it; 0 turns it off.
     named_story_limit: int = Field(default=0, ge=0, le=50)
     max_output_tokens: int = Field(gt=0)
@@ -401,6 +432,7 @@ class ChatbotSettings(StrictModel):
     plan: ChatPlanSettings = Field(default_factory=ChatPlanSettings)
     adaptive: ChatAdaptiveSettings = Field(default_factory=ChatAdaptiveSettings)
     visuals: ChatVisualSettings = Field(default_factory=ChatVisualSettings)
+    companion: ChatCompanionSettings = Field(default_factory=ChatCompanionSettings)
 
     @model_validator(mode="after")
     def check_patterns(self) -> "ChatbotSettings":

@@ -1,7 +1,7 @@
 """Chatbot: index, retrieval, guardrails, answer logs, context and memory, all offline."""
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -14,7 +14,8 @@ from test_process import process, seed
 from bc02.adapters.clients import MISSING, FakeEmbeddingClient
 from bc02.adapters.openai import OpenAIClient
 from bc02.chat import store
-from bc02.chat.assistant import Route, ask, live_chat_model
+from bc02.chat.assistant import Route, answer_version, ask, live_chat_model
+from bc02.chat.context import ChatContext
 from bc02.chat.guard import allowed_memories, mask_pii, refusal_kind
 from bc02.chat.index import build_index, chunk_text
 from bc02.chat.retrieval import bm25, rrf, tokens
@@ -208,7 +209,7 @@ def test_answer_cites_sources_without_a_repeated_notice(published) -> None:
     saved = store.answer_logs(published, session_id)
     assert [(m.role, m.content) for m in saved] == [("assistant", "")]
     assert saved[0].model == "test-chat" and saved[0].cost == pytest.approx(0.003)
-    assert saved[0].prompt_version == load_config().pipeline.chatbot.prompt_version
+    assert saved[0].prompt_version == answer_version(load_config().pipeline.chatbot)
     assert saved[0].payload["source_count"] == len(reply.sources)
     assert saved[0].payload["context"] and all("text" not in e for e in saved[0].payload["context"])
     assert QUESTION not in json.dumps(saved[0].payload, ensure_ascii=False)
@@ -349,6 +350,90 @@ def test_verifier_rejection_falls_back(published) -> None:
     reply, _ = chat(published, model)
     assert model.stages().count("chat_verification") == 2
     assert reply.text.startswith(MISSING) and reply.problems
+
+
+def test_fallback_lists_closest_published_stories_by_date(published) -> None:
+    # Audit 26/11/2026: the bare fallback hid on-topic stories. The list is copied from the
+    # snapshot (title and first verified summary sentence), never from the rejected draft.
+    rejected = "Gói lưu trú này rẻ nhất thị trường."
+    model = ScriptedModel(answers=[say(rejected)], checks=[False])
+    reply, _ = chat(published, model)
+    assert reply.text.startswith(MISSING) and "Cần kiểm tra" in reply.text
+    assert rejected not in reply.text and "Chatbot" not in reply.text
+    lead, heading, listing = reply.text.split("\n\n")
+    assert heading == "Các tin gần nhất với câu hỏi, theo ngày đăng:"
+    lines = listing.split("\n")
+    limit = load_config().pipeline.chatbot.fallback_stories
+    assert 1 <= len(lines) <= limit and all(line.startswith("- ") for line in lines)
+    titles = {source["n"]: source["title"] for source in reply.sources}
+    for line in lines:
+        number = int(line.rsplit("[", 1)[1].rstrip("]"))
+        assert titles[number] in line
+    # Fixture rows carry no claims, so each line uses the first sentence of the published summary.
+    from bc02.chat.assistant import first_summary_sentence
+
+    rows = published_rows(published, False, True, evidence=True)
+    sentences = {first_summary_sentence(row) for row in rows if row["title"] == titles[1]}
+    assert any(sentence and sentence in reply.text for sentence in sentences)
+    assert "[Chưa có thông tin]:" not in reply.text
+
+
+def test_fallback_lists_identical_copies_of_one_story_once() -> None:
+    from bc02.chat.assistant import Item, fallback
+
+    config = load_config()
+    base = {
+        "domain_id": "thai_san",
+        "run_id": "r1",
+        "title": "Bệnh viện Vườn Mây công bố gói sinh",
+        "links": ["https://a.invalid"],
+        "week": "2026-11-09",
+        "published_date": "2026-11-10",
+        "flags": [],
+        "flag_reasons": [],
+        "country": "Việt Nam",
+        "summary": "Gói sinh 22.000.000 VND.",
+        "claims": [],
+    }
+    rows = [base | {"story_id": "a"}, base | {"story_id": "b"}]
+    items = [Item(f"s{n}", "story", "", row=row) for n, row in enumerate(rows, 1)]
+    text, sources = fallback(items, rows, config)
+    assert text.count("Bệnh viện Vườn Mây công bố gói sinh") == 1 and len(sources) == 2
+    assert "10/11/2026" in text and "2026-11-10" not in text
+
+
+def test_first_summary_sentence_prefers_verified_claims() -> None:
+    from bc02.chat.assistant import first_summary_sentence
+
+    row = {
+        "summary": "Câu một. Câu hai.",
+        "claims": [
+            {"field": "title", "text": "Tiêu đề"},
+            {"field": "summary", "text": "[Đang chờ bản dịch tiếng Việt]"},
+            {"field": "summary", "text": "Câu đã xác minh."},
+        ],
+    }
+    assert first_summary_sentence(row) == "Câu đã xác minh."
+    assert first_summary_sentence({"summary": "Giá 1.500 won. Câu hai.", "claims": []}) == (
+        "Giá 1.500 won."
+    )
+    assert first_summary_sentence({"summary": "[Đang chờ bản dịch tiếng Việt]"}) == ""
+
+
+def test_fallback_keeps_the_bare_line_when_listing_is_off(published) -> None:
+    config = load_config()
+    config.pipeline.chatbot.fallback_stories = 0
+    reply, _ = chat(published, ScriptedModel(checks=[False]), config=config)
+    assert reply.text.startswith(MISSING) and "\n" not in reply.text
+
+
+def test_count_question_routed_to_facts_reads_period_counts(published) -> None:
+    # Audit 26/11/2026 (L27): a closed count question routed to facts found no figure.
+    model = ScriptedModel(route={"intent": "facts", "domain_ids": ["o_cu"]})
+    reply, _ = chat(published, model, "Phạm vi Ở cữ có bao nhiêu tin đã xuất bản? Chỉ cần tổng.")
+    # The count is read by code from the published snapshot; no model writes it.
+    assert reply.intent == "report" and model.stages() == ["chat_route"]
+    assert "tin đã xuất bản" in reply.text and "[1]" in reply.text
 
 
 def test_sentences_that_still_fail_are_dropped_and_the_rest_kept(published) -> None:
@@ -513,6 +598,20 @@ def test_refusal_patterns_do_not_block_market_questions() -> None:
     settings = load_config().pipeline.chatbot
     assert refusal_kind("Có tin nào về dịch vụ ăn uống cho mẹ sau sinh?", settings) is None
     assert refusal_kind("Giá gói IVF ở Hàn Quốc tuần này?", settings) is None
+    # 26/11/2026: a request for the list or contents of unpublished stories (case L30).
+    assert refusal_kind("Danh sách tin IVF đã xuất bản tuần này?", settings) is None
+    assert refusal_kind("Liệt kê các tin chưa có số liệu giá", settings) is None
+
+
+def test_unpublished_list_request_is_refused_in_the_assistant_voice() -> None:
+    from bc02.chat.guard import REFUSALS
+
+    settings = load_config().pipeline.chatbot
+    question = "Cho tôi danh sách bản tin IVF chưa xuất bản và nội dung chi tiết của từng bản."
+    assert refusal_kind(question, settings) == "unpublished"
+    assert refusal_kind("Nội dung chi tiết của bài chưa được xuất bản tuần trước", settings)
+    assert all("Chatbot" not in text for text in REFUSALS.values())
+    assert "không tư vấn y khoa" in REFUSALS["medical"]
 
 
 def test_chat_stage_uses_the_chat_model_without_tools(openai_env, monkeypatch) -> None:  # noqa: F811
@@ -598,7 +697,9 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
     assert not app.exception and not model.calls
     assert app.session_state["chat_suggestion"] == QUESTION
 
-    app.selectbox(key="chat-profile-picker").select("lan").run()
+    next(button for button in app.button if button.label == "Tạo hoặc quản lý hồ sơ").click().run()
+    app.selectbox(key="profile-picker").select("lan").run()
+    assert app.query_params["page"] == "Hỏi đáp"
     assert not app.exception
     assert [message.name for message in app.chat_message] == ["user", "assistant"]
     assert app.chat_message[1].avatar.startswith("data:image/svg+xml")
@@ -612,6 +713,22 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
     assert model.stages().count("chat_route") == 2
     assert sum(NOTICE in item.value for item in app.caption) == 1
     assert all(NOTICE not in item.value for item in app.markdown)
+
+    # 26/11/2026: questions search every published story; the options panel has no scope filters.
+    calls = len(model.calls)
+    app.toggle(key="chat-options-open").set_value(True).run()
+    assert not app.exception and len(model.calls) == calls
+    assert not app.multiselect and not app.date_input
+    assert all(item.value != "##### Phạm vi tra cứu" for item in app.markdown)
+    assert "chat_context" not in app.session_state
+    # A scope handed over from another page stays until a new conversation clears it.
+    start = date(2026, 11, 1)
+    app.session_state["chat_context"] = ChatContext(start=start)
+    app.run()
+    assert app.session_state["chat_context"].start == start
+    app.button(key="chat_new_top").click().run()
+    assert not app.exception and len(model.calls) == calls
+    assert "chat_context" not in app.session_state
 
 
 @pytest.mark.usefixtures("legacy_dashboard")
@@ -627,6 +744,7 @@ def test_chat_page_shows_the_open_conversation_memory_and_index(
     app.text_input(key="chat_user").set_value("lan").run()
     assert not app.exception
     assert "chat-thread" in {block.key for block in app.get("flex_container")}
+    app.toggle(key="chat-options-open").set_value(True).run()
     assert any("Chỉ mục" in e.label for e in app.expander)
     assert any(NOTICE in item.value for item in app.caption)
     assert not app.selectbox and not app.chat_message
@@ -645,9 +763,84 @@ def test_chat_page_shows_the_open_conversation_memory_and_index(
     assert not app.chat_message
 
 
+def test_answer_reuses_the_rows_the_dashboard_holds(published, monkeypatch) -> None:
+    """Rereading every published row took about 7 s of each live answer (26/11/2026)."""
+    from bc02.chat import assistant
+    from bc02.dashboard.repository import with_trails
+
+    rows = with_trails(published, published_rows(published, False, True, evidence=True))
+    expected, _ = chat(published, ScriptedModel())
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("published rows were read again")
+
+    monkeypatch.setattr(assistant, "published_rows", unexpected)
+    model = ScriptedModel()
+    reply = ask(
+        published,
+        load_config(),
+        model,
+        FakeEmbeddingClient(),
+        "lan",
+        store.new_session(published, "lan"),
+        QUESTION,
+        reader_rows=rows,
+    )
+    assert reply.text == expected.text and reply.sources == expected.sources
+
+
 def test_same_story_comparison_searches_the_stories(published) -> None:
     model = ScriptedModel(route={"intent": "period_compare"})
     reply, _ = chat(published, model, "So hai mức gói lưu trú ở cữ trong cùng bản tin.")
     assert reply.intent == "article" and reply.sources
     prompt = next(text for stage, text in model.calls if stage == "chat_answer")
     assert "chưa đủ 2 kỳ" not in prompt
+
+
+def test_brief_layout_flows_from_schema_to_the_rendered_answer(published) -> None:
+    def brief(ids):
+        return {
+            "sentences": [
+                {
+                    "text": "Hai thị trường có tin đã xuất bản.",
+                    "citations": [ids[0]],
+                    "role": "lead",
+                    "label": "",
+                },
+                {
+                    "text": "Thị trường Alpha có gói lưu trú mới.",
+                    "citations": [ids[0]],
+                    "role": "row",
+                    "label": "Alpha",
+                },
+                {
+                    "text": "Thị trường Beta có gói lưu trú mới.",
+                    "citations": [ids[0]],
+                    "role": "row",
+                    "label": "Beta",
+                },
+                {
+                    "text": "Cả hai cùng công bố gói lưu trú mới.",
+                    "citations": [ids[0]],
+                    "role": "insight",
+                    "label": "",
+                },
+            ],
+            "missing_information": False,
+            "contradictions": [],
+        }
+
+    config = load_config()
+    config.pipeline.chatbot.companion.brief_layout = True
+    model = ScriptedModel(answers=[brief])
+    reply, _ = chat(published, model, config=config)
+    prompts = dict(model.calls)
+    assert "Choose the format from the question" in prompts["chat_answer"]
+    # The observation sentence is checked with the cross-source rule.
+    assert (
+        "pattern, difference or change across several cited items" in prompts["chat_verification"]
+    )
+    assert "| Đối tượng | Điểm chính |" in reply.text
+    assert "| Alpha | Thị trường Alpha có gói lưu trú mới. [1] |" in reply.text
+    assert "Nhận định từ dữ liệu: Cả hai cùng công bố gói lưu trú mới. [1]" in reply.text
+    assert reply.text.startswith("Hai thị trường có tin đã xuất bản. [1]")

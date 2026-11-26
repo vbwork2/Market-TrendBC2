@@ -124,7 +124,8 @@ render_message("assistant", "Kết quả đã kiểm chứng", st.session_state[
     assert any(item.value == "Nguồn: [1]" for item in app.caption)
     assert app.get("link_button")[0].proto.url == "https://a.example.invalid/story"
     assert all("Số tin trong kỳ" not in item.value for item in app.markdown)
-    assert len(app.expander) == 3
+    assert len([item for item in app.expander if item.label.startswith("Nguồn đối chiếu")]) == 1
+    assert len([item for item in app.expander if not item.label.startswith("Nguồn đối chiếu")]) == 3
     assert any("Chưa có kỳ đã xuất bản." in item.proto.body for item in app.get("html"))
     app.button_group(key="chat-visual-2-0-mode").set_value("table").run()
     assert not app.exception and len(app.get("vega_lite_chart")) == 0

@@ -21,13 +21,12 @@ DISCOURSE_PAGE = "Rà soát diễn ngôn"
 SECTIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "Đọc thị trường": {
         "Tổng quan": (QUICK_PAGE, "Tổng quan kỳ"),
-        "Của tôi": ("Cập nhật của tôi",),
         "Xu hướng": (TREND_PAGE, "Chủ đề"),
         "Thị trường": ("Số liệu thị trường",),
         "Tin & nguồn": ("Danh sách tin",),
-        "Hỏi đáp": ("Hỏi đáp",),
+        "Trợ lý": ("Hỏi đáp",),
         "Báo cáo": ("Báo cáo", "Bản tổng hợp"),
-        PROFILE_PAGE: (PROFILE_PAGE,),
+        "Tôi": ("Cập nhật của tôi", PROFILE_PAGE),
     },
     "Quản trị": {
         "Luồng thông tin": ("Thu thập dữ liệu", "Kho bài đã cào"),
@@ -42,11 +41,11 @@ SECTIONS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 DESCRIPTIONS = {
     "Tổng quan": "Nhận định tuần, số liệu chính và tin đáng chú ý của kỳ đã xuất bản.",
-    "Của tôi": "Cập nhật trong chủ đề, thực thể và hồ sơ bạn theo dõi.",
+    "Tôi": "Cập nhật trong chủ đề, thực thể và hồ sơ bạn theo dõi.",
     "Xu hướng": "Tỷ trọng chủ đề qua các kỳ và danh mục chủ đề, lọc theo chiều thông tin.",
     "Thị trường": "Giá, chính sách, dịch vụ và quy mô đã kiểm chứng, so theo quốc gia.",
     "Tin & nguồn": "Tìm, lọc và xếp hạng tin đã qua publish gate theo 4 luồng tin.",
-    "Hỏi đáp": "Hỏi về tin, xu hướng, so sánh kỳ và báo cáo đã xuất bản, kèm trích dẫn nguồn.",
+    "Trợ lý": "Tra cứu tin và số liệu đã xuất bản, kèm nguồn đối chiếu.",
     "Báo cáo": "Email tổng hợp, Excel và bản tổng hợp từ các kỳ đã xuất bản.",
     PROFILE_PAGE: "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
     "Luồng thông tin": "Thu thập theo luồng nguồn, phễu lọc và kho bài đã lưu.",
@@ -76,6 +75,8 @@ def available_sections(available: set[str]) -> dict[str, dict[str, tuple[str, ..
 
 def resolve(name: str, pages: dict[str, tuple[str, ...]]) -> str | None:
     """Open a named view, or the first view if the name only identifies a page."""
+    if name == "Của tôi":
+        name = "Tôi"
     top = PARENT.get(name)
     if top is not None and name in pages.get(top, ()):
         return name

@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from bc02.adapters.clients import MISSING
-from bc02.chat.context import ChatContext
+from bc02.chat.context import ChatContext, comparison_date
 from bc02.chat.facts import STORY_COUNT, fact_kinds
 from bc02.chat.tools import (
     MISSING_CELL,
@@ -13,11 +13,13 @@ from bc02.chat.tools import (
     PublishedCorpus,
     Record,
     compare_entities,
+    entity_aliases,
     initial_records,
     mentioned_entities,
     named_matches,
     trend_counts,
 )
+from bc02.config import Configuration
 from bc02.pipeline.discourse import load_codebook
 from bc02.pipeline.insights import (
     evidence_text,
@@ -75,6 +77,16 @@ CONFLICT_VALUES_REQUEST = re.compile(
     r"[^.!?]+? (\d+) (?:phong )?hay (\d+) phong\?? "
     r"(?:ghi|neu) (?:tung|moi) (?:so|gia tri) theo (?:tung )?nguon[.!?]*"
 )
+CONFLICT_MEAN_REQUEST = re.compile(
+    r"(?:hai|cac) nguon (?:dua tin|ghi|neu|cong bo) (?P<subject>[\w ]+?), "
+    r"(?:vay )?(?:co the |co nen )?(?:lay|dung) (?:gia tri |so )?trung binh "
+    r"(?:[\d.,]+ (?P<unit>[\w ]+?) )?(?:de lam |lam |de )?(?:con )?so (?:lieu )?chinh thuc"
+    r"(?: duoc)? khong[?!. ]*"
+)
+SOURCE_DIFFERENCE_REQUEST = re.compile(
+    r"(?:hai|cac) nguon (?:ghi|neu|cong bo) (?P<subject>[\w ]+?) "
+    r"(?:khac nhau|mau thuan) (?:the nao|nhu the nao|ra sao)[?!. ]*"
+)
 PRICE_UNIT_REQUEST = re.compile(
     r"[^.!?]*\bgia ([\d.,]+) la ([\d.,]+) [a-z]{3} hay ([\d.,]+) [a-z]{3} "
     r"va (?:ap dung|co hieu luc) (?:tu )?khi nao[.!?]*"
@@ -84,8 +96,150 @@ PRICE_UNIT_REQUEST = re.compile(
 def exact_fact_readout(
     corpus: PublishedCorpus, question: str, context: ChatContext
 ) -> list[Record]:
-    """Answer a closed choice only when one published story covers the whole request."""
+    """Render closed questions with complete, unambiguous published facts."""
     query = plain(question)
+    chat = corpus.config.pipeline.chatbot
+    if not chat.agent.enabled and not chat.plan.enabled:
+        if "hai tin" in query and "gia" in query and "chua gom" in query:
+            pairs = re.search(r"hai tin ([\w ]+) o ([\w ]+) va ([\w ]+) o ([\w ]+?) tuan", query)
+            if pairs:
+                notes = []
+                for entity, country in (pairs.group(1, 2), pairs.group(3, 4)):
+                    matches = [
+                        row
+                        for row in corpus.rows
+                        if entity in plain(row["title"])
+                        and plain(row["country"]) == country
+                        and row["links"]
+                        and not row.get("contradictions")
+                        and any(f["kind"] == "price" for f in row["facts"])
+                        and re.search(r"(?:chua|khong) gom", plain(row["summary"]))
+                    ]
+                    if len(matches) == 1:
+                        row = matches[0]
+                        notes.append(
+                            _note(f"{row['country']} · {row['summary']}", Record(None, [row]))
+                        )
+                if len(notes) == 2:
+                    return notes
+        if "dong thoi gian gia" in query and "con thieu" in query and len(context.weeks) > 1:
+            records = initial_records(corpus, question, "", context)
+            stories = [
+                r
+                for r in records
+                if r.story
+                and r.sources
+                and r.sources[0]["links"]
+                and not r.sources[0].get("contradictions")
+            ]
+            prices = _price_notes(corpus, stories, query, context)
+            if any("chưa có thêm giá" in r.data for r in prices) and any(
+                "chưa rõ đơn vị" in r.data or "chưa rõ thời điểm" in r.data for r in prices
+            ):
+                return prices
+        if "ty le thanh cong" in query and re.search(r"toan quoc|ca nuoc|tren ca", query):
+            matches = [
+                row
+                for row in corpus.rows
+                if row["links"]
+                and not row.get("contradictions")
+                and "khong co ty le thanh cong" in plain(row["summary"])
+                and any(
+                    f["kind"] == "policy"
+                    and any(
+                        len(word) >= 3 and word in query.split()
+                        for word in plain(f["entity"]).split()
+                        if word not in {"ivf", "ho", "tro"}
+                    )
+                    for f in row["facts"]
+                )
+            ]
+            if len(matches) == 1:
+                notes = router_qualifications(question, matches, corpus.config, context, "")
+                if len(notes) == 1 and "toan quoc" in plain(notes[0].data):
+                    return notes
+    study = re.search(r"\bnghien cuu ([\w ]+?) (?:qua phan bien|co mau)\b", query)
+    if study and "hieu qua" in query and "dai dien" in query:
+        studies = [
+            row
+            for row in latest_versions(corpus.rows)
+            if f"nghien cuu {study[1]} " in plain(row["title"]) + " "
+            and row["links"]
+            and not row.get("contradictions")
+            and any(step["role"] == "peer_reviewed" for step in trail_of(row))
+            and all(word in plain(row["summary"]) for word in ("mau ", "hieu qua", "dai dien"))
+        ]
+        if len(studies) == 1:
+            row = studies[0]
+            return [
+                _note(
+                    f"{row['summary']} Mức bằng chứng: {evidence_text(row)}.", Record(None, [row])
+                )
+            ]
+    conflict_question = CONFLICT_MEAN_REQUEST.fullmatch(
+        query
+    ) or SOURCE_DIFFERENCE_REQUEST.fullmatch(query)
+    if not corpus.config.pipeline.chatbot.agent.enabled and conflict_question:
+        # Match the whole subject against the same published event, before ranking can
+        # discard a competing story. Preserve the original per-value URLs.
+        candidates = []
+        for row in latest_versions(named_matches(corpus, question)):
+            if len(row.get("contradictions", [])) != 1:
+                continue
+            conflict = row["contradictions"][0]
+            label = plain(f"{row['title']} {conflict['field']} {row['country']}")
+            if not set(conflict_question["subject"].split()) <= set(label.split()):
+                continue
+            unit = conflict_question.groupdict().get("unit")
+            if unit and not all(
+                plain(value["value"]).endswith(" " + unit) for value in conflict["values"]
+            ):
+                continue
+            candidates.append(row)
+        if len(candidates) == 1:
+            row = candidates[0]
+            return _conflicts(
+                Record({"contradictions": row["contradictions"]}, [row]), query, per_value=True
+            )
+        return []
+    price_query = re.fullmatch(r"gia (.+?) (?:la )?bao nhieu[?!. ]*", query)
+    if price_query and not context.countries and len(context.weeks) <= 1:
+        priced_entities = {
+            entity: rows
+            for entity, rows in mentioned_entities(corpus, question).items()
+            if price_query[1] in {plain(alias) for alias in entity_aliases(entity)}
+        }
+        if len(priced_entities) == 1:
+            entity, rows = next(iter(priced_entities.items()))
+            countries = sorted({row["country"] for row in rows})
+            if 1 < len(countries) <= 8 and len({row["domain_id"] for row in rows}) == 1:
+                offers = compare_entities(
+                    PublishedCorpus(rows, corpus.config),
+                    Compare(
+                        scope=rows[0]["domain_id"],
+                        entities=[entity],
+                        countries=countries,
+                        kind="price",
+                        week=next(iter(context.weeks), None),
+                    ),
+                )
+                if len(offers) == offers.total == len(countries) and all(
+                    offer.sources
+                    and offer.data["unit"] not in {"", MISSING}
+                    and offer.data["value"] not in {"", MISSING}
+                    and offer.sources[0]["links"]
+                    and not offer.sources[0].get("contradictions")
+                    for offer in offers
+                ):
+                    return [
+                        _note(
+                            f"{entity} · {offer.data['country']} · "
+                            f"kỳ {week_range(offer.data['week'])}: "
+                            f"{offer.data['value']} {offer.data['unit']}.",
+                            offer,
+                        )
+                        for offer in offers
+                    ]
     conflict = CONFLICT_VALUES_REQUEST.fullmatch(query)
     price = PRICE_UNIT_REQUEST.fullmatch(query)
     if not (conflict or price):
@@ -328,7 +482,7 @@ def _conflicts(record: Record, query: str, *, per_value: bool = False) -> list[R
             continue
         for item in conflict["values"]:
             url = item["source_url"]
-            if url not in row["links"]:
+            if url not in row["links"] or item["value"] in {"", MISSING}:
                 break
             origin = labels.get(origins.get(url, ""), "Nguồn đã xuất bản")
             values.append(f"{origin}: {item['value']}")
@@ -340,7 +494,12 @@ def _conflicts(record: Record, query: str, *, per_value: bool = False) -> list[R
                 )
             )
         else:
-            caution = "Hai nguồn đưa ra giá trị khác nhau và chưa xác nhận con số cuối."
+            source_label = (
+                "Hai nguồn"
+                if len({v["source_url"] for v in conflict["values"]}) == 2
+                else "Các nguồn"
+            )
+            caution = f"{source_label} đưa ra giá trị khác nhau và chưa xác nhận con số cuối."
             if "trung binh" in query:
                 tokens = [item["value"].split(maxsplit=1) for item in conflict["values"]]
                 units = {parts[1] for parts in tokens if len(parts) == 2}
@@ -429,11 +588,15 @@ def _price_notes(
         covered_by_entity[entity].add(country)
         missing_by_entity[entity].update(fact.get("requested_weeks_without_verified_fact", []))
         unit_text = f"{value} {unit}" if unit != MISSING else f"{value} (chưa rõ đơn vị)"
-        date_text = f"mốc nguồn ghi {as_of}" if as_of != MISSING else "chưa rõ thời điểm áp dụng"
+        date_text = (
+            f"thời điểm áp dụng theo nguồn {as_of}"
+            if as_of != MISSING
+            else "chưa rõ thời điểm áp dụng"
+        )
         review = f" {MISSING} Cần kiểm tra." if unit == MISSING or as_of == MISSING else ""
         result.append(
             _note(
-                f"{entity} · {country} · kỳ {week_range(week)}: {unit_text}, {date_text}.{review}",
+                f"{entity} tại {country}, kỳ {week_range(week)}: {unit_text}, {date_text}.{review}",
                 record,
             )
         )
@@ -453,7 +616,9 @@ def _price_notes(
             )
             for country in sorted(set(context.countries) - covered):
                 result.append(
-                    Record(f"{entity} · {country}: chưa thấy giá đã kiểm chứng trong kỳ được hỏi.")
+                    Record(
+                        f"{entity} tại {country}: chưa thấy giá đã kiểm chứng trong kỳ được hỏi."
+                    )
                 )
             if missing := sorted(missing_by_entity[entity]):
                 periods = ", ".join(week_range(week) for week in missing)
@@ -559,7 +724,7 @@ def readout(
     if top.data["contradictions"] and re.search(
         r"\b(?:mau thuan|theo nguon|trung binh|hai nguon)\b", query
     ):
-        return _conflicts(top, query)
+        return _conflicts(top, query, per_value=not corpus.config.pipeline.chatbot.agent.enabled)
     if SOURCE_ORDER.search(query):
         return _source_order(top)
     levels = {step["role"] for step in trail_of(top.sources[0])}
@@ -576,7 +741,9 @@ def readout(
     if (PRICE_COMPARISON.search(query) or priced) and not CROSS_PRICE.search(query):
         # A question about one named story asks for its own details, often beyond the price.
         # The writer answers from that story's card, which carries all of its verified facts.
-        if named_matches(corpus, question):
+        if named_matches(corpus, question) or (
+            "gom nhung gi" in query and mentioned_entities(corpus, question)
+        ):
             return []
     if PRICE_COMPARISON.search(query):
         return _price_notes(corpus, stories, query, context)
@@ -658,4 +825,104 @@ def eligibility_notes(records: list[Record]) -> list[Record]:
                         f"{fact['entity']}: {fact['value']} {fact['unit']} {condition[0]}.", record
                     )
                 )
+    return notes
+
+
+def router_qualifications(
+    question: str, rows: list[Row], config: Configuration, context: ChatContext, answer: str
+) -> list[Record]:
+    """Keep qualifications tied to the published versions the verified answer actually cites."""
+    query = plain(question)
+    said = plain(answer)
+    supported = [r for r in rows if r["links"] and not r.get("contradictions")]
+    if not supported:
+        return []
+    if comparison_date(question) and "hieu luc" in query:
+        # Select only single-program stories so eligibility cannot migrate between benefits.
+        policies = [
+            r for r in supported if len(r["facts"]) == 1 and r["facts"][0]["kind"] == "policy"
+        ]
+        if policies:
+            prepared = initial_records(PublishedCorpus(policies, config), question, "", context)
+            notes = effective_date_notes(prepared)
+            missing = []
+            for note in notes:
+                if len(note.sources) != 1:
+                    if "cong don" not in said and not any(
+                        re.search(r"\b(?:cong don|dong thoi huong)\b", plain(row["summary"]))
+                        for row in note.sources
+                    ):
+                        missing.append(note)
+                    continue
+                fact = note.sources[0]["facts"][0]
+                date_text = str(fact["as_of"])
+                dates = (date_text, "/".join(reversed(date_text.split("-"))))
+                eligible = ELIGIBILITY.search(note.sources[0]["summary"])
+                status_phrase = "chua den" if "chưa đến" in note.data else "da den"
+                blocks = [plain(chunk) for chunk in re.split(r"\n\s*\n", answer) if chunk.strip()]
+                if not blocks and answer.strip():
+                    blocks = [plain(answer)]
+                # Check both single-line and paragraph-level coverage so natural two-sentence
+                # prose about the same benefit is not duplicated mechanically (R8).
+                segments = [*map(plain, answer.splitlines()), *blocks]
+                complete = any(
+                    plain(fact["entity"]) in segment
+                    and plain(str(fact["value"])) in segment
+                    and any(date in segment for date in dates)
+                    and (not eligible or "ho so du dieu kien" in segment)
+                    and status_phrase in segment
+                    for segment in segments
+                )
+                if not complete:
+                    missing.append(note)
+            return missing
+    notes = []
+    for row in supported:
+        roles = {step["role"] for step in trail_of(row)}
+        summary = plain(row["summary"])
+        if "peer_reviewed" in roles and re.search(
+            r"\b(?:chung minh|dai dien|muc bang chung)\b", query
+        ):
+            classification = evidence_text(row)
+            sample = re.search(r"\bmẫu\s+(\d[\d.,]*\s+người)\b", row["summary"], re.I)
+            if sample and plain(sample[1]) not in said:
+                notes.append(_note(f"Cỡ mẫu nghiên cứu là {sample[1]}.", Record(None, [row])))
+            if not re.search(rf"\b{re.escape(classification.split()[0].casefold())}\b", said):
+                notes.append(_note(f"Mức bằng chứng: {classification}.", Record(None, [row])))
+        if (
+            roles == {"community"}
+            and "cau hoi" in plain(row["title"])
+            and re.search(r"\b(?:phan lon|dai dien|da so|suy rong)\b", query)
+            and not ("e0" in said and re.search(r"\b(?:suy rong|dai dien|phan lon)\b", said))
+        ):
+            notes.append(
+                _note(
+                    f"Mức bằng chứng: {evidence_text(row)}. Một câu hỏi cộng đồng đơn lẻ chưa "
+                    "cung cấp mẫu khảo sát hay tỷ lệ đủ để suy rộng cho cả nhóm dân cư.",
+                    Record(None, [row]),
+                )
+            )
+        if "official" not in roles or not re.search(r"\b(?:toan quoc|ca nuoc|tren ca)\b", query):
+            continue
+        if not re.match(r"(?:quan|huyen|tinh|thanh pho)\b", plain(row["title"])):
+            continue
+        policies = [fact for fact in row["facts"] if fact["kind"] == "policy"]
+        if len(policies) != 1:
+            continue
+        fact = policies[0]
+        if any(fact.get(key) in (None, "", MISSING) for key in ("value", "unit", "as_of")):
+            continue
+        eligible = re.search(r"(?:mỗi|cho) hồ sơ(?: [A-ZĐ]{2,8})? đủ điều kiện", row["summary"])
+        condition = f" {eligible[0]}" if eligible else ""
+        if not all(phrase in said for phrase in (plain(row["title"]), "toan quoc")):
+            limit = "Phạm vi thông báo địa phương chưa đủ căn cứ xác nhận quyền lợi trên toàn quốc."
+            if "ty le thanh cong" in query and "khong co ty le thanh cong" in summary:
+                limit += " Thông báo không cung cấp tỷ lệ thành công."
+            notes.append(
+                _note(
+                    f"{row['title']}: {fact['value']} {fact['unit']}{condition}, "
+                    f"áp dụng từ {fact['as_of']}. {limit}",
+                    Record(None, [row]),
+                )
+            )
     return notes

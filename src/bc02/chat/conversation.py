@@ -21,7 +21,10 @@ if TYPE_CHECKING:
 
 FollowUp = Literal["none", "change_period", "change_filter", "add_part", "change_format"]
 Format = Literal["text", "table", "chart", "diagram"]
-CONTINUATION = re.compile(r"^(?:(?:thế|vậy) )?(?:còn|riêng|thêm|đổi|chuyển|tra lại)\b")
+CONTINUATION = re.compile(
+    r"^(?:(?:thế|vậy) )?(?:còn|riêng|thêm|đổi|chuyển|tra lại|so với)\b"
+    r"|^(?:có )?(?:số liệu|thông tin|chi tiết) (?:cụ thể|chi tiết|rõ) hơn\b"
+)
 PERIOD = re.compile(r"\b(?:tuần|kỳ|kì|mới nhất|gần nhất)\b")
 FORMAT_ONLY = re.compile(
     r"(?:(?:hãy|vui lòng) )?(?:vẽ|chuyển|đổi|trình bày|hiển thị|lập)"

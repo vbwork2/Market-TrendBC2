@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import MISSING
 from bc02.adapters.openai import OpenAIBudgetError
-from bc02.chat import tools
+from bc02.chat import intelligence, tools
 from bc02.chat.assistant import (
+    MISSING_PART_NOTE,
     REVIEW,
     ChatModel,
     Item,
@@ -26,6 +27,7 @@ from bc02.chat.assistant import (
     collect_visual_choices,
     compose,
     context_log,
+    include_requested_operator,
     part_reports,
     scoped_answer,
     source_entry,
@@ -661,6 +663,12 @@ def run_agent(
                             targeted=targeted,
                             visual_ids=visual_ids,
                             adaptive=settings.adaptive.enabled,
+                            answer_plan=intelligence.plan_interaction(
+                                question,
+                                context=context,
+                                history=history,
+                                countries=context.countries,
+                            ),
                         ),
                         schema,
                         "chat_answer",
@@ -676,6 +684,8 @@ def run_agent(
                     [item.model_dump() for item in getattr(draft, "part_status", [])]
                 )
                 clean_draft(sentences, items)
+                if not parts:
+                    include_requested_operator(question, sentences, active_items)
                 problems = sentence_problems(
                     sentences,
                     {key: item.text for key, item in active_items.items()},
@@ -834,9 +844,10 @@ def run_agent(
             )
             if parts
             else (),
+            model_sentences=0 if fixed else len(kept),
         )
         if best_missing and not parts:
-            text += f"\n\n{MISSING} Còn phần chưa đủ bằng chứng để trả lời. Cần kiểm tra."
+            text += f"\n\n{MISSING_PART_NOTE}"
     else:
         ordered = (
             sorted(items.values(), key=lambda item: item.kind != "story")[:5] if halted else []

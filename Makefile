@@ -1,7 +1,7 @@
 PYTHON ?= python
 PYTEST_ARGS ?= --basetemp=data/pytest
 .PHONY: watch-recheck entity-suggest topic-summaries cluster-label-export cluster-evaluate
-.PHONY: setup build up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process translate index chat backfill-crawl backfill-periods live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label ranking-feedback ranking-benchmark source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
+.PHONY: setup build up up-full migrate lint test config dry-run crawl crawl-loop crawl-status filter process translate index chat chat-terminal backfill-crawl backfill-periods live report report-status openai-check embedding-check browser-setup eda evaluation-prepare evaluation-import evaluate ranking-evaluate ranking-llm-label ranking-feedback ranking-benchmark source-audit llm-diagnose survey-design survey-import survey-fit survey-llm
 setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 	$(PYTHON) -m pre_commit install
@@ -108,6 +108,9 @@ topic-summaries:
 # One chatbot question: make chat CHAT_USER=lan Q="Kỳ này có tin gì mới về ở cữ?"
 chat:
 	$(PYTHON) -m bc02.cli chat --user "$(CHAT_USER)" --question "$(Q)"
+# Interactive chatbot test in the terminal: same answer path as the dashboard, read-only DB.
+chat-terminal:
+	$(PYTHON) scripts/chat_terminal.py $(CHAT_ARGS)
 live:
 	$(PYTHON) -m bc02.cli live
 report:

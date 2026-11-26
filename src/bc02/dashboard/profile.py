@@ -22,7 +22,8 @@ from bc02.assistant.profile import (
 from bc02.config import Configuration
 from bc02.dashboard.follows import Follows
 from bc02.delivery.mail import recipient_groups
-from bc02.pipeline.insights import FACT_KINDS, MISSING, plain
+from bc02.pipeline.entities import load_entities
+from bc02.pipeline.insights import FACT_KINDS, plain
 from bc02.pipeline.topic_profiles import Row, catalogue
 
 PROFILE_PAGE = "Hồ sơ"
@@ -56,6 +57,7 @@ def switch_profile(user: str) -> None:
                 "update_topics",
                 "update_date_picker",
                 "update_dates",
+                "update_detail",
             }:
                 st.session_state.pop(key, None)
         st.session_state.update(drafts.pop(user, {}))
@@ -139,9 +141,19 @@ def render_setup(navigate: Callable[[str], None]) -> None:
                 st.rerun()
 
 
-def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) -> None:
-    if message := st.session_state.pop("profile_notice", None):
-        st.success(message)
+def render_personal_info(engine: Engine, config: Configuration) -> None:
+    with st.form("account-information"):
+        full_name = st.text_input(
+            "Họ và tên", value=st.session_state.get("account_name", ""), max_chars=80
+        )
+        display = st.text_input(
+            "Tên hiển thị", value=st.session_state.get("account_display", ""), max_chars=80
+        )
+        st.caption("Thông tin này dùng chung cho các hồ sơ trong phiên hiện tại.")
+        if st.form_submit_button("Lưu thông tin"):
+            st.session_state.update(account_name=full_name.strip(), account_display=display.strip())
+            st.rerun()
+    st.subheader("Quản lý hồ sơ")
     user = profile_picker(engine, "profile-picker")
     with st.expander("Tạo hồ sơ mới", expanded=not user):
         with st.form("create-profile", clear_on_submit=True, border=False):
@@ -157,19 +169,12 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
                         st.session_state["profile_notice"] = "Đã tạo hồ sơ."
                         st.rerun()
                     st.error("Tên hồ sơ đã tồn tại. Chọn hồ sơ đó trong danh sách.")
-    if not user or (profile := load(engine, user)) is None:
+    if not user or load(engine, user) is None:
         return
     database = engine.url.render_as_string(hide_password=False)
     shared = workspace_follows(config, database)
     follows = shared.for_profile(user)
-    interests, tracking, delivery = st.tabs(["Mối quan tâm", "Theo dõi", "Nhận báo cáo"])
-    with interests:
-        render_interests(engine, config, rows, user, profile)
-    with tracking:
-        render_tracking(engine, config, user, profile, follows, shared)
-    with delivery:
-        render_report_settings(engine, user, profile)
-    with st.expander("Xóa dữ liệu cá nhân"):
+    with st.expander("Xóa hồ sơ"):
         st.caption("Xóa hồ sơ đang chọn, dữ liệu theo dõi và dữ liệu trợ lý gắn với hồ sơ.")
         confirmed = st.checkbox(
             "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
@@ -190,11 +195,28 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
             st.rerun()
 
 
+def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) -> None:
+    user = current_user()
+    profile = reader_profile(engine)
+    if not profile:
+        st.info("Chọn hoặc tạo hồ sơ trong Thông tin cá nhân.")
+        return
+    shared = workspace_follows(config, engine.url.render_as_string(hide_password=False))
+    interests, topics, entities = st.tabs(
+        ["Mối quan tâm", "Chủ đề", "Thực thể"], key="profile-tabs", on_change="rerun"
+    )
+    with interests:
+        render_interests(engine, config, rows, user, profile)
+    with topics:
+        render_tracking(config, user, shared.for_profile(user), shared)
+    with entities:
+        render_entities(engine, config, user, profile)
+
+
 def render_interests(
     engine: Engine, config: Configuration, rows: list[Row], user: str, profile: Profile
 ) -> None:
     settings = config.pipeline.assistant
-    profile = load(engine, user) or Profile()
     domains = {pack.domain_id: pack.name for pack in config.domains}
     kinds: dict[str, str] = {
         kind: FACT_KINDS[kind] for kind in config.pipeline.chatbot.fact_kind_terms
@@ -209,48 +231,64 @@ def render_interests(
         "short": "Ngắn gọn",
         "full": "Đầy đủ",
     }
-    with st.form(f"personal-profile-{user}", border=True):
-        roles = st.multiselect(
-            "Vai trò",
-            settings.roles,
-            default=[role for role in profile.roles if role in settings.roles],
-            placeholder="Chọn vai trò",
-        )
-        selected_domains = st.multiselect(
-            "Scope",
-            list(domains),
-            default=[value for value in profile.domains if value in domains],
-            format_func=domains.__getitem__,
-            placeholder="Chọn scope",
-        )
-        countries = st.multiselect(
-            "Quốc gia", markets, default=profile.countries, placeholder="Chọn quốc gia"
-        )
-        selected_kinds = st.multiselect(
-            "Loại số liệu",
-            list(kinds),
-            default=[value for value in profile.fact_kinds if value in kinds],
-            format_func=kinds.__getitem__,
-            placeholder="Chọn loại số liệu",
-        )
-        detail = st.selectbox(
-            "Mức chi tiết",
-            list(detail_labels),
-            index=list(detail_labels).index(profile.detail),
-            format_func=lambda value: detail_labels[value],
-        )
-        if st.form_submit_button("Lưu hồ sơ", type="primary"):
-            update_fields(
-                engine,
-                user,
-                roles=roles,
-                domains=selected_domains,
-                countries=countries,
-                fact_kinds=selected_kinds,
-                detail=detail,
+    edit_key = f"profile-edit-{user}"
+    summary = [
+        *profile.roles,
+        *(domains.get(domain, domain) for domain in profile.domains),
+        *profile.countries,
+        *(kinds.get(kind, kind) for kind in profile.fact_kinds),
+        *([detail_labels[profile.detail]] if profile.detail else []),
+    ]
+    st.write(" · ".join(summary) or "Hồ sơ chưa chọn mối quan tâm.")
+    if not st.session_state.get(edit_key):
+        st.button("Chỉnh sửa", on_click=st.session_state.update, args=({edit_key: True},))
+    else:
+        with st.form(f"personal-profile-{user}", border=True):
+            roles = st.multiselect(
+                "Vai trò",
+                settings.roles,
+                default=[role for role in profile.roles if role in settings.roles],
+                placeholder="Chọn vai trò",
             )
-            st.session_state["profile_notice"] = "Đã lưu mối quan tâm."
-            st.rerun()
+            selected_domains = st.multiselect(
+                "Scope",
+                list(domains),
+                default=[value for value in profile.domains if value in domains],
+                format_func=domains.__getitem__,
+                placeholder="Chọn scope",
+            )
+            countries = st.multiselect(
+                "Quốc gia", markets, default=profile.countries, placeholder="Chọn quốc gia"
+            )
+            selected_kinds = st.multiselect(
+                "Loại số liệu",
+                list(kinds),
+                default=[value for value in profile.fact_kinds if value in kinds],
+                format_func=kinds.__getitem__,
+                placeholder="Chọn loại số liệu",
+            )
+            detail = st.selectbox(
+                "Mức chi tiết",
+                list(detail_labels),
+                index=list(detail_labels).index(profile.detail),
+                format_func=lambda value: detail_labels[value],
+            )
+            if st.form_submit_button("Lưu thay đổi", type="primary"):
+                update_fields(
+                    engine,
+                    user,
+                    roles=roles,
+                    domains=selected_domains,
+                    countries=countries,
+                    fact_kinds=selected_kinds,
+                    detail=detail,
+                )
+                st.session_state.pop(edit_key, None)
+                st.session_state["profile_notice"] = "Đã lưu mối quan tâm."
+                st.rerun()
+            if st.form_submit_button("Hủy"):
+                st.session_state.pop(edit_key, None)
+                st.rerun()
     labels = {
         "domains": domains,
         "countries": dict(zip(markets, markets, strict=True)),
@@ -275,10 +313,8 @@ def render_interests(
 
 
 def render_tracking(
-    engine: Engine,
     config: Configuration,
     user: str,
-    profile: Profile,
     follows: Follows,
     shared: Follows,
 ) -> None:
@@ -302,45 +338,54 @@ def render_tracking(
         follows.edit(new_topics, set())
         st.session_state["profile_notice"] = "Đã sao chép chủ đề vào hồ sơ."
         st.rerun()
-    with st.form(f"profile-entities-{user}", border=True):
-        st.subheader("Thực thể đang theo dõi")
-        st.caption("Thêm, sửa hoặc xóa dòng. Bỏ trống quốc gia để khớp ở mọi thị trường.")
-        editor_rows = [
-            {"Tên thực thể": item.name, "Quốc gia": item.country}
-            for item in profile.watched_entities
-        ]
-        edited = st.data_editor(
-            editor_rows or [{"Tên thực thể": "", "Quốc gia": ""}],
-            num_rows="dynamic",
-            key=f"profile-entities-editor-{user}",
-            hide_index=True,
-            column_config={
-                "Tên thực thể": st.column_config.TextColumn(max_chars=160),
-                "Quốc gia": st.column_config.TextColumn(max_chars=80),
-            },
+
+
+def render_entities(engine: Engine, config: Configuration, user: str, profile: Profile) -> None:
+    watched = profile.watched_entities
+    st.subheader("Thêm thực thể")
+    query = plain(
+        st.text_input("Tìm theo tên, tên gọi khác hoặc quốc gia", key=f"entity-search-{user}")
+    )
+    choices = [
+        item
+        for item in load_entities(config).entities
+        if (
+            not query
+            or any(query in plain(value) for value in (item.name, item.country, *item.aliases))
         )
-        if st.form_submit_button("Lưu thực thể"):
-            entities: list[WatchedEntity] = []
-            seen: set[tuple[str, str]] = set()
-            for row in edited:
-                name = (row.get("Tên thực thể") or "").strip()
-                country = (row.get("Quốc gia") or "").strip()
-                if not name and not country:
-                    continue
-                identity = plain(name), plain(country)
-                if not identity[0] or identity[0] == plain(MISSING) or "@" in name + country:
-                    st.error("Mỗi thực thể cần tên hợp lệ và không chứa địa chỉ email.")
-                    break
-                if identity in seen:
-                    st.error("Tên thực thể và quốc gia đang bị trùng.")
-                    break
-                seen.add(identity)
-                entities.append(WatchedEntity(name=name, country=country))
-            else:
+        and not any(
+            plain(row.name) in {plain(n) for n in (item.name, *item.aliases)}
+            and (not row.country or plain(row.country) == plain(item.country))
+            for row in watched
+        )
+    ]
+    selected = st.selectbox(
+        "Chọn thực thể",
+        choices,
+        index=None,
+        format_func=lambda item: f"{item.name} · {item.country}",
+        key=f"entity-add-{user}",
+    )
+    if st.button("Theo dõi thực thể", disabled=selected is None) and selected:
+        added = WatchedEntity(name=selected.name, country=selected.country)
+        update_fields(
+            engine, user, watched_entities=[item.model_dump() for item in [*watched, added]]
+        )
+        st.rerun()
+    st.subheader("Thực thể đang theo dõi")
+    if not watched:
+        st.caption("Hồ sơ chưa theo dõi thực thể nào.")
+    for index, row in enumerate(watched):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.write(" · ".join(filter(None, [row.name, row.country])))
+            if st.button("Bỏ theo dõi", key=f"entity-remove-{user}-{index}"):
                 update_fields(
-                    engine, user, watched_entities=[item.model_dump() for item in entities]
+                    engine,
+                    user,
+                    watched_entities=[
+                        item.model_dump() for i, item in enumerate(watched) if i != index
+                    ],
                 )
-                st.session_state["profile_notice"] = "Đã lưu thực thể theo dõi."
                 st.rerun()
 
 
@@ -371,5 +416,5 @@ def render_report_settings(engine: Engine, user: str, profile: Profile) -> None:
                 st.error("Nhập tên hoặc vai trò của người đọc. Chọn nhóm email ở bên dưới.")
             else:
                 update_fields(engine, user, report_audience=audience.strip(), report_group=group)
-                st.session_state["profile_notice"] = "Đã lưu người nhận báo cáo."
+                st.session_state["report_notice"] = "Đã lưu người nhận báo cáo."
                 st.rerun()

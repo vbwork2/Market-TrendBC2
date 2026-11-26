@@ -244,6 +244,7 @@ def test_market_page_and_flow_tab_render_published_facts(
     assert any(item.value == "Số liệu thay đổi giữa các kỳ" for item in app.subheader)
     choose_page(app, "Cập nhật của tôi")
     assert not app.exception
+    app.segmented_control(key="update_mode").set_value("Điều đáng chú ý").run()
     assert any(item.value == "Điều đáng chú ý" for item in app.subheader)
     topic = f"{SCOPE}/gia_goi_dich_vu"
     app.session_state["topic_profile"] = topic
@@ -271,16 +272,26 @@ def test_chat_fact_table_and_details_stay_short_under_a_short_answer():
     both = cited_facts([row])
     assert len(both) == 3 and not {"Thực thể", "Quốc gia", "Tin"} & set(both[0])
 
+    # 26/11/2026: the index notice moved out of the answer text into this detail line.
     reply = Reply(
-        answer + "\n\nMột phần dữ liệu mới chưa tìm kiếm được đầy đủ.",
+        answer,
         "report",
         status="index_pending",
         index_coverage={("cham_soc_sau_sinh", "r1"): (4, 0)},
         periods={"cham_soc_sau_sinh": ("2026-11-23", "2026-09-21", "2026-11-02")},
     )
     assert reply_details(reply, config) == [
-        "Đã tìm trong Chăm sóc sau sinh · 3 kỳ, 21/09/2026 – 29/11/2026"
+        "Đã tìm trong Chăm sóc sau sinh · 3 kỳ, 21/09/2026 – 29/11/2026",
+        "Một số tin mới đang được lập chỉ mục; câu trả lời dùng các tin đã sẵn sàng.",
     ]
+    # A reply whose text already carries the notice does not repeat it below.
+    noted = Reply(
+        "[Chưa có thông tin] Một số tin mới đang được lập chỉ mục nên tôi chưa tìm được.",
+        "report",
+        status="index_pending",
+        periods={"cham_soc_sau_sinh": ("2026-11-23",)},
+    )
+    assert len(reply_details(noted, config)) == 1
     single = Reply("x", "report", periods={"cham_soc_sau_sinh": ("2026-11-23",)})
     assert reply_details(single, config) == [
         "Đã tìm trong Chăm sóc sau sinh · 23/11/2026 – 29/11/2026"

@@ -32,9 +32,17 @@ class ChatContext:
     as_of: datetime | None = None
 
 
+FOLLOW_UP_PREFIX = re.compile(
+    r"^(?:(?:thế|vậy) )?(?:còn|so với|thế thì|vậy thì)\b"
+    r"|^(?:có )?(?:số liệu|thông tin|chi tiết) (?:cụ thể|chi tiết|rõ) hơn\b"
+    r"|^có (?:thay đổi|diễn biến|tin) gì mới(?: hơn)?(?: chưa| không)?[?!. ]*$"
+    r"|^(?:cụ thể hơn|chi tiết hơn|rõ hơn)\b"
+)
+
+
 def previous_question(question: str, history: str) -> str:
     """Read the latest user turn for a question that refers back to it."""
-    if re.match(r"^(?:(?:thế|vậy) )?còn\b", question.casefold()):
+    if FOLLOW_UP_PREFIX.match(question.casefold().strip()):
         return next(
             (line[6:] for line in reversed(history.splitlines()) if line.startswith("user: ")), ""
         )

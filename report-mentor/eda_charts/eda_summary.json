@@ -1,0 +1,388 @@
+{
+  "snapshot_timestamp": "2026-11-26 14:28:44 +07",
+  "table_counts": {
+    "crawl_urls": 104521,
+    "raw_documents": 18584,
+    "articles": 2438,
+    "stories": 2185,
+    "story_domains": 6188,
+    "enrichment_runs": 7522,
+    "translations": 2431,
+    "rag_story_docs": 3811,
+    "rag_chunks": 4202,
+    "crawl_runs": 159,
+    "sources": 74
+  },
+  "frontier_status": {
+    "too_old": 47449,
+    "off_topic": 35337,
+    "stored": 18585,
+    "too_short": 2873,
+    "failed": 109,
+    "budget": 98,
+    "denied": 61,
+    "gone": 9
+  },
+  "raw_filter_status": {
+    "excluded": 9667,
+    "review": 5411,
+    "candidate": 3502,
+    "none": 4
+  },
+  "cohort_quality": [
+    {
+      "cohort": "current",
+      "raw_docs": 18580,
+      "missing_title": 70,
+      "missing_title_pct": 0.38,
+      "missing_published": 6796,
+      "missing_published_pct": 36.58,
+      "missing_language": 0,
+      "missing_language_pct": 0.0,
+      "unique_canonical_urls": 18580,
+      "unique_content_hashes": 18533,
+      "exact_hash_dup_rows": 47
+    },
+    {
+      "cohort": "legacy",
+      "raw_docs": 4,
+      "missing_title": 4,
+      "missing_title_pct": 100.0,
+      "missing_published": 4,
+      "missing_published_pct": 100.0,
+      "missing_language": 4,
+      "missing_language_pct": 100.0,
+      "unique_canonical_urls": 4,
+      "unique_content_hashes": 1,
+      "exact_hash_dup_rows": 3
+    }
+  ],
+  "current_snapshot": {
+    "rows": 406,
+    "distinct_stories": 374,
+    "multi_scope_stories": 30,
+    "has_link": 406,
+    "has_date": 396,
+    "by_country": {
+      "Nhật Bản": 199,
+      "Hàn Quốc": 123,
+      "Việt Nam": 31,
+      "Đài Loan": 22,
+      "Mỹ": 16,
+      "Trung Quốc": 5,
+      "Vương quốc Anh": 2,
+      "Toàn cầu": 2,
+      "Ireland": 1,
+      "Anh": 1,
+      "Thái Lan": 1,
+      "Iran": 1,
+      "Ethiopia": 1,
+      "Qatar": 1
+    },
+    "by_scope": {
+      "Chăm sóc sau sinh": 216,
+      "Hỗ trợ sinh sản (IVF)": 96,
+      "Dịch vụ thai sản": 68,
+      "Ở cữ": 26
+    },
+    "by_dimension": {
+      "Nhu cầu khách hàng": 201,
+      "Thị trường & chuyên môn": 123,
+      "Dịch vụ mới": 74,
+      "Sản phẩm & công nghệ": 8
+    },
+    "by_evidence": {
+      "E0": 165,
+      "E1": 228,
+      "E2": 13,
+      "E3": 0,
+      "E4": 0
+    },
+    "by_independent_sources": {
+      "0": 8,
+      "1": 385,
+      "2": 11,
+      "3": 1,
+      "4": 1
+    },
+    "by_relevance": {
+      "1": 173,
+      "2": 147,
+      "3": 86
+    },
+    "flagged_rows": 195,
+    "flagged_pct": 48.03,
+    "flagged_by_scope": [
+      {
+        "domain_name": "Chăm sóc sau sinh",
+        "total": 216,
+        "flagged": 89,
+        "flagged_pct": 41.2
+      },
+      {
+        "domain_name": "Dịch vụ thai sản",
+        "total": 68,
+        "flagged": 31,
+        "flagged_pct": 45.6
+      },
+      {
+        "domain_name": "Hỗ trợ sinh sản (IVF)",
+        "total": 96,
+        "flagged": 60,
+        "flagged_pct": 62.5
+      },
+      {
+        "domain_name": "Ở cữ",
+        "total": 26,
+        "flagged": 15,
+        "flagged_pct": 57.7
+      }
+    ]
+  },
+  "stream_yield": [
+    {
+      "stream": "social_community",
+      "stream_label": "Cộng đồng công khai",
+      "sources_with_docs": 5,
+      "raw_docs": 1224,
+      "articles": 777,
+      "yield_pct": 63.48
+    },
+    {
+      "stream": "search_engine",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "sources_with_docs": 7,
+      "raw_docs": 934,
+      "articles": 471,
+      "yield_pct": 50.43
+    },
+    {
+      "stream": "web_crawl",
+      "stream_label": "Web crawl (Sitemap/List)",
+      "sources_with_docs": 21,
+      "raw_docs": 7999,
+      "articles": 988,
+      "yield_pct": 12.35
+    },
+    {
+      "stream": "newsletter_website",
+      "stream_label": "RSS / Website",
+      "sources_with_docs": 33,
+      "raw_docs": 8427,
+      "articles": 202,
+      "yield_pct": 2.4
+    }
+  ],
+  "top10_sources": [
+    {
+      "source_id": "ibabynews_sitemap",
+      "name": "Baby News (베이비뉴스) nội dung và hỏi đáp",
+      "stream_label": "Web crawl (Sitemap/List)",
+      "tier": "B",
+      "raw_docs": 6810,
+      "articles": 934,
+      "yield_pct": 13.72
+    },
+    {
+      "source_id": "mamari_public_questions",
+      "name": "Mamari QA · Mang thai và sau sinh",
+      "stream_label": "Cộng đồng công khai",
+      "tier": "C",
+      "raw_docs": 773,
+      "articles": 492,
+      "yield_pct": 63.65
+    },
+    {
+      "source_id": "mamari_ttc_questions",
+      "name": "Mamari QA · Chuẩn bị mang thai (妊活)",
+      "stream_label": "Cộng đồng công khai",
+      "tier": "C",
+      "raw_docs": 432,
+      "articles": 277,
+      "yield_pct": 64.12
+    },
+    {
+      "source_id": "bing_news_ko",
+      "name": "Bing News 한국어",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "tier": "C",
+      "raw_docs": 284,
+      "articles": 191,
+      "yield_pct": 67.25
+    },
+    {
+      "source_id": "bing_news_ja",
+      "name": "Bing News 日本語",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "tier": "C",
+      "raw_docs": 213,
+      "articles": 113,
+      "yield_pct": 53.05
+    },
+    {
+      "source_id": "bing_news_zh",
+      "name": "Bing News 中文",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "tier": "C",
+      "raw_docs": 108,
+      "articles": 79,
+      "yield_pct": 73.15
+    },
+    {
+      "source_id": "bing_news_vi",
+      "name": "Bing News tiếng Việt",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "tier": "C",
+      "raw_docs": 223,
+      "articles": 44,
+      "yield_pct": 19.73
+    },
+    {
+      "source_id": "bing_news_en",
+      "name": "Bing News English",
+      "stream_label": "Tìm kiếm (Bing News)",
+      "tier": "C",
+      "raw_docs": 104,
+      "articles": 42,
+      "yield_pct": 40.38
+    },
+    {
+      "source_id": "ibabynews_birth",
+      "name": "베이비뉴스 · 출산 (sinh nở)",
+      "stream_label": "RSS / Website",
+      "tier": "B",
+      "raw_docs": 56,
+      "articles": 39,
+      "yield_pct": 69.64
+    },
+    {
+      "source_id": "ibabynews",
+      "name": "베이비뉴스 (Baby News)",
+      "stream_label": "RSS / Website",
+      "tier": "B",
+      "raw_docs": 484,
+      "articles": 37,
+      "yield_pct": 7.64
+    }
+  ],
+  "language_length_stats": [
+    {
+      "language": "en",
+      "label": "Tiếng Anh (EN)",
+      "n": 52,
+      "min": 1954,
+      "p10": 2908,
+      "p25": 4394,
+      "p50": 6263,
+      "p75": 11101,
+      "p90": 15022,
+      "max": 19039,
+      "near_min_200_300_pct": 0.0
+    },
+    {
+      "language": "vi",
+      "label": "Tiếng Việt (VI)",
+      "n": 114,
+      "min": 300,
+      "p10": 2400,
+      "p25": 3112,
+      "p50": 4536,
+      "p75": 5692,
+      "p90": 8224,
+      "max": 18091,
+      "near_min_200_300_pct": 3.5
+    },
+    {
+      "language": "zh",
+      "label": "Tiếng Trung (ZH)",
+      "n": 116,
+      "min": 214,
+      "p10": 569,
+      "p25": 790,
+      "p50": 1320,
+      "p75": 1993,
+      "p90": 3573,
+      "max": 6582,
+      "near_min_200_300_pct": 1.7
+    },
+    {
+      "language": "ko",
+      "label": "Tiếng Hàn (KO)",
+      "n": 1268,
+      "min": 238,
+      "p10": 714,
+      "p25": 817,
+      "p50": 1050,
+      "p75": 1538,
+      "p90": 2050,
+      "max": 18265,
+      "near_min_200_300_pct": 0.2
+    },
+    {
+      "language": "ja",
+      "label": "Tiếng Nhật (JA)",
+      "n": 888,
+      "min": 200,
+      "p10": 216,
+      "p25": 251,
+      "p50": 319,
+      "p75": 514,
+      "p90": 1351,
+      "max": 7159,
+      "near_min_200_300_pct": 43.9
+    }
+  ],
+  "weekly_published": [
+    {
+      "week_monday": "2026-09-28",
+      "unique_stories": 22,
+      "total_rows": 47
+    },
+    {
+      "week_monday": "2026-10-05",
+      "unique_stories": 28,
+      "total_rows": 48
+    },
+    {
+      "week_monday": "2026-10-12",
+      "unique_stories": 39,
+      "total_rows": 59
+    },
+    {
+      "week_monday": "2026-10-19",
+      "unique_stories": 88,
+      "total_rows": 148
+    },
+    {
+      "week_monday": "2026-10-26",
+      "unique_stories": 142,
+      "total_rows": 380
+    },
+    {
+      "week_monday": "2026-11-02",
+      "unique_stories": 166,
+      "total_rows": 452
+    },
+    {
+      "week_monday": "2026-11-09",
+      "unique_stories": 167,
+      "total_rows": 335
+    },
+    {
+      "week_monday": "2026-11-16",
+      "unique_stories": 115,
+      "total_rows": 164
+    },
+    {
+      "week_monday": "2026-11-23",
+      "unique_stories": 59,
+      "total_rows": 105
+    }
+  ],
+  "raw_collected_weekly": {
+    "2026-11-02": 2206,
+    "2026-11-09": 7805,
+    "2026-11-16": 2652,
+    "2026-11-23": 5921
+  }
+}

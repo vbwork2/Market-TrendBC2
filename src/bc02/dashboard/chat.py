@@ -8,8 +8,8 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import replace
 from datetime import date
+from html import escape
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,20 +17,22 @@ import streamlit as st
 from sqlalchemy import Engine
 
 from bc02.adapters.clients import EmbeddingClient, embedding_client
-from bc02.assistant.watch import WATCHABLE, watch
+from bc02.assistant.watch import WATCHABLE, pending, watch, watch_scope
 from bc02.chat import store
 from bc02.chat.assistant import ChatModel, Reply, ask, live_chat_model
+from bc02.chat.commands import STATUS as COMMAND_STATUS
+from bc02.chat.commands import Action, apply
 from bc02.chat.context import ChatContext
 from bc02.chat.conversation import TurnState, VisualSpec
 from bc02.chat.guard import mask_pii
 from bc02.chat.index import build_index, index_size
+from bc02.chat.render import readable_record
 from bc02.config import ChatVisualSettings, Configuration
 from bc02.dashboard.charts import bar_chart
 from bc02.dashboard.chat_visuals import render_visual
 from bc02.dashboard.collection import processing_blocker
 from bc02.dashboard.profile import PROFILE_PAGE, current_user, name_field, profile_picker
 from bc02.dashboard.theme import asset_data_url, empty_state
-from bc02.dashboard.time_display import period_label
 from bc02.db.locks import LockBusy
 from bc02.delivery.excel import NOTICE
 from bc02.pipeline.insights import (
@@ -49,7 +51,6 @@ ANSWER_STEPS = {"chat_answer": 1, "chat_verification": 2}
 TYPING_WORD_SECONDS = 0.02
 TYPING_MAX_SECONDS = 2.0
 # Citations listed under an answer before the rest fold into an expander.
-SOURCES_SHOWN = 3
 # Cases a04, a12, a14, and a05 cited relevant published sources in the 12 November evaluation.
 SUGGESTIONS = (
     "Trung tâm ở cữ công lập ở Taebaek cho người dân địa phương thuê với giá ra sao?",
@@ -76,12 +77,31 @@ def day_text(value: str) -> str:
         return value
 
 
-def render_sources(sources: list[dict[str, Any]], versions: dict[tuple[str, ...], Row]) -> None:
+ACTION_LABELS = {
+    ("follow", "topic"): "Theo dõi chủ đề",
+    ("follow", "entity"): "Theo dõi thực thể",
+    ("unfollow", "topic"): "Bỏ theo dõi chủ đề",
+    ("unfollow", "entity"): "Bỏ theo dõi thực thể",
+    ("watch_question", "question"): "Lưu câu hỏi chờ",
+}
+OUTSIDE_ARTICLE = "Ngoài bài đang đọc"
+
+
+def render_sources(
+    sources: list[dict[str, Any]],
+    versions: dict[tuple[str, ...], Row],
+    names: dict[str, str] | None = None,
+) -> None:
     for source in sources:
         number = f"**[{source['n']}]**"
         if source["kind"] == "fact":
             visual_data = source.get("visual_data")
-            description = source["title"] if visual_data else f"{source['title']}: {source['text']}"
+            description = (
+                source["title"]
+                if visual_data
+                # Stored tool records are JSON; the reader sees labelled Vietnamese fields.
+                else f"{source['title']}: {readable_record(source['text'], names)}"
+            )
             st.markdown(f"{number} {description}")
             displayed = set()
             for version in source.get("related_stories", []):
@@ -114,6 +134,7 @@ def render_sources(sources: list[dict[str, Any]], versions: dict[tuple[str, ...]
         # so a citation shows only when the source was posted, its evidence and its flags.
         posted = source.get("published_date")
         details = [
+            OUTSIDE_ARTICLE if source.get("outside_article") else "",
             f"Đăng {day_text(posted)}" if posted and posted != MISSING else "",
             evidence_label(row) if row is not None else "",
             "Cần kiểm tra: " + "; ".join(source["flags"]) if source.get("flags") else "",
@@ -141,12 +162,11 @@ def render_memory(engine: Engine, user: str, days: int) -> None:
 
 def render_index(engine: Engine, config: Configuration) -> None:
     size = index_size(engine, config.pipeline.chatbot.chunker_version)
-    note, action = st.columns([3, 1], vertical_alignment="center")
-    note.caption(
+    st.caption(
         f"Chỉ mục gồm {size['story_docs']} tin và {size['chunks']} đoạn bài gốc của các kỳ đã "
         "qua publish gate. Cập nhật sau mỗi kỳ xuất bản mới."
     )
-    if action.button("Cập nhật chỉ mục", key="chat_index", use_container_width=True):
+    if st.button("Cập nhật chỉ mục", key="chat_index", use_container_width=True):
         with st.spinner("Đang tạo embedding cho tin đã xuất bản"):
             summary = build_index(engine, config, embedding_client())
         st.success(f"Đã thêm {summary['story_docs']} tin và {summary['chunks']} đoạn.")
@@ -156,25 +176,78 @@ def use_suggestion(text: str) -> None:
     st.session_state["chat_suggestion"] = text
 
 
-def render_welcome(*, show_suggestions: bool = True) -> None:
-    """Greeting shown before the first question, with one-click starter questions."""
+def render_welcome(story_docs: int = 0) -> None:
+    """Greeting shown before the first question, with index readiness indicator."""
+    pill = (
+        f'<span class="cw-index-pill"><i></i>Chỉ mục sẵn sàng · '
+        f"{story_docs:,} tin đã xuất bản</span>".replace(",", ".")
+        if story_docs
+        else ""
+    )
     st.html(
         '<div class="chat-welcome">'
         f'<img src="{asset_data_url("assistant-mark.svg")}#chat-motion" alt="">'
         "<strong>Hỏi gì về thị trường tuần này?</strong>"
-        "<p>Trợ lý tìm trong tin đã xuất bản và dẫn nguồn để bạn đối chiếu.</p></div>"
+        "<p>Trợ lý tìm trong tin đã xuất bản và dẫn nguồn để bạn đối chiếu.</p>"
+        f"{pill}</div>"
     )
-    if not show_suggestions:
+
+
+def render_chat_topbar_status(
+    user: str, context: ChatContext | None, config: Configuration
+) -> None:
+    """Show active profile and retrieval scope badges at the top of the assistant panel."""
+    display = str(
+        st.session_state.get("account_display")
+        or st.session_state.get("account_name")
+        or user
+        or "Chưa chọn hồ sơ"
+    ).strip()
+    initial = (display[0] if display else "?").upper()
+    names = {pack.domain_id: pack.name for pack in config.domains}
+    topics = catalogue(config)
+    chips: list[str] = []
+    if context:
+        if context.domains:
+            scope_text = ", ".join(names.get(d, d) for d in context.domains)
+            chips.append(f'<span class="cw-scope-chip">Scope: {escape(scope_text)}</span>')
+        if context.topic_id and context.topic_id in topics:
+            topic_label = escape(topics[context.topic_id].name)
+            chips.append(f'<span class="cw-scope-chip">Chủ đề: {topic_label}</span>')
+        if context.countries:
+            country_label = escape(", ".join(context.countries))
+            chips.append(f'<span class="cw-scope-chip">Quốc gia: {country_label}</span>')
+    if not chips:
+        chips.append('<span class="cw-scope-chip neutral">Phạm vi: Toàn bộ tin đã xuất bản</span>')
+    st.html(
+        '<div class="cw-topbar-badges">'
+        '<span class="cw-profile-pill">'
+        f'<span class="cw-profile-dot" aria-hidden="true">{escape(initial)}</span>'
+        f"<strong>{escape(display)}</strong>"
+        "</span>"
+        f"{''.join(chips)}"
+        "</div>"
+    )
+
+
+def render_starter_grid(questions: Sequence[str], key: str) -> None:
+    """Display up to 4 opening questions as a tidy 2x2 grid."""
+    items = list(questions)[:4]
+    if not items:
         return
-    for row in range(0, len(SUGGESTIONS), 2):
-        for column, text in zip(st.columns(2), SUGGESTIONS[row : row + 2], strict=False):
-            column.button(
-                text,
-                key=f"chat_suggestion_{row}_{text[:8]}",
-                on_click=use_suggestion,
-                args=(text,),
-                use_container_width=True,
-            )
+    with st.container(key=key):
+        for offset in range(0, len(items), 2):
+            columns = st.columns(2)
+            for slot, index in enumerate(range(offset, min(offset + 2, len(items)))):
+                text = items[index]
+                with columns[slot]:
+                    st.button(
+                        text,
+                        key=f"{key}-{index}",
+                        on_click=use_suggestion,
+                        args=(text,),
+                        use_container_width=True,
+                    )
 
 
 def cited_rows(sources: list[dict[str, Any]], rows: list[Row]) -> list[Row]:
@@ -237,13 +310,24 @@ def follow_ups(stories: list[Row], context: ChatContext, config: Configuration) 
     questions = []
     if stories:
         first = stories[0]
+        shared_entities = set.intersection(
+            *({fact["entity"] for fact in row.get("facts", [])} for row in stories)
+        )
+        facts = [fact for row in stories for fact in row.get("facts", [])]
+        services = {fact["entity"] for fact in facts if fact["kind"] == "service"}
+        priced = {fact["entity"] for fact in facts if fact["kind"] == "price"}
+        named = (shared_entities & services & priced) - {"", MISSING}
+        if len(named) == 1 and len({row["country"] for row in stories}) == 1:
+            entity = next(iter(named))
+            questions.append(
+                f"{entity} gồm những gì, giá từ bao nhiêu và khoản phí nào tính riêng?"
+            )
         # Audit 24/11/2026: offered for single-source stories, this question had no order to
         # show and the reply fell back to "[Chưa có thông tin]".
         if sum(1 for step in trail_of(first) if observed_day(step)) >= 2:
             questions.append(
                 f"Nguồn nào đăng đầu tiên và tin lan qua những trang nào: {first['title']}"
             )
-        facts = [fact for row in stories for fact in row.get("facts", [])]
         if facts:
             kind = FACT_KINDS.get(facts[0]["kind"], facts[0]["kind"]).lower()
             questions.append(f"Các quốc gia khác có số liệu {kind} nào trong dữ liệu đã xuất bản?")
@@ -290,9 +374,22 @@ def render_message(
     *,
     index: int = 0,
     visual_settings: ChatVisualSettings | None = None,
+    names: dict[str, str] | None = None,
 ) -> None:
     avatar = asset_data_url("assistant-mark.svg") if role == "assistant" else None
     with st.chat_message(role, avatar=avatar):
+        sources = payload.get("sources", [])
+        numbers = {str(source["n"]) for source in sources}
+        if role == "assistant" and numbers:
+            content = re.sub(
+                r"(?<!!)\[(\d+)\](?!\()",
+                lambda match: (
+                    f"[\\[{match[1]}\\]](#chat-reference-{index}-{match[1]})"
+                    if match[1] in numbers
+                    else match[0]
+                ),
+                content,
+            )
         st.markdown(content)
         for number, spec in enumerate(payload.get("visuals", ())):
             render_visual(
@@ -317,19 +414,16 @@ def render_message(
             )
         if payload.get("remembered"):
             st.caption("Đã ghi nhớ: " + "; ".join(payload["remembered"]))
-        if sources := payload.get("sources"):
-            st.caption(f"Nguồn · {len(sources)}")
-            shown, rest = sources[:SOURCES_SHOWN], sources[SOURCES_SHOWN:]
-            with st.container(key=f"chat-sources-{index}"):
-                for number, source in enumerate(shown):
+        if sources:
+            with st.expander(f"Nguồn đối chiếu · {len(sources)}"):
+                for source in sources:
+                    number = int(source["n"])
                     with st.container(key=f"chat-source-{index}-{number}"):
-                        render_sources([source], versions or {})
-            if rest:
-                with st.expander(f"Thêm {len(rest)} nguồn"):
-                    render_sources(rest, versions or {})
+                        st.html(f'<span id="chat-reference-{index}-{number}" tabindex="-1"></span>')
+                        render_sources([source], versions or {}, names)
         # A chart or in-answer table already shows the verified figures.
         if payload.get("facts") and not payload.get("visuals") and not visual:
-            with st.expander(f"Số liệu khác trong nguồn đã trích · {len(payload['facts'])}"):
+            with st.expander(f"Số liệu đối chiếu · {len(payload['facts'])}"):
                 st.caption("Bảng do hệ thống dựng từ số liệu đã kiểm chứng, không do AI viết.")
                 st.dataframe(payload["facts"], hide_index=True)
 
@@ -391,6 +485,8 @@ def answer_live(
     demo: bool = False,
     clients: tuple[ChatModel, EmbeddingClient] | None = None,
     previous_turn: TurnState | None = None,
+    focus: Sequence[tuple[str, str, str]] = (),
+    reader_rows: list[Row] | None = None,
 ) -> Reply | None:
     """Show each stage while the model works, then type the answer. Returns None on failure.
 
@@ -426,6 +522,8 @@ def answer_live(
             context=context,
             demo=demo,
             previous_turn=previous_turn,
+            focus=focus,
+            reader_rows=reader_rows,
         )
     except ValueError:
         pending.empty()
@@ -440,109 +538,8 @@ def answer_live(
     return reply
 
 
-def context_periods(context: ChatContext, rows: list[Row], config: Configuration) -> str:
-    names = {pack.domain_id: pack.name for pack in config.domains}
-    snapshots = {(row["domain_id"], row["run_id"]): row for row in rows}
-    if context.snapshots:
-        return (
-            " · ".join(
-                f"{names.get(scope, scope)} · "
-                + period_label(snapshots[scope, run]["period_at"], config.pipeline.timezone)
-                for scope, run in context.snapshots
-                if (scope, run) in snapshots
-            )
-            or "Kỳ đã chọn không còn khả dụng"
-        )
-    if context.weeks:
-        return " · ".join(week_range(week) for week in context.weeks)
-    return "Theo câu hỏi và kỳ đã xuất bản"
-
-
-def render_context(context: ChatContext, rows: list[Row], config: Configuration) -> None:
-    """Scope handed over from Chủ đề or Số liệu thị trường, or set in the options."""
-    topics = catalogue(config)
-    names = {pack.domain_id: pack.name for pack in config.domains}
-    label = topics[context.topic_id].name if context.topic_id in topics else "Tất cả chủ đề"
-    scope_label = ", ".join(names.get(key, key) for key in context.domains) or "Tất cả scope"
-    country_label = ", ".join(context.countries) or "Tất cả quốc gia"
-    with st.container(key="chat-context", border=True):
-        st.text(f"Phạm vi hỏi đáp · {label} · {scope_label} · {country_label}")
-        st.caption(f"Mốc dữ liệu · {context_periods(context, rows, config)}")
-        if context.start and context.end:
-            st.caption(f"Ngày bài đăng · {context.start:%d/%m/%Y} – {context.end:%d/%m/%Y}")
-        if context.as_of:
-            st.caption(f"Đã biết đến · {context.as_of:%d/%m/%Y}")
-        suggestion = st.session_state.get("chat_handoff")
-        with st.container(horizontal=True):
-            if suggestion:
-                st.button(
-                    suggestion, key="chat_handoff_ask", on_click=ask_handoff, args=(suggestion,)
-                )
-            st.button("Bỏ phạm vi", key="chat_context_clear", on_click=clear_context)
-
-
-def context_form(context: ChatContext, rows: list[Row], config: Configuration) -> ChatContext:
-    """Options form that narrows answers to a scope, topic, country, dates or periods."""
-    topics = catalogue(config)
-    names = {pack.domain_id: pack.name for pack in config.domains}
-    timezone = config.pipeline.timezone
-    snapshots = {(row["domain_id"], row["run_id"]): row for row in rows}
-    countries = sorted({row["country"] for row in rows} | set(context.countries))
-    with st.expander("Phạm vi hỏi đáp"), st.form("chat-context-form"):
-        domain = st.multiselect(
-            "Scope", list(names), default=list(context.domains), format_func=names.__getitem__
-        )
-        options = ["", *topics]
-        topic = st.selectbox(
-            "Chủ đề",
-            options,
-            index=options.index(context.topic_id if context.topic_id in topics else ""),
-            format_func=lambda key: (
-                topics[key].name + " · " + topics[key].scope_name if key else "Tất cả"
-            ),
-        )
-        chosen_countries = st.multiselect("Quốc gia", countries, default=list(context.countries))
-        dates = st.date_input(
-            "Khoảng ngày bài đăng",
-            value=(context.start, context.end) if context.start and context.end else [],
-        )
-        picked = st.multiselect(
-            "Kỳ đã xuất bản",
-            list(snapshots),
-            default=[key for key in context.snapshots if key in snapshots],
-            format_func=lambda key: (
-                f"{names[key[0]]} · {period_label(snapshots[key]['period_at'], timezone)}"
-            ),
-        )
-        clear_time = (
-            st.checkbox("Bỏ mốc thời gian từ câu hỏi trước")
-            if context.weeks or context.as_of
-            else False
-        )
-        keep_entity = (
-            st.checkbox("Chỉ hỏi về mốc tin đã mở", value=True) if context.entity else False
-        )
-        if st.form_submit_button("Áp dụng phạm vi"):
-            if topic:
-                domain = [topics[topic].scope]
-            chosen = tuple(key for key in picked if not domain or key[0] in domain)
-            start, end = dates if isinstance(dates, tuple) and len(dates) == 2 else (None, None)
-            return replace(
-                context,
-                topic_id=topic,
-                domains=tuple(domain),
-                countries=tuple(chosen_countries),
-                start=start,
-                end=end,
-                snapshots=chosen,
-                entity=context.entity if keep_entity and topic == context.topic_id else None,
-                weeks=() if clear_time or chosen else context.weeks,
-                as_of=None if clear_time or chosen else context.as_of,
-            )
-    return context
-
-
-PENDING_NOTE = "chưa tìm kiếm được đầy đủ"
+# Shared by the answer text and the detail line, so the notice is shown once.
+PENDING_NOTE = "đang được lập chỉ mục"
 
 
 def period_span(weeks: Sequence[str]) -> str:
@@ -568,7 +565,7 @@ def reply_details(reply: Reply, config: Configuration) -> list[str]:
     )
     details = [f"Đã tìm trong {searched}"] if searched else []
     if reply.status == "index_pending" and PENDING_NOTE not in reply.text:
-        details.append(f"Một phần dữ liệu mới {PENDING_NOTE}. Đang dùng tin đã có.")
+        details.append(f"Một số tin mới {PENDING_NOTE}; câu trả lời dùng các tin đã sẵn sàng.")
     return details
 
 
@@ -592,13 +589,53 @@ def watch_button(
     label = "Theo dõi câu hỏi này" if reply.status == "ok" else "Báo tôi khi có thông tin"
     if st.button(label, key=f"watch-question-{index}"):
         try:
-            watch(engine, config, user, question, reply)
+            before = {item.id for item in pending(engine, user)}
+            saved = watch(engine, config, user, question, reply)
         except ValueError as error:
             st.warning(str(error))
         except LockBusy:
             st.warning("Đang lưu câu hỏi cho tên này. Hãy thử lại.")
         else:
-            st.success("Đã lưu trong Câu hỏi của bạn.")
+            if saved in before:
+                st.info("Câu hỏi này đã được theo dõi, không tạo thêm.")
+            else:
+                st.success("Đã lưu trong Câu hỏi của bạn. " + watch_scope(reply.context, config))
+
+
+def confirm_action(
+    engine: Engine,
+    config: Configuration,
+    user: str,
+    payload: dict[str, Any],
+    number: int,
+) -> None:
+    action: Action = payload["actions"][number]
+    payload.setdefault("action_results", {})[number] = apply(engine, config, user, action)
+
+
+def action_buttons(
+    engine: Engine,
+    config: Configuration,
+    user: str,
+    payload: dict[str, Any],
+    index: int,
+) -> None:
+    """Proposed changes with a confirm button each; the result replaces the button."""
+    results = payload.get("action_results", {})
+    for number, action in enumerate(payload.get("actions", ())):
+        saved, message = results.get(number, (False, ""))
+        if saved:
+            st.success(message)
+            continue
+        if message:
+            st.warning(message)
+        label = ACTION_LABELS[action.operation, action.kind]
+        st.button(
+            f"{label}: {action.label}" + (f" · {action.country}" if action.country else ""),
+            key=f"chat-action-{index}-{number}",
+            on_click=confirm_action,
+            args=(engine, config, user, payload, number),
+        )
 
 
 def render_chat(
@@ -626,54 +663,93 @@ def render_chat(
         empty_state("Chatbot đang bị khóa", blocker)
         return
     user = current_user()
+    if not personal and user:
+        st.session_state["chat_user"] = user
     mark = asset_data_url("assistant-mark.svg")
+    stats = index_size(engine, config.pipeline.chatbot.chunker_version)
+    existing_context: ChatContext | None = (
+        st.session_state.get("chat_context") if workspace else None
+    )
+    active_messages = conversation(user)["messages"] if user else []
     with st.container(key="chat-panel", gap=None):
-        header = st.container(
-            key="chat-bar",
-            horizontal=True,
-            horizontal_alignment="distribute",
-            vertical_alignment="center",
-            gap="small",
-        )
-        header.html(
-            '<div class="chat-assistant"><span class="chat-assistant-mark">'
-            f'<img src="{mark}" alt=""></span>'
-            "<div><strong>Trợ lý Market Trends</strong>"
-            "<small>Chỉ đọc tin đã xuất bản</small></div></div>",
-            width="content",
-        )
-        thread = st.container(key="chat-thread", height=460, border=False, autoscroll=bool(user))
-        with st.container(key="chat-composer", gap="small"):
-            submitted = st.chat_input(
-                "Hỏi về tin đã xuất bản",
-                key="chat_question",
-                max_chars=config.pipeline.chatbot.max_question_chars,
+        with st.container(key="chat-bar", horizontal=True, vertical_alignment="center"):
+            render_chat_topbar_status(user, existing_context, config)
+            with st.container(
+                key="chat-bar-actions",
+                horizontal=True,
+                horizontal_alignment="right",
+                vertical_alignment="center",
+            ):
+                if user and active_messages:
+                    st.button(
+                        "Cuộc trò chuyện mới",
+                        key="chat_new_top",
+                        on_click=start_new_conversation,
+                        args=(user,),
+                    )
+                show_options = st.toggle("Phạm vi & Tùy chọn", key="chat-options-open")
+        if show_options:
+            chat_column, right_column = st.columns([3, 1])
+            options = right_column.container(key="chat-options")
+        else:
+            chat_column = st.container()
+        with chat_column:
+            thread = st.container(
+                key="chat-thread", height=460, border=False, autoscroll=bool(user)
             )
-            with st.container(key="chat-notice"):
-                st.caption(NOTICE)
+            with st.container(key="chat-composer", gap="small"):
+                submitted = st.chat_input(
+                    "Hỏi về tin đã xuất bản",
+                    key="chat_question",
+                    max_chars=config.pipeline.chatbot.max_question_chars,
+                )
+                with st.container(key="chat-notice"):
+                    st.caption(NOTICE)
     if not user:
+        if show_options:
+            with options:
+                st.caption("Chọn hồ sơ để mở phạm vi tra cứu và câu hỏi đang theo dõi.")
+                if personal and navigate:
+                    st.button("Quản lý hồ sơ", on_click=navigate, args=(PROFILE_PAGE,))
+                render_index(engine, config)
         if submitted and submitted.strip():
             use_suggestion(submitted.strip())
         waiting = st.session_state.get("chat_suggestion")
         with thread:
-            render_welcome(show_suggestions=not waiting)
-            with st.container(key="chat-identity"):
+            render_welcome(stats["story_docs"])
+            with st.container(key="chat-identity", border=True):
                 if waiting:
                     action = "chọn hồ sơ" if personal else "nhập tên"
                     st.caption(f"Câu hỏi sẽ gửi sau khi {action}: “{mask_pii(waiting)}”")
                 if personal:
-                    profile_picker(engine, "chat-profile-picker")
-                    if navigate:
-                        st.button("Tạo hoặc quản lý hồ sơ", on_click=navigate, args=(PROFILE_PAGE,))
+                    if not navigate:
+                        profile_picker(engine, "chat-profile-picker")
+                    elif st.button("Tạo hoặc quản lý hồ sơ", type="primary"):
+                        if waiting:
+                            st.session_state["return_to_pending_chat"] = True
+                        navigate(PROFILE_PAGE)
+                        st.rerun()
                 else:
                     name_field()
+            if not waiting:
+                starters = list(SUGGESTIONS)
+                if workspace:
+                    starters = [
+                        *starter_questions(rows, config),
+                        *[text for text in starters if text not in starter_questions(rows, config)],
+                    ]
+                render_starter_grid(starters[:4], "chat-starters")
         return
     days = config.pipeline.chatbot.history_days
     current = conversation(user)
+    # 26/11/2026: the reader asked that questions search every published story by default, so
+    # the options panel no longer offers scope filters. A handoff from another page still sets
+    # a scope, shown in the top bar and cleared by "Cuộc trò chuyện mới".
     context: ChatContext | None = st.session_state.get("chat_context") if workspace else None
-    edited = context
-    with header:
-        with st.popover("Tùy chọn", help=f"Tùy chọn của {user}"):
+    if show_options:
+        with options:
+            st.markdown("##### Hồ sơ & Ghi nhớ")
+            st.caption(f"Hồ sơ đang dùng · {user}")
             st.button(
                 "Cuộc trò chuyện mới",
                 key="chat_new",
@@ -682,38 +758,40 @@ def render_chat(
                 use_container_width=True,
             )
             if personal:
-                profile_picker(engine, "chat-profile-picker")
                 if navigate:
-                    st.button("Quản lý hồ sơ", on_click=navigate, args=(PROFILE_PAGE,))
+                    st.button(
+                        "Quản lý hồ sơ",
+                        on_click=navigate,
+                        args=(PROFILE_PAGE,),
+                        use_container_width=True,
+                    )
             else:
                 name_field()
+            render_memory(engine, user, days)
+            st.markdown("##### Chỉ mục & Quy tắc phiên")
+            with st.expander("Chỉ mục tin đã xuất bản"):
+                render_index(engine, config)
             st.caption(
                 "Không lưu lịch sử hội thoại: cuộc trò chuyện mất khi tải lại trang. Chỉ các "
                 "lượt gần nhất được gửi kèm làm context. Câu hỏi được che email và số điện thoại."
             )
-            if workspace:
-                edited = context_form(context or ChatContext(), rows, config)
-            with st.expander("Chỉ mục tin đã xuất bản"):
-                render_index(engine, config)
-            render_memory(engine, user, days)
-    if workspace and edited != (context or ChatContext()):
-        st.session_state["chat_context"] = edited
-        st.rerun()
     queued = st.session_state.pop("chat_suggestion", None)
     question = (submitted or "").strip() or queued
     messages = current["messages"]
     versions: dict[tuple[str, ...], Row] = {story_version(row): row for row in rows}
     answered = False
     with thread:
-        if context is not None:
-            render_context(context, rows, config)
+        if context is not None and (suggestion := st.session_state.get("chat_handoff")):
+            st.button(suggestion, key="chat_handoff_ask", on_click=ask_handoff, args=(suggestion,))
         if not messages and not question:
-            render_welcome()
+            render_welcome(stats["story_docs"])
+            starters = list(SUGGESTIONS)
             if workspace:
                 starters = [
-                    text for text in starter_questions(rows, config) if text not in SUGGESTIONS
+                    *starter_questions(rows, config),
+                    *[text for text in starters if text not in starter_questions(rows, config)],
                 ]
-                suggestion_buttons("Gợi ý từ dữ liệu đã xuất bản", starters, "chat-starter")
+            render_starter_grid(starters[:4], "chat-starters")
         for index, message in enumerate(messages):
             render_message(
                 message["role"],
@@ -722,15 +800,20 @@ def render_chat(
                 versions,
                 index=index,
                 visual_settings=config.pipeline.chatbot.visuals,
+                names={pack.domain_id: pack.name for pack in config.domains},
             )
+            action_buttons(engine, config, user, message["payload"], index)
             for detail in message["payload"].get("details", []):
                 st.caption(detail)
-            if workspace and config.pipeline.dashboard.personal_assistant:
-                if saved := message["payload"].get("watch"):
-                    watch_button(engine, config, user, saved[0], saved[1], index)
+            if personal and (saved := message["payload"].get("watch")):
+                watch_button(engine, config, user, saved[0], saved[1], index)
         last = messages[-1]["payload"] if messages else {}
         if not question:
-            suggestion_buttons("Chọn kỳ hoặc phạm vi", last.get("choices", []), "chat-clarify")
+            suggestion_buttons(
+                last.get("choice_label", "Chọn kỳ hoặc phạm vi"),
+                last.get("choices", []),
+                "chat-clarify",
+            )
             suggestion_buttons("Hỏi tiếp", last.get("follow_ups", []), "chat-follow")
             if current.get("retry") and st.button("Thử lại câu hỏi", key="chat_retry"):
                 question = current["retry"]
@@ -752,6 +835,9 @@ def render_chat(
                     demo=demo,
                     clients=fixture_clients,
                     previous_turn=current.get("previous_turn"),
+                    focus=current.get("focus", ()),
+                    # The workspace rows are the published rows with evidence and trails.
+                    reader_rows=rows if workspace and rows else None,
                 )
             if reply is not None:
                 payload: dict[str, Any] = {
@@ -760,11 +846,18 @@ def render_chat(
                     "visual": reply.visual,
                     "visuals": reply.visuals,
                     "choices": list(reply.choices),
+                    "actions": reply.actions,
                 }
+                if reply.status == COMMAND_STATUS:
+                    payload["choice_label"] = "Chọn mục"
+                elif cited := [tuple(s["story"]) for s in reply.sources if s.get("story")]:
+                    current["focus"] = cited
                 if workspace:
                     stories = cited_rows(reply.sources, rows)
                     payload["details"] = reply_details(reply, config)
-                    payload["facts"] = cited_facts(stories, reply.text)
+                    payload["facts"] = (
+                        [] if reply.status == COMMAND_STATUS else cited_facts(stories, reply.text)
+                    )
                     payload["follow_ups"] = (
                         follow_ups(stories, reply.context, config)
                         if reply.status in {"ok", "index_pending"}

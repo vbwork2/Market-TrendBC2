@@ -151,14 +151,14 @@ def render_hub(data: FlowData, config: Configuration) -> None:
             "Kho bài đang trống", "Mở Thu thập dữ liệu để chạy thu thập thật từ nguồn đã duyệt."
         )
         return
-    st.subheader("Bộ lọc bài đã cào")
     with st.container(key="section-hub-filters", border=True):
-        search, refresh, reset = st.columns([4, 1, 1], vertical_alignment="bottom")
-        query = search.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
+        title, refresh, reset = st.columns([4, 1, 1], vertical_alignment="bottom")
+        title.subheader("Bộ lọc bài đã cào")
         refresh.button("Làm mới", key="hub_refresh", use_container_width=True)
         reset.button(
             "Xóa bộ lọc", on_click=reset_filters, key="reset_hub_filters", use_container_width=True
         )
+        query = st.text_input("Tìm tiêu đề, nguồn hoặc URL", key="hub_query")
         first, second, third, fourth = st.columns(4)
         sources = first.multiselect(
             "Nguồn",

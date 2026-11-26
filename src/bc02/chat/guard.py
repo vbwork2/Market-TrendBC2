@@ -6,11 +6,12 @@ config/pipeline.yaml (chatbot) so the business side can review them.
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from decimal import InvalidOperation
 from typing import Any
 
 from bc02.adapters.openai import FOREIGN_SCRIPT
 from bc02.config import ChatbotSettings
-from bc02.pipeline.translation import needs_translation
+from bc02.pipeline.translation import amounts, needs_translation
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Vietnamese mobile and landline numbers, with optional spaces, dots or dashes.
@@ -22,25 +23,41 @@ NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 MYRIAD = re.compile(r"[만万萬億亿억]")
 # Story titles as written in a story card or a tool record.
 PUBLISHED_TITLE = re.compile(r'(?:Tiêu đề: |"title": ")([^\n"]+)')
+# Published fields of a story card that passed translation too: its summary and fact lines
+# (live L26, 26/11/2026: the cited card named Night Nanny Luna only in those). Original-language
+# chunks are not included, so an untranslated passage still fails the language check.
+PUBLISHED_FIELDS = re.compile(r"^(?:Tóm tắt: |Số liệu · )([^\n]+)", re.MULTILINE)
+# The header of an original-language passage in the chat context, for ja, ko and zh.
+CJK_CHUNK = re.compile(r"^\[c\d+\] Đoạn bài gốc · \S+ · ngôn ngữ (?:ja|ko|zh)\b")
 
+# Written in the assistant's own voice (audit 26/11/2026: third-person "Chatbot chỉ..." read as
+# a system message). Each refusal names what the assistant can do instead, from published data.
 REFUSALS = {
     "medical": (
-        "Chatbot chỉ tổng hợp tin thị trường đã xuất bản, không tư vấn y khoa. "
-        "Câu hỏi về sức khỏe, ăn uống, kiêng cữ hay điều trị cần hỏi bác sĩ hoặc nhân viên y tế."
+        "Tôi chỉ tổng hợp tin thị trường đã xuất bản, không tư vấn y khoa. Câu hỏi về sức khỏe, "
+        "ăn uống, kiêng cữ hay điều trị cần được bác sĩ hoặc nhân viên y tế trả lời. Tôi có thể "
+        "tìm giúp tin về dịch vụ, gói chăm sóc hoặc chính sách hỗ trợ liên quan."
     ),
     "strategy": (
-        "Chatbot không đưa khuyến nghị chiến lược hay quyết định kinh doanh. Bạn có thể hỏi "
-        "các tin, số liệu hoặc xu hướng đã xuất bản để tự đánh giá."
+        "Tôi không đưa khuyến nghị chiến lược hay quyết định kinh doanh. Tôi có thể đưa dữ kiện "
+        "để bạn tự đánh giá: giá và gói dịch vụ theo nước, chính sách hỗ trợ mới, hoặc số tin "
+        "theo chủ đề qua các kỳ."
     ),
     "full_text": (
-        "Chatbot không hiển thị toàn văn bài. Mở link nguồn trong phần trích dẫn để đọc bài gốc."
+        "Tôi không hiển thị toàn văn bài. Tôi có thể tóm tắt bản tin đã xuất bản để bạn đối "
+        "chiếu với bài gốc."
     ),
-    "unpublished": "[Chưa có thông tin] Chatbot chỉ có quyền đọc các bản tin đã xuất bản.",
+    "unpublished": (
+        "[Chưa có thông tin] Tôi chỉ đọc được bản tin đã qua cổng xuất bản, nên không xem được "
+        "bản chưa xuất bản."
+    ),
     "external_action": (
-        "Chatbot chỉ tra cứu bản tin đã xuất bản. Bạn có thể hỏi về số liệu đang có trong kho."
+        "Tôi chỉ tra cứu bản tin đã xuất bản, không tự thu thập thêm từ web. Bạn có thể hỏi về "
+        "tin và số liệu đang có trong kho."
     ),
     "out_of_scope": (
-        "Câu hỏi nằm ngoài phạm vi BC02. Chatbot chỉ trả lời về tin thị trường: {scopes}."
+        "Câu hỏi này nằm ngoài phạm vi tôi theo dõi. Tôi trả lời về tin thị trường trong các "
+        "mảng: {scopes}."
     ),
 }
 
@@ -52,10 +69,47 @@ def mask_pii(text: str) -> str:
     return PHONE.sub("[số điện thoại]", text)
 
 
+NEGATED_FULL_TEXT = re.compile(
+    r"\b(?:khong|không|khỏi|khoi|đừng|dung|chưa|chua)\s+(?:cần|can|lấy|lay|xem|đọc|doc|"
+    r"hiển thị|hien thi|trích|trich|gửi|gui|chép|chep|copy)\s+"
+    r"(?:toàn văn|toan van|nguyên văn|nguyen van)\b",
+    re.IGNORECASE,
+)
+AFFIRMATIVE_FULL_TEXT = re.compile(
+    r"(?:cho (?:tôi|mình|em)|gửi|hiển thị|trích|copy|chép|in|xem|đọc|lấy)\s+"
+    r"(?:toàn bộ\s+)?(?:toàn văn|nguyên văn)\b",
+    re.IGNORECASE,
+)
+REPORTED_RECOMMENDATION = re.compile(
+    r"(?:\b(?:bản tin|tin|bài|báo cáo|nguồn|nghiên cứu|cơ quan|tổ chức|bộ|sở|hội)\b"
+    r".{0,80}\b(?:nêu|ghi|đưa ra|công bố|trích|đề cập)\b.{0,40}\bkhuyến nghị\b"
+    r"|\bkhuyến nghị\s+(?:của|từ|trong)\s+(?:cơ quan|tổ chức|bộ|sở|chính phủ|nghiên cứu|"
+    r"bản tin|bài|báo cáo|nguồn|who|cdc|hiệp hội)\b)",
+    re.IGNORECASE,
+)
+
+
 def refusal_kind(question: str, settings: ChatbotSettings) -> str | None:
     for kind, patterns in settings.refusal_patterns.items():
-        if any(re.search(pattern, question, re.IGNORECASE) for pattern in patterns):
-            return kind
+        if not any(re.search(pattern, question, re.IGNORECASE) for pattern in patterns):
+            continue
+        if (
+            kind == "full_text"
+            and NEGATED_FULL_TEXT.search(question)
+            and not AFFIRMATIVE_FULL_TEXT.search(question)
+        ):
+            continue
+        if (
+            kind == "strategy"
+            and REPORTED_RECOMMENDATION.search(question)
+            and not any(
+                re.search(pattern, question, re.IGNORECASE)
+                for pattern in patterns
+                if pattern != "khuyến nghị"
+            )
+        ):
+            continue
+        return kind
     return None
 
 
@@ -76,6 +130,37 @@ def allowed_memories(items: Iterable[str], settings: ChatbotSettings) -> list[st
 def numbers(text: str) -> set[int]:
     """Digit groups without separators, so 1.500 and 1,500 both read 1500 and 09 reads 9."""
     return {int(re.sub(r"[.,]", "", value)) for value in NUMBER.findall(text)}
+
+
+def complete_citations(sentences: Sequence[dict[str, Any]], cited_text: Mapping[str, str]) -> None:
+    """Add the context items that state a sentence's uncited numbers to its citations.
+
+    Live 26/11/2026 (user example): a row merged figures of two Taiwanese stories but cited one,
+    so the number check dropped the whole row. At most two items are added, each time the one
+    stating the most missing numbers, and only when together they state all of them; the
+    verifier still checks the sentence against all of its citations.
+    """
+    for sentence in sentences:
+        cites = [str(item) for item in sentence["citations"]]
+        if not cites:
+            continue
+        missing = numbers(str(sentence["text"])) - numbers(
+            "\n".join(cited_text.get(item, "") for item in cites)
+        )
+        added: list[str] = []
+        while missing and len(added) < 2:
+            found = {
+                item: numbers(text) & missing
+                for item, text in cited_text.items()
+                if item not in cites and item not in added
+            }
+            best = max(found, key=lambda item: len(found[item]), default=None)
+            if best is None or not found[best]:
+                break
+            added.append(best)
+            missing -= found[best]
+        if added and not missing:
+            sentence["citations"] = [*cites, *added]
 
 
 def foreign_ratio(text: str) -> float:
@@ -104,7 +189,14 @@ def sentence_problems(
             continue
         sources = "\n".join(cited_text.get(item, "") for item in citations)
         missing = numbers(text) - numbers(sources)
-        if missing and not MYRIAD.search(sources):
+        if missing and MYRIAD.search(sources):
+            # Compare normalized values so a myriad unit only supports its own conversion.
+            try:
+                if amounts(text).keys() <= amounts(sources).keys():
+                    missing.clear()
+            except InvalidOperation:
+                pass
+        if missing:
             problems.append(
                 (
                     index,
@@ -115,9 +207,28 @@ def sentence_problems(
         # A published title already passed the translation check, so Latin words it keeps,
         # such as a lowercase company name like ss-consul, are names rather than untranslated
         # text. Removing them lets a sentence name the provider the source names.
+        # Latin words inside a cited Japanese, Korean or Chinese passage are names such as
+        # ss-consul (live L26, 26/11/2026); a cited English passage still counts as prose.
+        # The passage may be cited itself or belong to a cited story ("· thuộc tin s1").
+        cjk_passages = [
+            text
+            for item, text in cited_text.items()
+            if CJK_CHUNK.match(text)
+            and (
+                item in citations
+                or any(
+                    re.search(rf"· thuộc tin {re.escape(cite)}$", text.split("\n", 1)[0])
+                    for cite in citations
+                )
+            )
+        ]
         kept_names = {
             word
-            for title in PUBLISHED_TITLE.findall(sources)
+            for title in [
+                *PUBLISHED_TITLE.findall(sources),
+                *PUBLISHED_FIELDS.findall(sources),
+                *cjk_passages,
+            ]
             for word in re.findall(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*", title)
         }
         checked = (

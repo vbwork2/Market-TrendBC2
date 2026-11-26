@@ -1,5 +1,22 @@
-export default function ({parentElement, data, setTriggerValue}) {
+const workspaceCleanups = new WeakMap();
+const workspaceSelections = new WeakMap();
+const publishedSnapshots = new WeakMap();
+
+export default function ({parentElement, data: update, setTriggerValue}) {
+// Dispose the previous render when Streamlit sends new data to the same component.
+workspaceCleanups.get(parentElement)?.();
+if (update.snapshot) {
+  publishedSnapshots.set(parentElement, {version: update.snapshotVersion, content: update.snapshot});
+}
+const published = publishedSnapshots.get(parentElement);
+if (!published || published.version !== update.snapshotVersion) {
+  // A reconnected component can lose its browser cache while its server session survives.
+  setTriggerValue("open_view", {page: "reload-snapshot"});
+  return;
+}
+const data = {...published.content, ...update};
 const root = parentElement.querySelector(".artifact-workspace");
+const host = parentElement instanceof ShadowRoot ? parentElement.host : parentElement;
 const events = new AbortController();
 const byId = id => root.querySelector("#" + id);
 const listen = (target, type, callback, options = {}) =>
@@ -7,19 +24,47 @@ const listen = (target, type, callback, options = {}) =>
 // Native Streamlit content (chat, downloads, operations) drawn under this page header, if any.
 const NATIVE = data.native || null;
 const NATIVE_ROUTES = data.nativeRoutes || {};
-root.querySelector('[data-route="ho-so"]').hidden = !NATIVE_ROUTES["ho-so"];
+const accountButton = root.querySelector("#account-user");
+accountButton.hidden = !NATIVE_ROUTES["ho-so"];
+root.querySelector(".side-foot").hidden = !accountButton.hidden;
+const accountLabel = (data.accountName || data.profileName || "").trim() || "Người dùng";
+const accountSub = data.profileName && accountLabel !== data.profileName
+  ? `Hồ sơ · ${data.profileName}`
+  : (data.profileName ? "Đang hoạt động" : "Chọn hồ sơ");
+const accountInitial = (accountLabel[0] || "N").toUpperCase();
+accountButton.replaceChildren();
+const avatarEl = document.createElement("span");
+avatarEl.className = "acc-avatar";
+avatarEl.setAttribute("aria-hidden", "true");
+avatarEl.textContent = accountInitial;
+const infoEl = document.createElement("span");
+infoEl.className = "acc-info nl";
+const nameEl = document.createElement("strong");
+nameEl.textContent = accountLabel;
+const subEl = document.createElement("small");
+subEl.textContent = accountSub;
+infoEl.append(nameEl, subEl);
+accountButton.append(avatarEl, infoEl);
+accountButton.setAttribute("aria-label", `Tài khoản: ${accountLabel}`);
+accountButton.title = `${accountLabel} · ${accountSub}`;
+listen(accountButton, "click", () => openNative("Hồ sơ"));
 const docEl = document.documentElement;
 root.classList.toggle("native-host", !!NATIVE);
 let pendingTimer = 0;
 const clearPending = () => {
   clearTimeout(pendingTimer);
   pendingTimer = 0;
-  docEl.removeAttribute("data-aw-request");
+  host.removeAttribute("data-aw-request");
+  const reportSelect = byId("wk-rep");
+  if (reportSelect?.disabled) {
+    reportSelect.disabled = false;
+    reportSelect.value = data.reportWeek;
+  }
 };
 const openNative = (page, details = {}) => {
   if (pendingTimer) return;
   if (page !== "follow-topic") {
-    docEl.setAttribute("data-aw-request", "");
+    host.setAttribute("data-aw-request", "");
     pendingTimer = setTimeout(clearPending, 20000);
   }
   setTriggerValue("open_view", {page, ...details});
@@ -78,18 +123,31 @@ const store = {
   get(k, f) { try { const v = localStorage.getItem("bc02p-" + k); return v == null ? f : JSON.parse(v); } catch (e) { return f; } },
   set(k, v) { try { localStorage.setItem("bc02p-" + k, JSON.stringify(v)); } catch (e) {} },
 };
-const LIST_RESET = { q: "", scope: "", topic: "", country: "", week: "", stream: "", dm: "", ev: "", minScore: 0, multi: false, flagged: false, followed: false, page: 0 };
-const state = {
+const LIST_RESET = { q: "", scope: [], topic: [], country: [], weekFrom: "", weekTo: "", stream: [], dm: [], ev: [], minScore: 0, multi: false, flagged: false, followed: false, page: 0 };
+const matchesChoice = (choices, value) => !choices.length || choices.includes(value);
+const matchesAny = (choices, values) => !choices.length || values.some(value => choices.includes(value));
+const toggleChoice = (choices, value) => value ? (choices.includes(value) ? choices.filter(item => item !== value) : [...choices, value]) : [];
+const singleWeek = week => ({weekFrom: week, weekTo: week});
+const previous = workspaceSelections.get(parentElement);
+const profileName = data.profile?.name || "";
+const reuseSelections = previous && previous.profileName === profileName && previous.fixture === data.fixture;
+const state = reuseSelections ? previous.state : {
   week: WEEKS.length - 1,
   scope: store.get("scope", SCOPE_IDS[0]),
-  follows: new Set(data.follows),
   list: { ...LIST_RESET, sort: "score", view: store.get("list-view", "list"),
     per: store.get("list-per", 15), top: store.get("list-top", 10),
     compact: store.get("list-compact", false) },
-  stream: "", streamScope: "", dim: "",
+  stream: [], streamScope: [], dim: "",
   market: { country: "", kind: "", q: "", allWeeks: false, useProfile: !!data.profile },
 };
+if (reuseSelections) {
+  // Keep the chosen calendar week even if the eight-week window moves.
+  const week = WEEKS.indexOf(previous.weeks[state.week]);
+  state.week = week < 0 || state.week === previous.weeks.length - 1 ? WEEKS.length - 1 : week;
+}
+state.follows = new Set(data.follows);
 if (!SCOPE_IDS.includes(state.scope)) state.scope = SCOPE_IDS[0];
+workspaceSelections.set(parentElement, {state, weeks: WEEKS, profileName, fixture: data.fixture});
 
 // ---------- derived data ----------
 const idx = Object.create(null);
@@ -242,15 +300,30 @@ function svgEl(tag, attrs) { const e = document.createElementNS(NS, tag); for (c
 const observers = [];
 function drawLater(svg, fn) { fn(); const o = new ResizeObserver(fn); o.observe(svg); observers.push(o); }
 function heatStyle(p, max) { const a = Math.round(8 + 72 * Math.min(1, max ? p / max : 0)); return `background:color-mix(in oklab, var(--seq) ${a}%, var(--card));color:${a > 50 ? "var(--card)" : "var(--fg)"}`; }
-function debounce(fn, ms) { let t; return e => { clearTimeout(t); t = setTimeout(() => fn(e), ms); }; }
-function refocus(id) { const n = byId(id); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
 
 
 // ---------- shared pieces ----------
 function weekSelect(id) {
   return `<label class="controls"><span class="tag">Tuần</span><select id="${id}">${WEEKS.map((w, i) => `<option value="${i}" ${i === state.week ? "selected" : ""}>${wRange(w)}</option>`).join("")}</select></label>`;
 }
-function bindWeek(id) { const el = byId(id); if (el) el.addEventListener("change", e => { state.week = +e.target.value; render(); }); }
+
+function bindWeek(id) {
+  byId(id).addEventListener("change", event => {
+    state.week = Number(event.currentTarget.value);
+    render();
+  });
+}
+
+function bindChartScope(view, key) {
+  view.querySelectorAll("[data-" + key + "]").forEach(button => button.addEventListener("click", () => {
+    const scope = button.dataset[key];
+    if (scope === state.scope) return;
+    state.scope = scope;
+    state.trendFocus = null;
+    store.set("scope", scope);
+    render();
+  }));
+}
 function sparkline(series, sel, label) {
   const w = 200, h = 34, max = Math.max(...series, 1) * 1.1;
   const pts = series.map((v, i) => [4 + i * (w - 8) / Math.max(1, series.length - 1), h - 3 - (v / max) * (h - 8)]);
@@ -393,7 +466,6 @@ function render() {
   } else {
     PAGES[r](view);
   }
-  root.querySelectorAll("[data-vdm]").forEach(b => b.addEventListener("click", () => { state.dim = b.dataset.vdm; render(); }));
   afterRender(r);
 }
 function showRoute() {
@@ -409,7 +481,9 @@ function setHash(page, push = true) {
 function go(page, push = true) {
   const target = NATIVE_ROUTES[page];
   if (target && !(NATIVE && NATIVE.page === target)) {
-    openNative(target);
+    const details = target === "Báo cáo" && state.week >= 0 && state.week < WEEKS.length - 1
+      ? {week: WEEKS[state.week]} : {};
+    openNative(target, details);
     return;
   }
   if (!target && NATIVE) {
@@ -496,7 +570,7 @@ function renderOverview(v) {
     ${insight(qualityInsight(wi))}
     <div class="quality"><span class="tag">Tin theo luồng</span>${STREAM_IDS.map(x => { const n = rows.filter(s => (s.st || []).includes(x)).length; return `<button class="link" data-stream="${x}" data-tip="${esc(STREAM_DESC[x])}. Bấm để xem bộ lọc của luồng.">${esc(STREAM_NAME[x])}: <b>${n}</b> (${pct(n)}%)</button>`; }).join("")}</div>${NOTICE}</section>`;
   bindWeek("wk");
-  v.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { state.scope = b.dataset.scope; store.set("scope", state.scope); render(); }));
+  bindChartScope(v, "scope");
   renderShift(byId("shift-box"), state.scope, wi);
   renderHeat(byId("heat"), state.scope, wi);
   stackedBars(byId("ev-chart"), { labels: SCOPE_IDS.map(d => SCOPE_SHORT[d]), series: EV_SERIES.map(e => ({ ...e, values: SCOPE_IDS.map(d => inWeek(wi, d).filter(s => s.e === e.code).length) })), height: 200 });
@@ -713,7 +787,12 @@ function renderTrends(v) {
   </div>
   <div id="t-heat" style="display:flex;flex-direction:column;gap:18px"></div>`;
   bindWeek("wk");
-  v.querySelectorAll("[data-tscope]").forEach(b => b.addEventListener("click", () => { state.scope = b.dataset.tscope; state.trendFocus = null; store.set("scope", state.scope); render(); }));
+  bindChartScope(v, "tscope");
+  v.querySelectorAll("[data-vdm]").forEach(button => button.addEventListener("click", () => {
+    if (state.dim === button.dataset.vdm) return;
+    state.dim = button.dataset.vdm;
+    render();
+  }));
   v.querySelectorAll("[data-focus]").forEach(b => b.addEventListener("click", () => { state.trendFocus = state.trendFocus === b.dataset.focus ? null : b.dataset.focus; render(); }));
   lineChart(byId("t-line"), { labels: WEEKS.map(wLabel), series: lineSeries, yMax: Math.min(100, Math.max(1, ...lineSeries.flatMap(s => s.values.filter(x => x != null))) * 1.1), yFmt: x => fmt(x) + "%", small: WEEKS.map((_, i) => i).filter(i => totalsD[i] < MIN_WEEK), height: 280 });
   scatterChart(byId("t-scatter"), { points: pts, xMax: Math.min(100, Math.ceil(Math.max(20, ...pts.map(p => p.x)) / 20) * 20), yMin: -yAbs, yMax: yAbs, xLabel: "Tỷ trọng tuần này (%)", yLabel: "Thay đổi (điểm %)" });
@@ -750,39 +829,75 @@ function renderMarket(v) {
   const countries = Object.keys(cnt).sort((a, b) => sum(b) - sum(a)).slice(0, 8);
   if (m.country && !countries.includes(m.country) && cnt[m.country]) countries.push(m.country);
   const max = Math.max(1, ...countries.flatMap(c => KIND_ORDER.map(k => cnt[c][k] || 0)));
-  const q = m.q.toLowerCase();
-  const list = facts.filter(f => (!m.country || f.s.c === m.country) && (!m.kind || f.kind === m.kind)
+  const matchingFacts = facts.filter(f => (!m.country || f.s.c === m.country) && (!m.kind || f.kind === m.kind)
     && (!profileFilter || ((!p.scopes.length || p.scopes.includes(f.s.d))
-      && (!p.countries.length || p.countries.includes(f.s.c)) && (!p.kinds.length || p.kinds.includes(f.kind))))
-    && (!q || (f.entity + " " + f.value + " " + f.s.t).toLowerCase().includes(q)));
+      && (!p.countries.length || p.countries.includes(f.s.c)) && (!p.kinds.length || p.kinds.includes(f.kind)))));
   v.innerHTML = `
   <header class="page"><div><h1>Thị trường</h1><p class="sub">Số liệu trích từ tin: giá, chính sách, dịch vụ, quy mô, theo quốc gia.</p></div>
     <div class="controls">${weekSelect("wk")}<label class="controls"><input type="checkbox" id="allw" ${m.allWeeks ? "checked" : ""}> Cả 8 tuần</label></div></header>
   ${dimBar(m.allWeeks ? WEEKS.flatMap((_, i) => inWeekAll(i)) : inWeekAll(wi))}
   ${(() => { const figs = keyFigures(period, 6); return figs.length ? `<section class="panel"><div><h2>Số liệu thị trường nổi bật</h2><p class="lede">Giá, quy mô, vốn và nhu cầu trích từ tin, ưu tiên tin có nhiều nguồn. Bấm để mở tin gốc.</p></div><div class="hero-grid">${figs.map(figCard).join("")}</div></section>` : ""; })()}
-  <section class="panel"><div><h2>Quốc gia × loại số liệu</h2><p class="lede">${m.allWeeks ? "Cả 8 tuần" : "Tuần " + wRange(WEEKS[wi])}. Bấm một ô để lọc bảng số liệu bên dưới; bấm lại để bỏ lọc.</p></div>
+  <section class="panel"><div><h2>Quốc gia × loại số liệu</h2><p class="lede">${m.allWeeks ? "Cả 8 tuần" : "Tuần " + wRange(WEEKS[wi])}. Bấm một ô để lọc bảng số liệu ngay.</p></div>
     <div class="scroll"><table class="heat"><thead><tr><th class="row">Quốc gia</th>${KIND_ORDER.map(k => `<th>${KIND_SHORT[k]}</th>`).join("")}<th>Tổng</th></tr></thead><tbody>
     ${countries.map(c => `<tr><th class="row">${esc(c)}</th>${KIND_ORDER.map(k => { const n = cnt[c][k] || 0; return `<td class="${m.country === c && m.kind === k ? "on" : ""}" style="${n ? heatStyle(Math.sqrt(n), Math.sqrt(max)) : "color:var(--muted)"}" data-cell="${esc(c)}|${k}" data-tip="${esc(c)} · ${KIND_SHORT[k]}: ${n} số liệu">${n || "·"}</td>`; }).join("")}<td class="${m.country === c && !m.kind ? "on" : ""}" data-cell="${esc(c)}|" style="font-weight:600" data-tip="Tất cả số liệu của ${esc(c)}">${sum(c)}</td></tr>`).join("") || `<tr><td colspan="9">Không có số liệu trong tuần này.</td></tr>`}
     </tbody></table></div>
     ${insight(marketInsight(cnt, countries))}</section>
-  <section class="panel"><div class="panel-head"><div><h2>Bảng số liệu</h2><p class="lede">${fmt(list.length)} số liệu${m.country ? " · " + esc(m.country) : ""}${m.kind ? " · " + KIND_SHORT[m.kind] : ""}. Bấm dòng để mở tin gốc.</p></div></div>
+  <section class="panel"><div class="panel-head"><div><h2>Bảng số liệu</h2><p class="lede" id="market-results"></p></div></div>
     ${profileFilter ? `<p class="lede">Theo hồ sơ ${esc(p.name)} · ${esc([...p.scopes.map(id => SCOPE_SHORT[id]), ...p.countries, ...p.kinds.map(id => KIND_SHORT[id])].filter(Boolean).join(", "))}</p>` : ""}
-    <div class="controls"><input type="search" id="fq" placeholder="Tìm thực thể, giá trị…" value="${esc(m.q)}" aria-label="Tìm số liệu">${KIND_ORDER.map(k => `<button class="chip" data-kind="${k}" aria-pressed="${m.kind === k}">${KIND_SHORT[k]}</button>`).join("")}${m.country || m.kind || m.q || profileFilter ? '<button class="btn" id="fclear">Bỏ lọc</button>' : ""}</div>
-    <div class="tablebox"><table class="data"><thead><tr><th>Loại</th><th>Thực thể</th><th>Giá trị</th><th>Đơn vị</th><th>Thời điểm</th><th>Quốc gia</th><th>Tin</th></tr></thead><tbody>
-    ${list.slice(0, 200).map(f => `<tr class="click" data-story="${esc(f.s.id)}|${f.s.w}"><td><span class="pill info">${KIND_SHORT[f.kind] || esc(f.kind)}</span></td><td>${esc(f.eid && ENT[f.eid] ? ENT[f.eid].name : f.entity)}</td><td>${f.value === MISSING ? '<span class="pill warn">Chưa có thông tin</span>' : esc(plainAmount(f.value))}</td><td>${f.unit === MISSING ? "–" : esc(f.unit)}</td><td>${f.asOf === MISSING ? "–" : esc(f.asOf)}</td><td>${esc(f.s.c)}</td><td>${esc(f.s.t)}</td></tr>`).join("") || '<tr><td colspan="7">Không có số liệu khớp bộ lọc. Thử bật “Cả 8 tuần”.</td></tr>'}
-    </tbody></table></div>${list.length > 200 ? `<p class="disclaimer">Đang hiện 200 / ${fmt(list.length)} dòng. Thu hẹp bộ lọc để xem thêm.</p>` : ""}</section>
+    <div class="controls"><input type="search" id="fq" placeholder="Tìm thực thể, giá trị…" value="${esc(m.q)}" aria-label="Tìm số liệu">${KIND_ORDER.map(k => `<button class="chip" data-kind="${k}" aria-pressed="${m.kind === k}">${KIND_SHORT[k]}</button>`).join("")}<button class="btn" id="fclear">Bỏ lọc</button></div>
+    <div class="tablebox"><table class="data"><thead><tr><th>Loại</th><th>Thực thể</th><th>Giá trị</th><th>Đơn vị</th><th>Thời điểm</th><th>Quốc gia</th><th>Tin</th></tr></thead><tbody id="market-rows">
+    </tbody></table></div><p class="disclaimer" id="market-limit" hidden></p></section>
   ${changesPanel(m.allWeeks ? null : WEEKS[wi])}
   ${entitiesPanel(VIEW_DM ? WEEKS.flatMap((_, i) => inWeek(i)) : S)}
   <section class="panel"><div><h2>Nên tìm hiểu thêm</h2><p class="lede">Khoảng trống trong dữ liệu đã thu: loại số liệu đã có ở nước này nhưng chưa thấy ở nước khác. Sinh bằng hàm open_questions, dùng chung với chatbot.</p></div>
     <ul style="margin:0;padding-left:20px;display:grid;gap:6px">${EXTRAS.questions.map(q => `<li>${esc(q.text.replace(/^Nên tìm hiểu thêm:\s*/, ""))} ${q.links.slice(0, 1).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener" class="disclaimer">ví dụ ↗</a>`).join("")}</li>`).join("") || "<li>[Chưa có thông tin]</li>"}</ul>
     ${insight(`${EXTRAS.questions.length} khoảng trống được ghi nhận. Đây là khoảng trống của nguồn đang thu, không có nghĩa là thị trường đó không có thông tin.`)}</section>
   ${NOTICE}`;
+  const renderResults = () => {
+    const query = m.q.trim().toLowerCase();
+    const list = matchingFacts.filter(f => !query || (f.entity + " " + f.value + " " + f.s.t).toLowerCase().includes(query));
+    byId("market-results").textContent = `${fmt(list.length)} số liệu${m.country ? " · " + m.country : ""}${m.kind ? " · " + KIND_SHORT[m.kind] : ""}. Bấm dòng để mở tin gốc.`;
+    byId("market-rows").innerHTML = list.slice(0, 200).map(f => `<tr class="click" data-story="${esc(f.s.id)}|${f.s.w}"><td><span class="pill info">${KIND_SHORT[f.kind] || esc(f.kind)}</span></td><td>${esc(f.eid && ENT[f.eid] ? ENT[f.eid].name : f.entity)}</td><td>${f.value === MISSING ? '<span class="pill warn">Chưa có thông tin</span>' : esc(plainAmount(f.value))}</td><td>${f.unit === MISSING ? "–" : esc(f.unit)}</td><td>${f.asOf === MISSING ? "–" : esc(f.asOf)}</td><td>${esc(f.s.c)}</td><td>${esc(f.s.t)}</td></tr>`).join("") || '<tr><td colspan="7">Không có số liệu khớp bộ lọc. Thử bật “Cả 8 tuần”.</td></tr>';
+    const limit = byId("market-limit");
+    limit.hidden = list.length <= 200;
+    limit.textContent = `Đang hiện 200 / ${fmt(list.length)} dòng. Thu hẹp bộ lọc để xem thêm.`;
+  };
+  renderResults();
+  const search = byId("fq");
+  const updateSearch = () => {
+    m.q = search.value;
+    renderResults();
+  };
+  search.addEventListener("input", event => { if (!event.isComposing) updateSearch(); });
+  search.addEventListener("compositionend", updateSearch);
   bindWeek("wk");
-  byId("allw").addEventListener("change", e => { m.allWeeks = e.target.checked; render(); });
-  byId("fq").addEventListener("input", debounce(e => { m.q = e.target.value; render(); refocus("fq"); }, 250));
-  v.querySelectorAll("[data-kind]").forEach(b => b.addEventListener("click", () => { m.useProfile = false; m.kind = m.kind === b.dataset.kind ? "" : b.dataset.kind; render(); }));
-  v.querySelectorAll("[data-cell]").forEach(td => td.addEventListener("click", () => { const [c, k] = td.dataset.cell.split("|"); const same = m.country === c && m.kind === k; Object.assign(m, {country: same ? "" : c, kind: same ? "" : k, useProfile: false}); render(); }));
-  const fc = byId("fclear"); if (fc) fc.addEventListener("click", () => { Object.assign(m, { country: "", kind: "", q: "", useProfile: false }); render(); });
+  byId("allw").addEventListener("change", event => {
+    m.allWeeks = event.currentTarget.checked;
+    render();
+  });
+  v.querySelectorAll("[data-vdm]").forEach(button => button.addEventListener("click", () => {
+    if (state.dim === button.dataset.vdm) return;
+    state.dim = button.dataset.vdm;
+    render();
+  }));
+  const selectFact = (country, kind) => {
+    Object.assign(m, {country, kind, useProfile: false});
+    render();
+  };
+  v.querySelectorAll("[data-kind]").forEach(button => button.addEventListener("click", () => {
+    const kind = button.dataset.kind;
+    selectFact(m.country, m.kind === kind ? "" : kind);
+  }));
+  v.querySelectorAll("[data-cell]").forEach(cell => cell.addEventListener("click", () => {
+    const [country, kind] = cell.dataset.cell.split("|");
+    if (country === m.country && kind === m.kind) selectFact("", "");
+    else selectFact(country, kind);
+  }));
+  byId("fclear").addEventListener("click", () => {
+    Object.assign(m, {country: "", kind: "", q: "", useProfile: false, allWeeks: false});
+    state.dim = "";
+    render();
+  });
 
 }
 
@@ -830,7 +945,7 @@ function renderMine(v) {
   const profile = (label, values) => `<div class="form-row"><span class="tag">${label}</span>
     <div class="chips">${values}</div></div>`;
   v.innerHTML = `
-    <header class="page"><div><h1>Của tôi</h1><p class="sub">Hồ sơ quan tâm, tin theo dõi và câu hỏi đang chờ.</p></div>${weekSelect("wk")}</header>
+    <header class="page"><div><h1>Tôi</h1><p class="sub">Hồ sơ quan tâm, tin theo dõi và câu hỏi đang chờ.</p></div>${weekSelect("wk")}</header>
     <section class="hero"><div class="panel-head"><div><h2>Từ lần trước bạn xem</h2>
       <p class="lede">Xem cập nhật của các chủ đề bạn đang theo dõi.</p></div>
       <button class="btn primary" data-native="Cập nhật của tôi">Xem cập nhật</button></div></section>
@@ -887,19 +1002,28 @@ function openEntity(id) {
 const median = a => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const MIN_SCORES = [0, 0.3, 0.5, 0.7, 0.9];
 const inStream = (s, x) => (s.st || []).includes(x);
+function filterChoices(id, label, choices, selected) {
+  return `<details class="filter-choices" id="${id}"><summary>${esc(label)} <span data-choice-count>${selected.length || ""}</span></summary>
+    <div class="filter-options" role="group" aria-label="${esc(label)}">${choices.map(([value, text]) =>
+      `<label><input type="checkbox" value="${esc(value)}" ${selected.includes(value) ? "checked" : ""}> ${esc(text)}</label>`
+    ).join("")}</div></details>`;
+}
+
 function renderStories(v) {
   const L = state.list, q = L.q.toLowerCase();
   const countries = [...new Set(S.map(s => s.c))].sort((a, b) => a.localeCompare(b, "vi"));
   const evs = EV_SERIES.map(e => e.code).filter(c => S.some(s => s.e === c));
-  const topics = L.scope ? Object.entries(DATA.topics[L.scope] || {}) : [];
+  const topics = SCOPE_IDS.flatMap(scope => Object.entries(DATA.topics[scope] || {}).map(([id, label]) =>
+    [scope + "|" + id, DATA.scopes[scope] + " · " + label]));
   // Every filter except stream and dimension, so their tabs can show what each choice would give.
-  const pre = S.filter(s => (!L.scope || s.d === L.scope) && (!L.topic || s.tp.includes(L.topic)) && (!L.country || s.c === L.country)
-    && (L.week === "" || s.w === WEEKS[+L.week]) && (!L.ev || s.e === L.ev) && s.sc >= L.minScore
+  const pre = S.filter(s => matchesChoice(L.scope, s.d) && matchesAny(L.topic, s.tp.map(id => s.d + "|" + id)) && matchesChoice(L.country, s.c)
+    && (!L.weekFrom || s.w >= L.weekFrom) && (!L.weekTo || s.w <= L.weekTo) && matchesChoice(L.ev, s.e) && s.sc >= L.minScore
     && (!L.multi || s.n >= 2) && (!L.flagged || s.f) && (!L.followed || s.tp.some(t => state.follows.has(s.d + "|" + t)))
     && (!q || (s.t + " " + s.s + " " + s.c).toLowerCase().includes(q)));
-  const base = pre.filter(s => !L.dm || s.dm === L.dm);
-  const dimCount = x => pre.filter(s => s.dm === x && (!L.stream || inStream(s, L.stream))).length;
-  const rows = base.filter(s => !L.stream || inStream(s, L.stream));
+  const base = pre.filter(s => matchesChoice(L.dm, s.dm));
+  const dimCount = x => pre.filter(s => s.dm === x && matchesAny(L.stream, s.st || [])).length;
+  const rows = base.filter(s => matchesAny(L.stream, s.st || []));
+  const singleStream = L.stream.length === 1 ? L.stream[0] : "";
   // Ranks use the existing ranking score; grouping by stream only changes who is compared with whom.
   const byScore = [...base].sort((a, b) => b.sc - a.sc);
   const overall = new Map(byScore.map((s, i) => [s, i + 1]));
@@ -911,14 +1035,18 @@ function renderStories(v) {
   const per = L.per, pages = Math.max(1, Math.ceil(rows.length / per)); L.page = Math.min(L.page, pages - 1);
   const shown = rows.slice(L.page * per, L.page * per + per);
   const active = [
-    ["stream", L.stream && "Luồng " + STREAM_NAME[L.stream]], ["scope", L.scope && DATA.scopes[L.scope]], ["topic", L.topic && topicLabel(L.scope, L.topic)], ["dm", L.dm && DIM_NAME[L.dm]],
-    ["country", L.country], ["week", L.week !== "" && "Tuần " + wRange(WEEKS[+L.week])], ["ev", L.ev && "Mức " + L.ev],
+    ["stream", L.stream.map(id => STREAM_NAME[id]).join(", ")], ["scope", L.scope.map(id => DATA.scopes[id]).join(", ")],
+    ["topic", L.topic.map(key => topicLabel(...key.split("|"))).join(", ")], ["dm", L.dm.map(id => DIM_NAME[id]).join(", ")],
+    ["country", L.country.join(", ")], ["ev", L.ev.join(", ")],
+    ["weekFrom", L.weekFrom && "Từ tuần " + wRange(L.weekFrom)], ["weekTo", L.weekTo && "Đến tuần " + wRange(L.weekTo)],
     ["minScore", L.minScore && "Điểm ≥ " + fmt(L.minScore, 1)], ["multi", L.multi && "≥ 2 nguồn"], ["flagged", L.flagged && "Tiêu điểm"], ["q", L.q && `“${L.q}”`],
   ].filter(e => e[1]);
-  const opt = (val, cur, label) => `<option value="${val}" ${String(cur) === String(val) ? "selected" : ""}>${esc(label)}</option>`;
+  const opt = (val, cur, label) => `<option value="${esc(String(val))}" ${String(cur) === String(val) ? "selected" : ""}>${esc(label)}</option>`;
+  const rangeSelect = (id, label, value) => `<label class="controls"><span>${label}</span><select id="${id}">
+    ${opt("", value, "Không giới hạn")}${[...new Set([...WEEKS, ...(value ? [value] : [])])].sort().map(week => opt(week, value, wRange(week))).join("")}</select></label>`;
   const streamTab = x => {
     const k = scoreOf(x);
-    return `<button class="st-tab" style="--sc:${STREAM_COLOR[x]}" data-lstream="${x}" aria-pressed="${L.stream === x}" data-tip="${esc(STREAM_DESC[x])}">
+    return `<button class="st-tab" style="--sc:${STREAM_COLOR[x]}" data-lstream="${x}" aria-pressed="${L.stream.includes(x)}" data-tip="${esc(STREAM_DESC[x])}">
       <span class="st-name"><i></i>${esc(STREAM_NAME[x])}</span><b>${fmt(k.n)}</b>
       <span class="st-sub">${k.n ? `cao nhất ${fmt(k.top, 2)} · trung vị ${fmt(k.med, 2)}` : "không có tin khớp"}</span>
       <span class="st-meter"><i style="width:${base.length ? (100 * k.n / base.length).toFixed(1) : 0}%"></i></span></button>`;
@@ -929,7 +1057,7 @@ function renderStories(v) {
       <span>${best ? `#${best[1]} ${esc(STREAM_NAME[best[0]])}` : "chưa có luồng"}</span><span>hạng chung #${overall.get(s)}</span></span>`;
   };
   const storyCard = s => `<button class="story ranked${L.compact ? " compact" : ""}" data-story="${esc(s.id)}|${s.w}">
-    <span class="rk">#${L.stream ? streamRank[L.stream].get(s) : overall.get(s)}</span>
+    <span class="rk">#${singleStream ? streamRank[singleStream].get(s) : overall.get(s)}</span>
     <span class="body"><span class="meta"><span class="pill info">${esc(SCOPE_SHORT[s.d])}</span>${streamPills(s)}${esc(DIM_NAME[s.dm] || "Chưa gắn chiều")} · ${esc(s.c)} · Tuần ${wLabel(s.w)} · ${esc(s.e)} · ${s.n} nguồn độc lập${s.f ? ' <span class="pill warn">Tiêu điểm</span>' : ""}</span><h3>${esc(s.t)}</h3><p>${esc(s.s)}</p></span>
     ${scoreCell(s)}</button>`;
   const rankCol = x => {
@@ -950,21 +1078,21 @@ function renderStories(v) {
     <div class="seg-switch" role="group" aria-label="Cách xem"><button data-view="list" aria-pressed="${L.view === "list"}">Danh sách</button><button data-view="rank" aria-pressed="${L.view === "rank"}">Xếp hạng theo luồng</button></div></header>
   <div class="tabs" role="tablist"><button class="tab" role="tab" id="tab-all" aria-selected="${!L.followed}">Tất cả tin</button><button class="tab" role="tab" id="tab-fol" aria-selected="${L.followed}">Chủ đề tôi theo dõi (${state.follows.size})</button></div>
   <div class="stream-tabs" role="group" aria-label="Lọc theo luồng tin">
-    <button class="st-tab" data-lstream="" aria-pressed="${!L.stream}"><span class="st-name"><i></i>Cả 4 luồng</span><b>${fmt(base.length)}</b><span class="st-sub">tin khớp bộ lọc</span><span class="st-meter"><i style="width:${base.length ? 100 : 0}%"></i></span></button>
+    <button class="st-tab" data-lstream="" aria-pressed="${!L.stream.length}"><span class="st-name"><i></i>Cả 4 luồng</span><b>${fmt(base.length)}</b><span class="st-sub">tin khớp bộ lọc</span><span class="st-meter"><i style="width:${base.length ? 100 : 0}%"></i></span></button>
     ${STREAM_IDS.map(streamTab).join("")}</div>
   <section class="panel">
     <div class="fbar">
       <div class="frow"><input type="search" id="q" placeholder="Tìm tiêu đề, tóm tắt, quốc gia…" value="${esc(L.q)}" aria-label="Tìm tin">
         ${L.view === "list" ? `<label class="frow"><span class="tag">Sắp xếp</span><select id="f-sort" aria-label="Sắp xếp">${opt("score", L.sort, "Điểm cao nhất")}${opt("new", L.sort, "Mới nhất")}${opt("src", L.sort, "Nhiều nguồn nhất")}${opt("flag", L.sort, "Tiêu điểm trước")}</select></label>` : ""}</div>
-      <div class="frow dim-row" role="group" aria-label="Chiều thông tin"><span class="tag">Chiều</span><button class="chip" data-dm="" aria-pressed="${!L.dm}">Mọi chiều thông tin</button>${Object.keys(DIM_NAME).map(x => `<button class="chip" data-dm="${x}" aria-pressed="${L.dm === x}">${esc(DIM_NAME[x])}<b>${fmt(dimCount(x))}</b></button>`).join("")}</div>
+      <div class="frow dim-row" role="group" aria-label="Chiều thông tin"><span class="tag">Chiều</span><button class="chip" data-dm="" aria-pressed="${!L.dm.length}">Mọi chiều thông tin</button>${Object.keys(DIM_NAME).map(x => `<button class="chip" data-dm="${x}" aria-pressed="${L.dm.includes(x)}">${esc(DIM_NAME[x])}<b>${fmt(dimCount(x))}</b></button>`).join("")}</div>
       <div class="frow"><span class="tag">Lọc</span>
-        <select id="f-scope" aria-label="Scope"><option value="">Mọi scope</option>${SCOPE_IDS.map(d => opt(d, L.scope, DATA.scopes[d])).join("")}</select>
-        <select id="f-topic" aria-label="Chủ đề" ${L.scope ? "" : 'disabled title="Chọn scope trước"'}><option value="">${L.scope ? "Mọi chủ đề" : "Chủ đề (chọn scope trước)"}</option>${topics.map(([id, name]) => opt(id, L.topic, name)).join("")}</select>
-        <select id="f-country" aria-label="Quốc gia"><option value="">Mọi quốc gia</option>${countries.map(c => opt(c, L.country, c)).join("")}</select>
-        <select id="f-week" aria-label="Tuần"><option value="">Mọi tuần</option>${WEEKS.map((w, i) => opt(i, L.week, wRange(w))).join("")}</select>
-        <select id="f-ev" aria-label="Mức bằng chứng"><option value="">Mọi mức bằng chứng</option>${evs.map(c => opt(c, L.ev, EV_SERIES.find(e => e.code === c).name)).join("")}</select>
+        ${filterChoices("f-scope", "Scope", SCOPE_IDS.map(id => [id, DATA.scopes[id]]), L.scope)}
+        ${filterChoices("f-topic", "Chủ đề", topics, L.topic)}
+        ${filterChoices("f-country", "Quốc gia", countries.map(country => [country, country]), L.country)}
+        ${filterChoices("f-ev", "Mức bằng chứng", evs.map(code => [code, EV_SERIES.find(e => e.code === code).name]), L.ev)}
+        ${rangeSelect("f-week-from", "Từ tuần", L.weekFrom)}${rangeSelect("f-week-to", "Đến tuần", L.weekTo)}
         <select id="f-min" aria-label="Điểm tối thiểu">${MIN_SCORES.map(m => opt(m, L.minScore, m ? "Điểm ≥ " + fmt(m, 1) : "Mọi điểm")).join("")}</select>
-        <button class="chip" id="f-multi" aria-pressed="${L.multi}">≥ 2 nguồn</button><button class="chip" id="f-flag" aria-pressed="${L.flagged}">Tiêu điểm</button></div>
+        <button class="chip" id="f-multi" aria-pressed="${L.multi}">≥ 2 nguồn</button><button class="chip" id="f-flag" aria-pressed="${L.flagged}">Tiêu điểm</button><button class="btn" id="f-apply">Áp dụng bộ lọc</button></div>
       <div class="frow"><span class="tag">Hiển thị</span>
         ${L.view === "list"
           ? `<select id="f-per" aria-label="Số tin mỗi trang">${[15, 30, 50].map(n => opt(n, L.per, n + " tin mỗi trang")).join("")}</select><button class="chip" id="f-compact" aria-pressed="${L.compact}">Ẩn tóm tắt</button>`
@@ -973,54 +1101,105 @@ function renderStories(v) {
     </div>
     ${L.followed && !state.follows.size ? '<div class="empty">Bạn chưa theo dõi chủ đề nào. Mở một chủ đề ở Tổng quan hoặc Xu hướng rồi bấm “Theo dõi”.</div>'
       : L.view === "rank" ? `${insight(rankNote, "Vì sao xếp theo luồng")}
-        <div class="rank-grid${L.stream ? " one" : ""}">${STREAM_IDS.filter(x => !L.stream || x === L.stream).map(rankCol).join("")}</div>
+        <div class="rank-grid${singleStream ? " one" : ""}">${STREAM_IDS.filter(x => matchesChoice(L.stream, x)).map(rankCol).join("")}</div>
         <p class="disclaimer">Điểm là điểm xếp hạng hiện có của tin (0–1), không đổi công thức. Tin có bài từ hai luồng xuất hiện ở cả hai cột. “Hạng chung” là thứ hạng trong mọi luồng với cùng bộ lọc.</p>`
-      : `<div class="pager"><span>${fmt(rows.length)} tin · số # là hạng theo điểm ${L.stream ? "trong luồng " + esc(STREAM_NAME[L.stream]) : "chung"}</span>${L.stream ? `<button class="link" data-stream="${L.stream}">Xem phễu lọc của luồng ${esc(STREAM_NAME[L.stream])}</button>` : ""}</div>
+      : `<div class="pager"><span>${fmt(rows.length)} tin · số # là hạng theo điểm ${singleStream ? "trong luồng " + esc(STREAM_NAME[singleStream]) : "chung"}</span>${singleStream ? `<button class="link" data-stream="${singleStream}">Xem phễu lọc của luồng ${esc(STREAM_NAME[singleStream])}</button>` : ""}</div>
         <div class="list">${shown.map(storyCard).join("") || '<div class="empty">Không có tin khớp bộ lọc.</div>'}</div>
         <div class="pager"><button class="btn" id="pg-prev" ${L.page === 0 ? "disabled" : ""}>Trang trước</button><span>Trang ${L.page + 1} / ${pages}</span><button class="btn" id="pg-next" ${L.page >= pages - 1 ? "disabled" : ""}>Trang sau</button></div>`}
   </section>${NOTICE}`;
   const set = (k, val) => { L[k] = val; L.page = 0; render(); };
   const keep = (k, val) => { store.set("list-" + k, val); set(k, val); };
   const on = (id, ev, fn) => { const n = byId(id); if (n) n.addEventListener(ev, fn); };
-  on("q", "input", debounce(e => { set("q", e.target.value); refocus("q"); }, 250));
-  on("f-scope", "change", e => { L.topic = ""; set("scope", e.target.value); });
-  on("f-topic", "change", e => set("topic", e.target.value));
-  on("f-country", "change", e => set("country", e.target.value));
-  on("f-week", "change", e => set("week", e.target.value));
-  on("f-ev", "change", e => set("ev", e.target.value));
-  on("f-min", "change", e => set("minScore", +e.target.value));
-  on("f-sort", "change", e => set("sort", e.target.value));
+  const checked = id => [...byId(id).querySelectorAll("input:checked")].map(input => input.value);
+  const pressed = key => [...v.querySelectorAll(`[data-${key}][aria-pressed="true"]`)].map(button => button.dataset[key]).filter(Boolean);
+  const apply = () => {
+    const filters = {
+      q: byId("q").value.trim(), scope: checked("f-scope"), topic: checked("f-topic"),
+      country: checked("f-country"), weekFrom: byId("f-week-from").value, weekTo: byId("f-week-to").value, ev: checked("f-ev"),
+      minScore: Number(byId("f-min").value), sort: byId("f-sort")?.value ?? L.sort,
+      multi: byId("f-multi").getAttribute("aria-pressed") === "true",
+      flagged: byId("f-flag").getAttribute("aria-pressed") === "true",
+      dm: pressed("dm"), stream: pressed("lstream"),
+    };
+    if (Object.entries(filters).every(([key, value]) => Array.isArray(value)
+      ? value.length === L[key].length && value.every(item => L[key].includes(item))
+      : L[key] === value)) return;
+    Object.assign(L, filters, {page: 0});
+    render();
+  };
+  on("f-apply", "click", apply);
+  on("q", "keydown", event => { if (event.key === "Enter" && !event.isComposing) apply(); });
+  for (const id of ["f-scope", "f-topic", "f-country", "f-ev"]) {
+    on(id, "change", () => { byId(id).querySelector("[data-choice-count]").textContent = checked(id).length || ""; });
+  }
+  v.querySelectorAll(".filter-choices").forEach(group => group.addEventListener("toggle", () => {
+    if (group.open) v.querySelectorAll(".filter-choices[open]").forEach(other => { if (other !== group) other.open = false; });
+  }));
+  const weekFrom = byId("f-week-from"), weekTo = byId("f-week-to");
+  for (const input of [weekFrom, weekTo]) {
+    input.addEventListener("change", () => {
+      if (!weekFrom.value || !weekTo.value || weekFrom.value <= weekTo.value) return;
+      (input === weekFrom ? weekTo : weekFrom).value = input.value;
+    });
+  }
   on("f-per", "change", e => keep("per", +e.target.value));
   on("f-top", "change", e => keep("top", +e.target.value));
   on("f-compact", "click", () => keep("compact", !L.compact));
-  on("f-multi", "click", () => set("multi", !L.multi));
-  on("f-flag", "click", () => set("flagged", !L.flagged));
+  for (const id of ["f-multi", "f-flag"]) {
+    on(id, "click", event => {
+      const button = event.currentTarget;
+      button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") !== "true");
+    });
+  }
   on("tab-all", "click", () => set("followed", false));
   on("tab-fol", "click", () => set("followed", true));
   on("f-clear", "click", () => { Object.assign(L, LIST_RESET, { followed: L.followed }); render(); });
   v.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => keep("view", b.dataset.view)));
-  v.querySelectorAll("[data-dm]").forEach(b => b.addEventListener("click", () => set("dm", b.dataset.dm)));
-  v.querySelectorAll("[data-lstream]").forEach(b => b.addEventListener("click", () => set("stream", b.dataset.lstream)));
-  v.querySelectorAll("[data-unset]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.unset; if (k === "scope") L.topic = ""; set(k, LIST_RESET[k]); }));
-  v.querySelectorAll("[data-seeall]").forEach(b => b.addEventListener("click", () => { Object.assign(L, { stream: b.dataset.seeall, sort: "score" }); keep("view", "list"); root.scrollIntoView({block: "start"}); }));
+  for (const key of ["dm", "lstream"]) {
+    const buttons = v.querySelectorAll(`[data-${key}]`);
+    buttons.forEach(button => button.addEventListener("click", () => {
+      const chosen = toggleChoice(pressed(key), button.dataset[key]);
+      buttons.forEach(item => item.setAttribute("aria-pressed", item.dataset[key] ? chosen.includes(item.dataset[key]) : !chosen.length));
+    }));
+  }
+  v.querySelectorAll("[data-unset]").forEach(b => b.addEventListener("click", () => { const key = b.dataset.unset; set(key, LIST_RESET[key]); }));
+  v.querySelectorAll("[data-seeall]").forEach(b => b.addEventListener("click", () => { Object.assign(L, { stream: [b.dataset.seeall], sort: "score" }); keep("view", "list"); root.scrollIntoView({block: "start"}); }));
   on("pg-prev", "click", () => { L.page--; render(); root.scrollIntoView({block: "start"}); });
   on("pg-next", "click", () => { L.page++; render(); root.scrollIntoView({block: "start"}); });
 }
 
 function renderChat(v) {
-  renderNativeHeader(v, { route: "hoi-dap", title: "Hỏi đáp", sub: "Đang mở…" });
+  renderNativeHeader(v, { route: "hoi-dap", title: "Trợ lý", sub: "Đang mở…" });
 }
 
 function renderReports(v) {
+  if (!data.reportWeeks) {
+    v.innerHTML = '<header class="page"><h1>Báo cáo</h1></header>';
+    return;
+  }
+  const reportWeek = data.reportWeek;
+  const summaryWeek = reportWeek || data.currentSummaryWeek;
+  const summaryIndex = WEEKS.indexOf(summaryWeek);
   v.innerHTML = `
-  <header class="page"><div><h1>Báo cáo</h1><p class="sub">Kỳ đã xuất bản, trạng thái từng scope, Excel và email hằng tuần.</p></div></header>
-  ${richBrief(state.week)}<div class="controls"><button class="btn" data-native="Báo cáo" data-report-week="${WEEKS[state.week]}">Mở báo cáo và tải tệp</button><button class="btn" data-native="Bản tổng hợp">Bản tổng hợp</button></div>
-  <section class="panel"><h2>Các kỳ</h2><div class="tablebox"><table class="data"><thead><tr><th>Tuần</th>${SCOPE_IDS.map(d => `<th>${esc(SCOPE_SHORT[d])}</th>`).join("")}<th>Tổng</th><th></th></tr></thead><tbody>
-  ${WEEKS.map((w, i) => i).reverse().map(i => `<tr class="click" data-week="${i}" ${i === state.week ? 'style="outline:2px solid var(--fg);outline-offset:-2px"' : ""}><td><strong>${wRange(WEEKS[i])}</strong></td>${SCOPE_IDS.map(d => { const n = total(i, d); const held = HELD[d] && i === WEEKS.length - 1; return `<td>${n} ${held ? '<span class="pill warn">Giữ</span>' : n >= MIN_WEEK ? '<span class="pill ok">Đủ</span>' : n ? '<span class="pill plain">Ít</span>' : ""}</td>`; }).join("")}<td>${total(i)}</td><td><button class="btn" data-native="Báo cáo" data-report-week="${WEEKS[i]}">Tải Excel</button></td></tr>`).join("")}
+  <header class="page"><div><h1>Báo cáo</h1><p class="sub">Kỳ đã xuất bản, trạng thái từng scope, Excel và email hằng tuần.</p></div>
+    <label class="controls"><span class="tag">Kỳ báo cáo</span><select id="wk-rep">${data.reportWeeks.map(week =>
+      `<option value="${esc(week)}" ${week === reportWeek ? "selected" : ""}>${week ? wRange(week) : "Kỳ hiện hành"}</option>`
+    ).join("")}</select></label></header>
+  ${summaryIndex >= 0 ? richBrief(summaryIndex) : ""}
+  <div class="controls"><button class="btn" id="report-download">Đến phần tải Excel</button><button class="btn" data-native="Bản tổng hợp">Bản tổng hợp</button></div>
+  <section class="panel"><h2>Các kỳ gần đây</h2><div class="tablebox"><table class="data"><thead><tr><th>Tuần</th>${SCOPE_IDS.map(d => `<th>${esc(SCOPE_SHORT[d])}</th>`).join("")}<th>Tổng</th></tr></thead><tbody>
+  ${WEEKS.map((w, i) => i).reverse().map(i => `<tr ${i === summaryIndex ? 'style="outline:2px solid var(--fg);outline-offset:-2px"' : ""}><td><strong>${wRange(WEEKS[i])}</strong></td>${SCOPE_IDS.map(d => { const n = total(i, d); const held = HELD[d] && i === WEEKS.length - 1; return `<td>${n} ${held ? '<span class="pill warn">Giữ</span>' : n >= MIN_WEEK ? '<span class="pill ok">Đủ</span>' : n ? '<span class="pill plain">Ít</span>' : ""}</td>`; }).join("")}<td>${total(i)}</td></tr>`).join("")}
   </tbody></table></div><p class="disclaimer">“Đủ”: từ ${MIN_WEEK} tin trở lên. “Ít”: dưới ${MIN_WEEK} tin, không dùng để so sánh tỷ trọng.</p></section>`;
-  v.querySelectorAll("tr[data-week]").forEach(tr => tr.addEventListener("click", event => { if (event.target.closest("[data-native]")) return; state.week = +tr.dataset.week; render(); byId("rep").scrollIntoView({ block: "start" }); }));
-  bindWeek("wk-rep");
-  byId("rb-copy").addEventListener("click", async e => {
+  byId("wk-rep").addEventListener("change", event => {
+    const select = event.currentTarget;
+    if (select.value === reportWeek || pendingTimer) return;
+    select.disabled = true;
+    openNative("Báo cáo", {week: select.value});
+  });
+  byId("report-download").addEventListener("click", () => {
+    document.querySelector(".st-key-section-report-download")?.scrollIntoView({block: "start"});
+  });
+  byId("rb-copy")?.addEventListener("click", async e => {
     const text = byId("rb-body").innerText.replace(/\n{3,}/g, "\n\n");
     const b = e.currentTarget;
     try { await navigator.clipboard.writeText(text); b.textContent = "Đã sao chép"; }
@@ -1078,7 +1257,7 @@ function richBrief(wi) {
   const pct = k => fmt(100 * k / Math.max(1, n));
   const scopeState = SCOPE_IDS.map(d => { const k = total(wi, d); return `${esc(SCOPE_SHORT[d])} ${k}${HELD[d] && wi === WEEKS.length - 1 ? " (giữ)" : k < MIN_WEEK ? " (ít)" : ""}`; }).join(" · ");
   return `<section class="panel" id="rep"><div class="panel-head"><div><h2>Bản tóm tắt kỳ · Tuần ${wRange(WEEKS[wi])}</h2><p class="lede">Bản đi kèm email hằng tuần. Nhận định do LLM tổng hợp từ tin đã xuất bản và đã kiểm chứng từng câu; số liệu bên dưới tính bằng quy tắc. Mỗi mục bấm được để mở nguồn.</p></div>
-    <div class="controls">${weekSelect("wk-rep")}<button class="btn primary" id="rb-copy">Sao chép bản tóm tắt</button></div></div>
+    <div class="controls"><button class="btn primary" id="rb-copy">Sao chép bản tóm tắt</button></div></div>
     <div id="rb-body" style="display:grid;gap:14px">
     ${readingBox(wi, true)}
     ${heroBox(wi)}
@@ -1096,11 +1275,18 @@ function richBrief(wi) {
 
 // Collection funnel and published source coverage.
 function renderStreams(v) {
-  const sel = state.stream, sc = state.streamScope;
+  const streams = state.stream, scopes = state.streamScope;
+  const sel = streams.length === 1 ? streams[0] : "";
+  const ids = STREAM_IDS.filter(id => matchesChoice(streams, id));
+  const sc = scopes.map(id => DATA.scopes[id]).join(", ");
+  const scopeIds = SCOPE_IDS.filter(id => matchesChoice(scopes, id));
   const C = STREAMS.collection, F = STREAMS.filter, R = STREAMS.reasons, SF = STREAMS.scope_filter;
   const sumv = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
-  const pubRows = x => S.filter(s => (s.st || []).includes(x) && (!sc || s.d === sc));
-  const scopeStatus = (x, k) => sc ? ((SF[x] || {})[sc] || {})[k] || 0 : (F[x] || {})[k] || 0;
+  const pubRows = x => S.filter(s => inStream(s, x) && matchesChoice(scopes, s.d));
+  const scopeStatus = (x, k) => scopes.length
+    ? Object.entries(STREAMS.filter_by_scopes[x] || {}).reduce((total, [key, counts]) =>
+      total + (matchesAny(scopes, key.split("|")) ? counts[k] || 0 : 0), 0)
+    : (F[x] || {})[k] || 0;
   const passed = x => scopeStatus(x, "candidate") + scopeStatus(x, "review");
   const errs = x => sumv(STREAMS.errors[x]);
   const gateWeeks = Math.ceil(STREAMS.gate.window / 7);
@@ -1108,9 +1294,9 @@ function renderStreams(v) {
   const gateCount = (d, x) => S.filter(s => s.d === d && (s.st || []).includes(x) && win.includes(s.w)).length;
   const card = x => {
     const c = C[x] || {}, pub = pubRows(x).length;
-    return `<button class="kpi" data-pick="${x}" style="${sel === x ? "border-color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)" : ""}">
+    return `<button class="kpi" data-pick="${x}" aria-pressed="${streams.includes(x)}">
       <span class="label">${esc(STREAM_NAME[x])} ${errs(x) ? `<span class="pill warn">${errs(x)} nguồn lỗi</span>` : '<span class="pill ok">Ổn</span>'}</span>
-      <span class="value">${fmt(pub)}</span><span class="delta">tin đã xuất bản${sc ? " · " + esc(SCOPE_SHORT[sc]) : ""}</span>
+      <span class="value">${fmt(pub)}</span><span class="delta">tin đã xuất bản${sc ? " · " + esc(sc) : ""}</span>
       <span class="delta">${esc(STREAM_DESC[x])} · ${STREAMS.enabled[x] || 0} nguồn bật</span>
       <span class="delta">${fmt(c.discovered)} link → ${fmt(STREAMS.raw[x])} bài lưu → ${fmt(passed(x))} qua bộ lọc → ${fmt(STREAMS.processed[x])} xử lý AI</span></button>`;
   };
@@ -1120,7 +1306,7 @@ function renderStreams(v) {
       { label: "Link tìm thấy", v: c.discovered, unit: "link", note: "Số lượt tìm thấy link trong lần thu thập gần nhất.", drops: [["Quá cũ", c.too_old], ["Quá ngắn", c.too_short], ["Lạc đề theo từ khóa", c.off_topic]] },
       { label: "Đã tải nội dung", v: c.fetched, unit: "lần tải", drops: [["Lỗi tải", c.failed]] },
       { label: "Bài đã lưu", v: STREAMS.raw[x], unit: "bài", note: "Bài duy nhất trong kho, sau khi bỏ trùng." },
-      { label: "Qua bộ lọc phạm vi", v: passed(x), unit: "bài", note: sc ? `Theo scope ${DATA.scopes[sc]}.` : "Ứng viên cộng cần xem xét, mọi scope.", drops: [["Bị loại", scopeStatus(x, "excluded")]], split: [["Ứng viên", scopeStatus(x, "candidate")], ["Cần xem xét", scopeStatus(x, "review")]] },
+      { label: "Qua bộ lọc phạm vi", v: passed(x), unit: "bài", note: sc ? `Theo scope ${sc}.` : "Ứng viên cộng cần xem xét, mọi scope.", drops: [["Bị loại", scopeStatus(x, "excluded")]], split: [["Ứng viên", scopeStatus(x, "candidate")], ["Cần xem xét", scopeStatus(x, "review")]] },
       { label: "Đã xử lý AI", v: STREAMS.processed[x], unit: "bài", note: "Gộp tin, tóm tắt và kiểm chứng; mọi scope." },
       { label: "Tin đã xuất bản", v: pubRows(x).length, unit: "tin", note: "Tin qua publish gate có ít nhất một bài từ luồng này." },
     ];
@@ -1135,22 +1321,21 @@ function renderStreams(v) {
     }).join("")}</div>`;
   };
   const reasons = x => { const r = Object.entries(R[x] || {}).sort((a, b) => b[1] - a[1]), m = Math.max(1, ...r.map(e => e[1])); return `<div class="bars">${r.map(([k, n]) => `<div class="bar" style="grid-template-columns:200px minmax(0,1fr) 60px"><span>${esc(REASON[k] || k)}</span><span class="track"><i style="width:${(100 * n / m).toFixed(1)}%;${/candidate/.test(k) ? "background:var(--up)" : /no_market/.test(k) ? "background:var(--base-dot)" : ""}"></i></span><span class="v">${fmt(n)}</span></div>`).join("")}</div>`; };
-  const ids = sel ? [sel] : STREAM_IDS;
   v.innerHTML = `
   <header class="page"><div><h1>Luồng thông tin</h1><p class="sub">Mỗi luồng thu được bao nhiêu, bị lọc ở bước nào, vì lý do gì, và còn lại bao nhiêu tin xuất bản.</p></div>
-    <label class="controls"><span class="tag">Scope</span><select id="ss"><option value="">Mọi scope</option>${SCOPE_IDS.map(d => `<option value="${d}" ${sc === d ? "selected" : ""}>${esc(DATA.scopes[d])}</option>`).join("")}</select></label></header>
+    <div class="chips" role="group" aria-label="Scope"><button class="chip" data-stream-scope="" aria-pressed="${!scopes.length}">Mọi scope</button>${SCOPE_IDS.map(id => `<button class="chip" data-stream-scope="${esc(id)}" aria-pressed="${scopes.includes(id)}">${esc(DATA.scopes[id])}</button>`).join("")}</div></header>
   <div class="kpis">${STREAM_IDS.map(card).join("")}</div>
   ${data.fixture ? "" : `<div class="controls"><button class="btn" data-native="Thu thập dữ liệu">Thu thập dữ liệu</button><button class="btn" data-native="Kho bài đã cào">Kho bài đã cào</button><button class="btn" data-native="Kiểm tra xuất bản">Kiểm tra xuất bản</button></div>`}
-  <section class="panel"><div class="panel-head"><div><h2>${sel ? "Phễu lọc · " + esc(STREAM_NAME[sel]) : "Phễu lọc của 4 luồng"}</h2><p class="lede">Độ dài thanh theo thang log để thấy được cả bước nhỏ. Số trong ngoặc: phần còn lại so với bước trước. Các bước đếm khác đơn vị (link, bài, tin) nên chỉ dùng để so tương đối.</p></div>
-    <div class="chips"><button class="chip" data-pick="" aria-pressed="${!sel}">Cả 4 luồng</button>${STREAM_IDS.map(x => `<button class="chip" data-pick="${x}" aria-pressed="${sel === x}">${esc(STREAM_NAME[x])}</button>`).join("")}</div></div>
+  <section class="panel"><div class="panel-head"><div><h2>${sel ? "Phễu lọc · " + esc(STREAM_NAME[sel]) : "Phễu lọc của " + ids.length + " luồng"}</h2><p class="lede">Độ dài thanh theo thang log để thấy được cả bước nhỏ. Số trong ngoặc: phần còn lại so với bước trước. Các bước đếm khác đơn vị (link, bài, tin) nên chỉ dùng để so tương đối.</p></div>
+    <div class="chips" role="group" aria-label="Luồng"><button class="chip" data-pick="" aria-pressed="${!streams.length}">Cả 4 luồng</button>${STREAM_IDS.map(x => `<button class="chip" data-pick="${x}" aria-pressed="${streams.includes(x)}">${esc(STREAM_NAME[x])}</button>`).join("")}</div></div>
     <div class="${sel ? "" : "grid2"}">${ids.map(x => `<div style="display:grid;gap:10px;min-width:0">${sel ? "" : `<h3 style="margin:0;font-size:15px">${esc(STREAM_NAME[x])}</h3>`}${funnel(x)}</div>`).join("")}</div>
     ${sel ? `<div class="controls"><button class="btn" data-liststream="${sel}">Xem ${pubRows(sel).length} tin của luồng này</button></div>` : ""}
     ${insight(sel ? (() => { const c = C[sel] || {}, drops = [["quá cũ", c.too_old], ["lạc đề theo từ khóa", c.off_topic], ["quá ngắn", c.too_short]].sort((a, b) => b[1] - a[1]); const rs = Object.entries(R[sel] || {}).filter(([k]) => !/candidate/.test(k)).sort((a, b) => b[1] - a[1])[0];
-        return `Từ ${fmt(c.discovered)} link, luồng ${STREAM_NAME[sel]} giữ lại ${fmt(STREAMS.raw[sel])} bài và cho ra ${fmt(pubRows(sel).length)} tin xuất bản${sc ? " ở " + DATA.scopes[sc] : ""}, tức khoảng ${fmt(pc(pubRows(sel).length, c.discovered), 2)}% số link. Bước lọc mạnh nhất lúc thu thập là ${drops[0][0]} (${fmt(drops[0][1])} link). ${rs ? `Ở bộ lọc phạm vi, lý do phổ biến nhất là “${REASON[rs[0]] || rs[0]}” (${fmt(rs[1])} bài).` : ""} ${errs(sel) ? `Lượt gần nhất có ${errs(sel)} nguồn lỗi.` : ""}`; })()
-      : (() => { const y = STREAM_IDS.map(x => [x, pc(pubRows(x).length, (C[x] || {}).discovered || 1)]).sort((a, b) => b[1] - a[1]); const big = STREAM_IDS.map(x => [x, pubRows(x).length]).sort((a, b) => b[1] - a[1]);
-        return `${STREAM_NAME[big[0][0]]} cho nhiều tin xuất bản nhất (${big[0][1]} tin), ${STREAM_NAME[big[3][0]]} ít nhất (${big[3][1]} tin). Tính theo hiệu suất từ link đến tin, ${STREAM_NAME[y[0][0]]} cao nhất (${fmt(y[0][1], 2)}%) và ${STREAM_NAME[y[3][0]]} thấp nhất (${fmt(y[3][1], 2)}%). Luồng có hiệu suất thấp tốn nhiều lượt tải cho ít tin, nhưng vẫn có thể là luồng duy nhất cho một scope.`; })())}</section>
-  <section class="panel"><div><h2>Nhóm nguồn đưa tin đầu tiên</h2><p class="lede">Với mỗi tin, nhóm nguồn có bài đăng sớm nhất theo trail. ${sc ? esc(DATA.scopes[sc]) : "Mọi scope"}.</p></div>
-    ${(() => { const rows = S.filter(s => (!sc || s.d === sc) && (s.rl || []).length), first = {}; rows.forEach(s => first[s.rl[0]] = (first[s.rl[0]] || 0) + 1);
+        return `Từ ${fmt(c.discovered)} link, luồng ${STREAM_NAME[sel]} giữ lại ${fmt(STREAMS.raw[sel])} bài và cho ra ${fmt(pubRows(sel).length)} tin xuất bản${sc ? " ở " + sc : ""}, tức khoảng ${fmt(pc(pubRows(sel).length, c.discovered), 2)}% số link. Bước lọc mạnh nhất lúc thu thập là ${drops[0][0]} (${fmt(drops[0][1])} link). ${rs ? `Ở bộ lọc phạm vi, lý do phổ biến nhất là “${REASON[rs[0]] || rs[0]}” (${fmt(rs[1])} bài).` : ""} ${errs(sel) ? `Lượt gần nhất có ${errs(sel)} nguồn lỗi.` : ""}`; })()
+      : (() => { const y = ids.map(x => [x, pc(pubRows(x).length, (C[x] || {}).discovered || 1)]).sort((a, b) => b[1] - a[1]); const big = ids.map(x => [x, pubRows(x).length]).sort((a, b) => b[1] - a[1]);
+        return `${STREAM_NAME[big[0][0]]} cho nhiều tin xuất bản nhất (${big[0][1]} tin), ${STREAM_NAME[big.at(-1)[0]]} ít nhất (${big.at(-1)[1]} tin). Tính theo hiệu suất từ link đến tin, ${STREAM_NAME[y[0][0]]} cao nhất (${fmt(y[0][1], 2)}%) và ${STREAM_NAME[y.at(-1)[0]]} thấp nhất (${fmt(y.at(-1)[1], 2)}%). Luồng có hiệu suất thấp tốn nhiều lượt tải cho ít tin, nhưng vẫn có thể là luồng duy nhất cho một scope.`; })())}</section>
+  <section class="panel"><div><h2>Nhóm nguồn đưa tin đầu tiên</h2><p class="lede">Với mỗi tin, nhóm nguồn có bài đăng sớm nhất theo trail. ${sc ? esc(sc) : "Mọi scope"}.</p></div>
+    ${(() => { const rows = S.filter(s => matchesChoice(scopes, s.d) && matchesAny(streams, s.st || []) && (s.rl || []).length), first = {}; rows.forEach(s => first[s.rl[0]] = (first[s.rl[0]] || 0) + 1);
       const paths = {}; rows.forEach(s => { const p = s.rl.filter((r, i) => r !== s.rl[i - 1]).map(r => ROLE[r] || r).join(" → "); paths[p] = (paths[p] || 0) + 1; });
       const fe = Object.entries(first).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...fe.map(e => e[1])), pe = Object.entries(paths).sort((a, b) => b[1] - a[1]).slice(0, 5);
       return `<div class="grid2"><div class="bars">${fe.map(([r, k]) => `<div class="bar" style="grid-template-columns:180px minmax(0,1fr) 60px"><span>${esc(ROLE[r] || r)}</span><span class="track"><i style="width:${(100 * k / mx).toFixed(1)}%"></i></span><span class="v">${k}</span></div>`).join("")}</div>
@@ -1160,44 +1345,44 @@ function renderStreams(v) {
     <section class="panel"><div><h2>Lý do lọc${sel ? " · " + esc(STREAM_NAME[sel]) : ""}</h2><p class="lede">Nhãn của bộ lọc phạm vi trên bài đã lưu, mọi scope. Xanh: được giữ. Xám: chờ xem xét. Đậm: bị loại.</p></div>
       ${ids.map(x => `${sel ? "" : `<h4 style="margin:4px 0 0;font-size:13px;color:var(--muted)">${esc(STREAM_NAME[x])}</h4>`}${reasons(x)}`).join("")}</section>
     <section class="panel"><div><h2>Bộ lọc phạm vi theo scope</h2><p class="lede">Bài đã lưu: ứng viên / cần xem xét / bị loại, theo từng scope.</p></div>
-      <div class="scroll"><table class="data" style="min-width:420px"><thead><tr><th>Luồng</th>${SCOPE_IDS.map(d => `<th>${esc(SCOPE_SHORT[d])}</th>`).join("")}</tr></thead><tbody>
-      ${ids.map(x => `<tr><td><strong>${esc(STREAM_NAME[x])}</strong></td>${SCOPE_IDS.map(d => { const f = (SF[x] || {})[d] || {}; return `<td><span class="up">${fmt(f.candidate || 0)}</span> / ${fmt(f.review || 0)} / <span style="color:var(--muted)">${fmt(f.excluded || 0)}</span></td>`; }).join("")}</tr>`).join("")}
+      <div class="scroll"><table class="data" style="min-width:420px"><thead><tr><th>Luồng</th>${scopeIds.map(d => `<th>${esc(SCOPE_SHORT[d])}</th>`).join("")}</tr></thead><tbody>
+      ${ids.map(x => `<tr><td><strong>${esc(STREAM_NAME[x])}</strong></td>${scopeIds.map(d => { const f = (SF[x] || {})[d] || {}; return `<td><span class="up">${fmt(f.candidate || 0)}</span> / ${fmt(f.review || 0)} / <span style="color:var(--muted)">${fmt(f.excluded || 0)}</span></td>`; }).join("")}</tr>`).join("")}
       </tbody></table></div></section>
   </div>
   <section class="panel"><div><h2>Điều kiện publish gate: số luồng có tin</h2><p class="lede">Tin đã xuất bản trong ${gateWeeks} tuần gần nhất (minh họa cửa sổ ${STREAMS.gate.window} ngày), theo scope và luồng. Mỗi scope cần tin từ ít nhất ${STREAMS.gate.min_streams} trong 4 luồng. Bấm ô để xem tin. Kết quả chính thức nằm ở Kiểm tra xuất bản.</p></div>
-    <div class="scroll"><table class="heat"><thead><tr><th class="row">Scope</th>${STREAM_IDS.map(x => `<th>${esc(STREAM_NAME[x])}</th>`).join("")}<th>Số luồng</th></tr></thead><tbody>
-    ${SCOPE_IDS.map(d => { const cnt = STREAM_IDS.map(x => gateCount(d, x)), ok = cnt.filter(n => n > 0).length, mx = Math.max(1, ...cnt);
-      return `<tr><th class="row">${esc(DATA.scopes[d])}</th>${cnt.map((n, j) => `<td style="${n ? heatStyle(Math.sqrt(n), Math.sqrt(mx)) : "color:var(--down);font-weight:600"}" data-gate="${d}|${STREAM_IDS[j]}" data-tip="${esc(DATA.scopes[d])} · ${esc(STREAM_NAME[STREAM_IDS[j]])}: ${n} tin trong 6 tuần">${n || "0"}</td>`).join("")}<td style="cursor:default"><span class="pill plain">${ok}/4</span></td></tr>`; }).join("")}
+    <div class="scroll"><table class="heat"><thead><tr><th class="row">Scope</th>${ids.map(x => `<th>${esc(STREAM_NAME[x])}</th>`).join("")}<th>Số luồng</th></tr></thead><tbody>
+    ${scopeIds.map(d => { const cnt = STREAM_IDS.map(x => gateCount(d, x)), ok = cnt.filter(n => n > 0).length, mx = Math.max(1, ...cnt);
+      return `<tr><th class="row">${esc(DATA.scopes[d])}</th>${ids.map(x => { const n = cnt[STREAM_IDS.indexOf(x)]; return `<td style="${n ? heatStyle(Math.sqrt(n), Math.sqrt(mx)) : "color:var(--down);font-weight:600"}" data-gate="${d}|${x}" data-tip="${esc(DATA.scopes[d])} · ${esc(STREAM_NAME[x])}: ${n} tin trong 6 tuần">${n || "0"}</td>`; }).join("")}<td style="cursor:default"><span class="pill plain">${ok}/4</span></td></tr>`; }).join("")}
     </tbody></table></div>
   </section>
-  <section class="panel"><div><h2>Tin xuất bản theo tuần và luồng</h2><p class="lede">${sc ? esc(DATA.scopes[sc]) : "Mọi scope"}. Bấm ô để mở danh sách tin.</p></div>
+  <section class="panel"><div><h2>Tin xuất bản theo tuần và luồng</h2><p class="lede">${sc ? esc(sc) : "Mọi scope"}. Bấm ô để mở danh sách tin.</p></div>
     <div class="scroll"><table class="heat"><thead><tr><th class="row">Luồng</th>${WEEKS.map(w => `<th>${wLabel(w)}</th>`).join("")}</tr></thead><tbody>
-    ${(() => { const m = STREAM_IDS.map(x => WEEKS.map(w => S.filter(s => s.w === w && (s.st || []).includes(x) && (!sc || s.d === sc)).length)), mx = Math.max(1, ...m.flat());
-      return STREAM_IDS.map((x, r) => `<tr><th class="row">${esc(STREAM_NAME[x])}</th>${m[r].map((n, i) => `<td style="${n ? heatStyle(Math.sqrt(n), Math.sqrt(mx)) : "color:var(--muted)"}" data-wk="${x}|${i}" data-tip="${esc(STREAM_NAME[x])} · tuần ${wRange(WEEKS[i])}: ${n} tin">${n || "·"}</td>`).join("")}</tr>`).join(""); })()}
+    ${(() => { const m = ids.map(x => WEEKS.map(w => pubRows(x).filter(s => s.w === w).length)), mx = Math.max(1, ...m.flat());
+      return ids.map((x, r) => `<tr><th class="row">${esc(STREAM_NAME[x])}</th>${m[r].map((n, i) => `<td style="${n ? heatStyle(Math.sqrt(n), Math.sqrt(mx)) : "color:var(--muted)"}" data-wk="${x}|${i}" data-tip="${esc(STREAM_NAME[x])} · tuần ${wRange(WEEKS[i])}: ${n} tin">${n || "·"}</td>`).join("")}</tr>`).join(""); })()}
     </tbody></table></div></section>
   <section class="panel"><div><h2>Nguồn lỗi ở lượt gần nhất</h2><p class="lede">Theo quy tắc thu thập: không đọc được robots.txt hoặc HTTP 403 thì dừng nguồn và ghi log.</p></div>
     <div class="quality">${STREAM_IDS.map(x => { const e = Object.entries(STREAMS.errors[x] || {}); return `<span><b>${esc(STREAM_NAME[x])}</b>: ${e.length ? e.map(([k, n]) => `${esc(k)} × ${n}`).join(", ") : "không có lỗi"}</span>`; }).join("")}</div></section>`;
-  v.querySelector("#ss").addEventListener("change", e => { state.streamScope = e.target.value; render(); });
-  v.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => { state.stream = state.stream === b.dataset.pick ? "" : b.dataset.pick; render(); }));
+  v.querySelectorAll("[data-pick], [data-stream-scope]").forEach(button => button.addEventListener("click", () => {
+    if (Object.hasOwn(button.dataset, "pick")) state.stream = toggleChoice(streams, button.dataset.pick);
+    else state.streamScope = toggleChoice(scopes, button.dataset.streamScope);
+    render();
+  }));
   const toList = patch => { Object.assign(state.list, LIST_RESET, patch); go("tin-nguon"); };
-  v.querySelectorAll("[data-liststream]").forEach(b => b.addEventListener("click", () => toList({ stream: b.dataset.liststream, scope: sc })));
-  v.querySelectorAll("[data-gate]").forEach(td => td.addEventListener("click", () => { const [d, x] = td.dataset.gate.split("|"); toList({ scope: d, stream: x }); }));
-  v.querySelectorAll("[data-wk]").forEach(td => td.addEventListener("click", () => { const [x, i] = td.dataset.wk.split("|"); toList({ stream: x, week: i, scope: sc }); }));
+  v.querySelectorAll("[data-liststream]").forEach(b => b.addEventListener("click", () => toList({ stream: [b.dataset.liststream], scope: scopes })));
+  v.querySelectorAll("[data-gate]").forEach(td => td.addEventListener("click", () => { const [d, x] = td.dataset.gate.split("|"); toList({ scope: [d], stream: [x] }); }));
+  v.querySelectorAll("[data-wk]").forEach(td => td.addEventListener("click", () => { const [x, i] = td.dataset.wk.split("|"); toList({ stream: [x], ...singleWeek(WEEKS[i]), scope: scopes }); }));
 }
 
 function renderAdmin(v) {
   renderNativeHeader(v, { route: "quan-tri", title: "Vận hành hệ thống", sub: "Đang mở…" });
 }
-// Header of a page whose body is Streamlit content: title, way back, and section shortcuts.
+// Header of a page whose body is Streamlit content: title and way back.
 function renderNativeHeader(v, info = NATIVE) {
   const home = NATIVE_ROUTES[info.route];
-  const back = info.page && info.route !== "quan-tri" && info.page !== home
+  const back = info.page && info.route !== "quan-tri" && info.route !== "cua-toi" && info.page !== home
     ? `<button class="btn" data-go="${info.route}">← ${esc(PAGE_NAMES[info.route])}</button>` : "";
-  const jump = info.route === "quan-tri" && data.admin.length
-    ? `<nav class="chips aw-jump" aria-label="Các mục vận hành">${data.admin.map(([title, , slug]) =>
-      `<button class="chip" data-jump="${esc(slug)}">${esc(title)}</button>`).join("")}</nav>` : "";
   v.innerHTML = `<header class="page"><div><h1>${esc(info.title)}</h1>
-    ${info.sub ? `<p class="sub">${esc(info.sub)}</p>` : ""}</div>${back}</header>${jump}`;
+    ${info.sub ? `<p class="sub">${esc(info.sub)}</p>` : ""}</div>${back}</header>`;
 }
 // Scroll to a section of the Streamlit content, waiting briefly until the server has drawn it.
 // Sections further down can take several seconds to arrive; the reader's own scroll cancels it.
@@ -1229,6 +1414,27 @@ function openDrawer(title, sub, body) {
   byId("drawer-root").innerHTML = `<div class="scrim" data-close></div><section class="drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><div><div class="meta">${sub}</div><h2>${esc(title)}</h2></div><button class="btn" data-close>Đóng</button></header><div class="body">${body}</div></section>`;
   root.querySelector(".drawer [data-close]").focus();
 }
+if (NATIVE?.route === "hoi-dap") {
+  listen(document, "click", event => {
+    const link = event.target.closest?.('a[href^="#chat-reference-"]');
+    const target = link && document.getElementById(link.hash.slice(1));
+    if (!target || !target.closest(".st-key-chat-thread")) return;
+    event.preventDefault();
+    for (let node = target.parentElement; node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+    }
+    target.scrollIntoView({block: "center"});
+    target.focus({preventScroll: true});
+  });
+  listen(document, "keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const toggle = document.querySelector(".st-key-chat-options-open input:checked");
+    if (toggle) {
+      toggle.click();
+      toggle.focus();
+    }
+  });
+}
 listen(root, "keydown", e => { if (e.key === "Escape") closeDrawer(); });
 
 
@@ -1253,7 +1459,7 @@ function openTopic(d, t) {
     b.setAttribute("aria-pressed", x); b.textContent = x ? "Đang theo dõi" : "Theo dõi";
     openNative("follow-topic", {topic: key.replace("|", "/"), active: x});
   });
-  byId("t-list").addEventListener("click", () => { Object.assign(state.list, LIST_RESET, { scope: d, week: String(wi) }); closeDrawer(true); go("tin-nguon"); });
+  byId("t-list").addEventListener("click", () => { Object.assign(state.list, LIST_RESET, { scope: [d], ...singleWeek(WEEKS[wi]) }); closeDrawer(true); go("tin-nguon"); });
   byId("t-detail").addEventListener("click", () => openNative("Chủ đề", {topic: key.replace("|", "/")}));
   byId("t-ask").addEventListener("click", () => { openNative("Hỏi đáp", {topic: key.replace("|", "/"), question: `Có gì mới về ${label}?`}); });
 }
@@ -1291,11 +1497,11 @@ listen(root, "click", e => {
   const st = e.target.closest("[data-story]"); if (st) { const i = st.dataset.story.lastIndexOf("|"); openStory(st.dataset.story.slice(0, i), st.dataset.story.slice(i + 1)); return; }
   const en = e.target.closest("[data-entity]"); if (en) { openEntity(en.dataset.entity); return; }
   const ts = e.target.closest(".stat[data-tscope]"); if (ts) { state.scope = ts.dataset.tscope; store.set("scope", state.scope); go("xu-huong"); return; }
-  const sm = e.target.closest("[data-stream]"); if (sm) { state.stream = sm.dataset.stream; closeDrawer(true); go("luong-loc"); return; }
+  const sm = e.target.closest("[data-stream]"); if (sm) { state.stream = [sm.dataset.stream]; closeDrawer(true); go("luong-loc"); return; }
   const mk = e.target.closest("[data-market]"); if (mk) { const [c, k] = mk.dataset.market.split("|"); Object.assign(state.market, { country: c, kind: k, q: "", useProfile: false }); closeDrawer(true); go("thi-truong"); return; }
   const g = e.target.closest("[data-go]"); if (g) {
-    if (g.dataset.filter === "week") Object.assign(state.list, LIST_RESET, { week: String(state.week) });
-    if (g.dataset.filter === "multi") Object.assign(state.list, LIST_RESET, { week: String(state.week), multi: true });
+    if (g.dataset.filter === "week") Object.assign(state.list, LIST_RESET, singleWeek(WEEKS[state.week]));
+    if (g.dataset.filter === "multi") Object.assign(state.list, LIST_RESET, {...singleWeek(WEEKS[state.week]), multi: true});
     go(g.dataset.go); return;
   }
   const sc = e.target.closest("[data-scroll]"); if (sc) byId(sc.dataset.scroll).scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1304,7 +1510,7 @@ listen(root, "keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.tar
 
 // ---------- visual layer: theme, reveal, count-up, spotlight ----------
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const PAGE_NAMES = { "tong-quan": "Tổng quan", "cua-toi": "Của tôi", "xu-huong": "Xu hướng", "thi-truong": "Thị trường", "tin-nguon": "Tin & nguồn", "hoi-dap": "Hỏi đáp", "bao-cao": "Báo cáo", "ho-so": "Hồ sơ", "luong-loc": "Luồng thông tin", "quan-tri": "Vận hành hệ thống" };
+const PAGE_NAMES = { "tong-quan": "Tổng quan", "cua-toi": "Tôi", "xu-huong": "Xu hướng", "thi-truong": "Thị trường", "tin-nguon": "Tin & nguồn", "hoi-dap": "Trợ lý", "bao-cao": "Báo cáo", "ho-so": "Hồ sơ", "luong-loc": "Luồng thông tin", "quan-tri": "Vận hành hệ thống" };
 // Streamlit reads its theme choice from this key when the page loads; both sides use one choice.
 const ST_THEME_KEY = `stActiveTheme-${location.pathname}-v2`;
 const ST_THEME_NAME = { light: "Light", dark: "Dark", auto: "System" };
@@ -1363,7 +1569,7 @@ const io = "IntersectionObserver" in window ? new IntersectionObserver(entries =
 }, { rootMargin: "0px 0px -8% 0px", threshold: .08 }) : null;
 let fxKey = "";
 function afterRender(r) {
-  byId("crumb-page").textContent = PAGE_NAMES[r] || "";
+  byId("crumb-page").textContent = (NATIVE && NATIVE.route === r && NATIVE.title) || PAGE_NAMES[r] || "";
   byId("crumb-week").textContent = `· Tuần ${wRange(WEEKS[state.week])} · ${fmt(total(state.week))} tin`;
   const view = byId("view");
   view.querySelectorAll(SPOT_SEL).forEach(el => el.classList.add("fx-spot"));
@@ -1406,15 +1612,23 @@ const sideObserver = new ResizeObserver(sideWidth);
 sideObserver.observe(aside);
 sideWidth();
 if (navigated) showRoute(); else render();
+host.setAttribute("data-aw-ready", "");
 if (NATIVE && NATIVE.section) jumpTo(NATIVE.section, false);
 // A bookmarked page with Streamlit content is requested once the page is mounted.
 const opened = location.hash.slice(1);
-if (!NATIVE && Object.hasOwn(NATIVE_ROUTES, opened)) setTimeout(() => go(opened, false), 0);
-return () => {
+if (!NATIVE && Object.hasOwn(NATIVE_ROUTES, opened)) {
+  setTimeout(() => { if (!events.signal.aborted) go(opened, false); }, 0);
+}
+const cleanup = () => {
+  if (workspaceCleanups.get(parentElement) !== cleanup) return;
+  workspaceCleanups.delete(parentElement);
+  host.removeAttribute("data-aw-ready");
   sideObserver.disconnect();
   clearPending();
   events.abort();
   io?.disconnect();
   observers.splice(0).forEach(observer => observer.disconnect());
 };
+workspaceCleanups.set(parentElement, cleanup);
+return cleanup;
 }

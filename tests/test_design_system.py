@@ -91,10 +91,12 @@ def test_sidebar_navigation_lists_each_page_once():
     assert len(workspace) == len(set(workspace))
     views = [view for tops in SECTIONS.values() for leaves in tops.values() for view in leaves]
     assert sorted(views) == sorted([*pages, TREND_PAGE])
-    assert (set(pages) - {PROFILE_PAGE}) | {"Của tôi"} == icons.ICON_PATHS.keys()
+    assert (set(pages) - {PROFILE_PAGE}) | {"Của tôi", "Tôi", "Trợ lý"} == icons.ICON_PATHS.keys()
     workspace_markup = Path("design-system/artifact-workspace.html").read_text(encoding="utf-8")
-    link = re.search(r'<a[^>]*data-route="ho-so"[^>]*>(.*?)</a>', workspace_markup)
-    assert link and link.group(1) == '<span class="nl">Hồ sơ</span>'
+    assert 'data-route="ho-so"' not in workspace_markup
+    routes = re.findall(r'<a[^>]*data-route="([^"]+)"', workspace_markup)
+    assert routes[routes.index("bao-cao") + 1] == "cua-toi"
+    assert icons.ICON_PATHS["Tôi"] == icons.ICON_PATHS["Của tôi"]
 
 
 def test_wheel_manifest_includes_every_runtime_asset():

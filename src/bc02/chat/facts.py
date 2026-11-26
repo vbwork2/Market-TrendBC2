@@ -6,11 +6,17 @@ labels come from the E6 rule in trends.py, so fewer observed weeks means counts 
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from bc02.config import Configuration, DomainPack
-from bc02.pipeline.insights import fact_changes, fact_rows, latest_versions, plain
+from bc02.pipeline.insights import (
+    fact_changes,
+    fact_date_label,
+    fact_rows,
+    latest_versions,
+    plain,
+)
 from bc02.pipeline.topic_profiles import story_version
 from bc02.pipeline.trends import topic_signals, unique_rows, week_range, weekly_topic_counts
 
@@ -162,6 +168,31 @@ def report_facts(
 
 # Entity words too common to tell one fact from another.
 COMMON_WORDS = {"cua", "cac", "nhung", "trong", "dich", "vu", "goi", "gia", "nam", "thang"}
+# A question across countries ("các quốc gia", "nước nào", "so sánh các nước"), in plain text.
+CROSS_COUNTRY = re.compile(
+    r"\b(?:cac (?:quoc gia|nuoc|thi truong)|(?:quoc gia|nuoc|thi truong) (?:nao|khac)"
+    r"|nhieu (?:quoc gia|nuoc|thi truong)|giua cac (?:quoc gia|nuoc|thi truong))\b"
+)
+
+
+def spread_by_country[T](items: Sequence[T], country: Callable[[T], str], pool: int) -> list[T]:
+    """The best item of each country first, then the next of each, within the top pool items.
+
+    Audit 26/11/2026: "Các quốc gia khác có số liệu chính sách và hỗ trợ nào…" got only Korean
+    stories and figures because Korea holds most published policy stories, although Taiwan and
+    Japan had published policies. Items past the pool keep their rank.
+    """
+    queues: dict[str, list[T]] = {}
+    for item in items[:pool]:
+        queues.setdefault(country(item), []).append(item)
+    spread: list[T] = []
+    while any(queues.values()):
+        for queue in queues.values():
+            if queue:
+                spread.append(queue.pop(0))
+    return [*spread, *items[pool:]]
+
+
 STORY_COUNT = re.compile(r"\b(?:dem|tong|bao nhieu|so luong|so) (?:so )?(?:tin|bai)\b")
 COUNT_END = re.compile(
     r"(?:\s+(?:(?:va gom nhung|theo tung|theo) (?:nuoc|quoc gia)(?: nao)?"
@@ -172,6 +203,15 @@ COUNT_END = re.compile(
 def count_only(question: str) -> bool:
     """Recognize a closed count question before bypassing the coverage review."""
     query = plain(question)
+    query = re.sub(
+        r"^(?:trong |o )?(?:ky|tuan)(?: bao cao)?(?: bat dau)?(?: tu| ngay)? "
+        r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4},\s*",
+        "",
+        query,
+    )
+    query = re.sub(
+        r"(?: da (?:xuat ban|publish))?[?!. ]+chi can (?:tong|tong so)[?!. ]*$", "", query
+    )
     match = STORY_COUNT.search(query)
     return bool(
         match
@@ -189,7 +229,14 @@ def fact_kinds(query: str, config: Configuration) -> set[str]:
     }
 
 
-def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str], Rows]:
+def fact_lookup(
+    rows: Rows,
+    config: Configuration,
+    query: str,
+    *,
+    origins: list[tuple[str, tuple[str, str, str]]] | None = None,
+    spread: bool = False,
+) -> tuple[list[str], Rows]:
     """Verified facts that match the question's fact kinds or named entities, as cited lines.
 
     Rows are already narrowed to the resolved scopes, countries and weeks. An empty result
@@ -222,15 +269,24 @@ def fact_lookup(rows: Rows, config: Configuration, query: str) -> tuple[list[str
         candidates,
         key=lambda fact: (-overlap(fact), -title_overlap(fact), fact["kind"] not in kinds),
     )
+    # Across countries, only figures of the asked kinds take part, all of them: a pool of the
+    # top hits kept only Korea and Japan for the user's example, and name matches alone pulled
+    # in unrelated kinds from other countries (26/11/2026).
+    if spread and chat.country_spread_pool:
+        pool = [fact for fact in scored if fact["kind"] in kinds] if kinds else scored
+        scored = spread_by_country(pool, lambda fact: str(fact["country"]), len(pool))
     chosen = scored[: chat.max_fact_items]
     if not chosen:
         return [], []
     lines = [
         f"Số liệu đã kiểm chứng · {fact['scope']} · {fact['country']} · {fact['kind_label']} · "
-        f"{fact['entity']}: {fact['value']} {fact['unit']} · áp dụng {fact['as_of']} · "
+        f"{fact['entity']}: {fact['value']} {fact['unit']} · "
+        f"{fact_date_label(fact['kind'])} {fact['as_of']} · "
         f"tin: {fact['title']}"
         for fact in chosen
     ]
+    if origins is not None:
+        origins.extend((fact["url"], fact["version"]) for fact in chosen)
     keys = {(fact["kind"], plain(fact["entity"]), fact["country"]) for fact in chosen}
     lines += [
         f"Số liệu thay đổi · {change['scope']} · {change['country']} · {change['entity']}: "

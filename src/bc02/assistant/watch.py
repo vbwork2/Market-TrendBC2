@@ -51,6 +51,18 @@ def restore_context(data: dict[str, Any]) -> ChatContext:
     )
 
 
+def watch_scope(context: ChatContext, config: Configuration) -> str:
+    """Say in plain words what a saved question rechecks and when it stops."""
+    names = {pack.domain_id: pack.name for pack in config.domains}
+    scopes = ", ".join(names.get(domain, domain) for domain in context.domains) or "mọi phạm vi"
+    countries = ", ".join(context.countries) or "mọi quốc gia"
+    settings = config.pipeline.assistant.watch
+    return (
+        f"Phạm vi: {scopes}, {countries}. Kiểm tra lại sau mỗi kỳ xuất bản, trả kết quả một "
+        f"lần, hết hạn sau {settings.days} ngày."
+    )
+
+
 def answer_digest(reply: Reply) -> str:
     """Compare cited story identities and reported numbers independently of prose and order."""
     sources = {

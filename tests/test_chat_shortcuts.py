@@ -19,6 +19,74 @@ NOW = datetime(2026, 11, 25, 2, 40, tzinfo=UTC)
 MISSING = "[Chưa có thông tin]"
 
 
+def test_requested_operator_and_same_service_follow_up():
+    from bc02.chat.assistant import Item, include_requested_operator
+    from bc02.dashboard.chat import follow_ups
+
+    claim = "ss-consul ra mắt dịch vụ Night Nanny Luna."
+    row = dict(LUNA, claims=[{"field": "summary", "text": claim}])
+    items = {"s1": Item("s1", "story", claim, row=row)}
+    question = "Night Nanny Luna ghi đơn vị khai trương, giờ phục vụ và phí ra sao?"
+    draft = [{"text": "Dịch vụ có giá từ 66.000 yên.", "citations": ["s1"]}]
+    include_requested_operator(question, draft, items)
+    include_requested_operator(question, draft, items)
+    assert draft == [
+        {"text": claim, "citations": ["s1"]},
+        {"text": "Dịch vụ có giá từ 66.000 yên.", "citations": ["s1"]},
+    ]
+    for unrelated in ["Night Nanny Luna giá bao nhiêu?", "Đơn vị khai trương Dịch vụ An là ai?"]:
+        price_only = draft[1:].copy()
+        include_requested_operator(unrelated, price_only, items)
+        assert price_only == draft[1:]
+    first = follow_ups([row], ChatContext(), load_config())[0]
+    assert "Night Nanny Luna" in first and "khoản" in first
+
+
+def test_priced_service_follow_up_keeps_its_service_details():
+    from bc02.dashboard.chat import follow_ups
+
+    config = load_config()
+    row = dict(LUNA, facts=[dict(fact, entity="Bảo mẫu đêm Luna") for fact in LUNA["facts"]])
+    question = follow_ups([row], ChatContext(), config)[0]
+    corpus = PublishedCorpus([row], config)
+    records = initial_records(corpus, question, "", ChatContext())
+    assert any(record.story for record in records)
+    assert readout(corpus, question, ChatContext(), records) == []
+
+
+def test_total_only_with_period_prefix_is_answered_from_published_records():
+    from bc02.chat.facts import count_only
+
+    question = (
+        "Trong kỳ báo cáo bắt đầu 23/11/2026, scope Ở cữ có bao nhiêu tin đã xuất bản? "
+        "Chỉ cần tổng."
+    )
+    context = ChatContext(domains=("o_cu",), weeks=("2026-11-23",))
+    corpus = PublishedCorpus([NANNY_CN, FEE_KR], load_config())
+    assert count_only(question)
+    records = initial_records(corpus, question, "", context)
+    assert [record.data for record in readout(corpus, question, context, records)] == [
+        "2 tin đã xuất bản."
+    ]
+    assert len(records[0].sources) == 2
+    assert not count_only(question.replace("Chỉ cần tổng.", "Kèm tên các đơn vị."))
+
+
+def test_myriad_supports_its_conversion_but_not_an_unrelated_number():
+    from bc02.chat.guard import sentence_problems
+
+    config = load_config()
+    source = {"s1": "Khoản hỗ trợ là 300만 won."}
+
+    def problems(text):
+        return sentence_problems(
+            [{"text": text, "citations": ["s1"]}], source, config.pipeline.chatbot, 0.1
+        )
+
+    assert not problems("Khoản hỗ trợ là 3 triệu won.")
+    assert problems("Khoản hỗ trợ là 39 triệu won.")
+
+
 def story(story_id, domain_id, week, country, title, summary, facts, published):
     row = snapshot_row(
         {
@@ -316,6 +384,42 @@ def test_provider_name_from_a_published_title_is_not_untranslated_text() -> None
     assert sentence_problems(english, {"s1": card}, settings, 0.1, terms)
 
 
+def test_provider_name_from_a_published_summary_or_fact_line_is_a_name() -> None:
+    # Live L26 (26/11/2026): the cited card named ss-consul only in its summary and fact lines.
+    from bc02.chat.guard import sentence_problems
+
+    config = load_config()
+    settings = config.pipeline.chatbot
+    terms = config.pipeline.translation.foreign_terms
+    card = (
+        "[s1] Tin đã xuất bản\nTiêu đề: Dịch vụ chăm sóc sau sinh ban đêm tại nhà ra mắt ở Nhật Bản"
+        "\nTóm tắt: ss-consul ra mắt dịch vụ ban đêm.\nSố liệu · ss-consul · service: ban đêm"
+    )
+    named = [{"text": "ss-consul ra mắt dịch vụ ban đêm tại nhà.", "citations": ["s1"]}]
+    assert sentence_problems(named, {"s1": card}, settings, 0.1, terms) == []
+    # Latin words of an original-language chunk are not published fields: still blocked.
+    chunk = "[c1] Đoạn bài gốc · https://x.invalid · ngôn ngữ en\nWe offer night care at home."
+    english = [{"text": "ss-consul cung cấp night care at home.", "citations": ["s1", "c1"]}]
+    assert sentence_problems(english, {"s1": card, "c1": chunk}, settings, 0.1, terms)
+
+
+def test_uncited_numbers_get_the_item_that_states_them() -> None:
+    from bc02.chat.guard import complete_citations
+
+    items = {
+        "s1": "IVF 3.0: tối đa 150.000 Đài tệ cho người dưới 40 tuổi.",
+        "s2": "Xét nghiệm di truyền: hỗ trợ tăng từ 5.000 lên 7.000 Đài tệ.",
+        "c1": "Năm 2026 có 40 cơ sở tham gia.",
+    }
+    row = {"text": "IVF 3.0 tối đa 150.000 Đài tệ; xét nghiệm 7.000 Đài tệ.", "citations": ["s1"]}
+    complete_citations([row], items)
+    assert row["citations"] == ["s1", "s2"]
+    # Numbers no item states are left for the number check to reject.
+    odd = {"text": "Mức 999.000 Đài tệ.", "citations": ["s1"]}
+    complete_citations([odd], items)
+    assert odd["citations"] == ["s1"]
+
+
 def test_one_story_answer_gets_published_context_with_new_figures() -> None:
     from bc02.chat.assistant import Item, compose
 
@@ -346,12 +450,49 @@ def test_one_story_answer_gets_published_context_with_new_figures() -> None:
         ],
         "contradictions": [],
     }
-    text, sources = compose(draft, items, [row], config)
-    assert "Chi tiết khác trong tin: Chương trình áp dụng cho người điều trị từ tháng 4" in text
+    text, sources = compose(draft, items, [row], config, model_sentences=1)
+    # 26/11/2026: copied sentences continue the answer paragraph, with no machine label.
+    assert "Chi tiết khác trong tin" not in text
+    lead = text.split("\n\n")[0]
+    assert "Nagoya chi trả" in lead
+    assert "Chương trình áp dụng cho người điều trị từ tháng 4" in lead
     # The repeated figure and the sentence without a figure are not added.
     assert text.count("50.000") == 1
     assert "gánh nặng" not in text
     assert len(sources) == 1
+
+
+def test_one_story_answer_ends_with_publication_metadata() -> None:
+    # Audit 26/11/2026: answers never said when a story was published or how many sources
+    # carried it. The closing sentence comes from snapshot metadata, never from the model.
+    from bc02.chat.assistant import Item, compose
+
+    config = load_config()
+    row = dict(NAGOYA) | {"independent_sources": 3}
+    items = {"s1": Item("s1", "story", "[s1] card", row=row)}
+    said = {"text": "Nagoya chi trả 70% chi phí, tối đa 50.000 yên.", "citations": ["s1"]}
+    text, _ = compose({"sentences": [said], "contradictions": []}, items, [row], config)
+    date = row["published_date"]
+    shown = f"{date[8:10]}/{date[5:7]}/{date[:4]}"
+    assert text.endswith(f"Tin đăng ngày {shown}, có 3 nguồn độc lập đưa tin. [1]")
+    assert "Cần kiểm tra" not in text
+
+    # A date the answer already states is not repeated; a flag the answer omits gets its reason.
+    flagged = row | {"flags": ["number"], "flag_reasons": ["Số liệu thiếu thông tin"]}
+    items = {"s1": Item("s1", "story", "[s1] card", row=flagged)}
+    dated = {"text": f"Ngày {shown}, Nagoya chi trả 70% chi phí.", "citations": ["s1"]}
+    text, _ = compose({"sentences": [dated], "contradictions": []}, items, [flagged], config)
+    assert text.count(shown) == 1
+    assert text.endswith("Có 3 nguồn độc lập đưa tin. Cần kiểm tra: Số liệu thiếu thông tin. [1]")
+
+    # Answers that cite several stories get no closing sentence; the flag turns it off.
+    other = dict(FEE_KR)
+    items = {"s1": Item("s1", "story", "", row=row), "s2": Item("s2", "story", "", row=other)}
+    both = {"sentences": [{"text": "Hai tin.", "citations": ["s1", "s2"]}], "contradictions": []}
+    assert "nguồn độc lập" not in compose(both, items, [row, other], config)[0]
+    config.pipeline.chatbot.companion.provenance = False
+    single = {"sentences": [said], "contradictions": []}
+    assert "nguồn độc lập" not in compose(single, {"s1": items["s1"]}, [row], config)[0]
 
 
 def test_context_is_not_added_when_the_answer_cites_several_stories() -> None:
@@ -401,8 +542,9 @@ def test_duplicate_copies_of_one_announcement_add_the_provider_name() -> None:
         ],
         "contradictions": [],
     }
-    text, _ = compose(draft, items, [first, copy], config)
-    assert "Chi tiết khác trong tin: ss-consul bắt đầu dịch vụ Night Nanny Luna. [1]" in text
+    text, _ = compose(draft, items, [first, copy], config, model_sentences=2)
+    assert "ss-consul bắt đầu dịch vụ Night Nanny Luna. [1]" in text
+    assert "Chi tiết khác trong tin" not in text
     assert text.count("66.000") == 1
 
 
@@ -573,9 +715,9 @@ def test_context_skips_commentary_and_background(commentary) -> None:
         "sentences": [{"text": "Nagoya chi trả 70% chi phí.", "citations": ["s1"]}],
         "contradictions": [],
     }
-    text, _ = compose(draft, items, [row], config)
+    text, _ = compose(draft, items, [row], config, model_sentences=1)
     assert commentary not in text
-    assert "Chi tiết khác trong tin: Nhận đơn từ ngày 1/12. [1]" in text
+    assert "Nagoya chi trả 70% chi phí. [1] Nhận đơn từ ngày 1/12. [1]" in text
 
 
 def test_a_superseded_snapshot_does_not_block_the_widening() -> None:
@@ -594,3 +736,22 @@ def test_a_superseded_snapshot_does_not_block_the_widening() -> None:
     )
     assert set(resolved.domains) == {"o_cu", "thai_san"}
     assert "kr-italk" in {row["story_id"] for row in scoped}
+
+
+def test_latin_name_inside_a_japanese_passage_of_the_cited_story_is_a_name() -> None:
+    # Live L26 (26/11/2026): the card had no ss-consul; the Japanese passage of the story did.
+    from bc02.chat.guard import sentence_problems
+
+    config = load_config()
+    settings = config.pipeline.chatbot
+    terms = config.pipeline.translation.foreign_terms
+    card = "[s1] Tin đã xuất bản\nTiêu đề: Dịch vụ chăm sóc sau sinh ban đêm ra mắt ở Nhật Bản"
+    passage = "[c1] Đoạn bài gốc · https://x.invalid · ngôn ngữ ja · thuộc tin s1\nss-consulは開始"
+    named = [{"text": "ss-consul ra mắt dịch vụ ban đêm tại nhà.", "citations": ["s1"]}]
+    context = {"s1": card, "c1": passage}
+    assert sentence_problems(named, context, settings, 0.1, terms) == []
+    # A passage of another story, or an English one, does not make the word a name.
+    other = {"s1": card, "c1": passage.replace("thuộc tin s1", "thuộc tin s2")}
+    assert sentence_problems(named, other, settings, 0.1, terms)
+    english = {"s1": card, "c1": passage.replace("ngôn ngữ ja", "ngôn ngữ en")}
+    assert sentence_problems(named, english, settings, 0.1, terms)

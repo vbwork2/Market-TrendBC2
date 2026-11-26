@@ -3,12 +3,15 @@
 import logging
 import os
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from html import escape
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 from sqlalchemy import Engine
@@ -58,12 +61,15 @@ from bc02.dashboard.profile import (
     PROFILE_PAGE,
     current_user,
     reader_profile,
+    render_personal_info,
+    render_report_settings,
     render_user_profile,
     switch_profile,
     workspace_follows,
 )
-from bc02.dashboard.reports import published_report
+from bc02.dashboard.reports import published_report, report_week_options
 from bc02.dashboard.repository import (
+    PublicationRevision,
     period_status,
     publication_revision,
     published_rows,
@@ -79,7 +85,7 @@ from bc02.dashboard.theme import apply_theme, brand_mark, empty_state, metric_ca
 from bc02.dashboard.time_display import period_label, period_labels
 from bc02.dashboard.topics import paginate, render_topics, render_updates
 from bc02.dashboard.views import render_delivery_status, render_operations, render_trends
-from bc02.dashboard.watch import render_market_operations
+from bc02.dashboard.watch import render_market_operations, render_watches
 from bc02.dashboard.workspace import (
     DESCRIPTIONS,
     DIMENSION_PAGES,
@@ -96,7 +102,7 @@ from bc02.dashboard.workspace import (
 from bc02.db.session import database_url, engine_for
 from bc02.delivery.excel import NOTICE
 from bc02.pipeline.topic_profiles import catalogue, changes
-from bc02.pipeline.trends import week_range
+from bc02.pipeline.trends import week_range, week_start
 
 # Pages that show AI summaries carry the same reminder as the Excel/email report.
 AI_SUMMARY_PAGES = ("Tổng quan kỳ", "Danh sách tin")
@@ -206,27 +212,56 @@ def dashboard_engine(database: str) -> Engine:
     return engine_for(database)
 
 
-@st.cache_data(ttl=30, max_entries=8, show_spinner=False)
-def reader_data(
+@st.cache_data(max_entries=8, show_spinner=False)
+def published_reader_rows(
     database: str,
-    revision: tuple[int, datetime | None],
+    revision: PublicationRevision,
     demo: bool = False,
     topic_workspace: bool = False,
     timezone: str = "",
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    translation_settings: tuple[Any, ...] = (),
+    source_roles_revision: int = 0,
+) -> list[dict[str, Any]]:
     """Cache only published data, keyed by the database and its publication revision."""
     engine = dashboard_engine(database)
     rows = published_rows(engine, demo, include_history=True, evidence=topic_workspace)
     if topic_workspace:
         # Source order per story feeds the information-flow views; metadata only.
         with_trails(engine, rows)
-    return rows, period_status(engine, demo)
+    return rows
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def reader_periods(
+    database: str, revision: PublicationRevision, demo: bool, timezone: str, week: str
+) -> list[dict[str, Any]]:
+    return period_status(dashboard_engine(database), demo)
+
+
+def reader_data(
+    database: str,
+    revision: PublicationRevision,
+    demo: bool,
+    product: bool,
+    timezone: str,
+    translation_settings: tuple[Any, ...],
+    source_roles_revision: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    rows = published_reader_rows(
+        database, revision, demo, product, timezone, translation_settings, source_roles_revision
+    )
+    week = week_start(datetime.now(ZoneInfo(timezone)).date())
+    return rows, reader_periods(database, revision, demo, timezone, week)
 
 
 def navigate_to(page: str, *, reopen: bool = False) -> None:
     """Select the view before Streamlit renders navigation on the next run."""
     if reopen:
         page = st.session_state.get(f"view-of-{page}", page)
+    if page != PROFILE_PAGE:
+        st.session_state.pop("return_to_pending_chat", None)
+    if page == PROFILE_PAGE:
+        st.session_state[f"mine-section-{page}"] = "Thông tin cá nhân"
     st.session_state["active_page"] = page
     st.query_params["page"] = page
     # The approved workspace follows a server-side page change once, then its own links.
@@ -331,17 +366,22 @@ def filter_rows(
     """Return rows for the chosen periods and the same rows across every period for trends."""
     history = rows
     periods = period_options(rows, config.pipeline.timezone)
-    with st.popover("Bộ lọc dữ liệu"):
+    available_rows = rows
+    confirm = page == "Danh sách tin"
+    with (
+        st.popover("Bộ lọc dữ liệu"),
+        st.form(f"reader-filters-{page}") if confirm else nullcontext(),
+    ):
         columns = st.columns(2)
         for index, (field, label) in enumerate(FILTER_FIELDS):
             if field == "run_id":
-                available = {row["run_id"] for row in rows}
-                current = {row["run_id"] for row in rows if row["current"]}
+                available = {row["run_id"] for row in available_rows}
+                current = {row["run_id"] for row in available_rows if row["current"]}
                 options = [run for run in periods if run in available]
                 default = [run for run in options if run in current]
                 labels = periods
             else:
-                options = filter_options(rows, config, field)
+                options = filter_options(available_rows, config, field)
                 default = []
                 labels = field_labels(config, field)
             choice = columns[index % 2].multiselect(
@@ -358,11 +398,12 @@ def filter_rows(
         if st.checkbox("Chỉ tin Tiêu điểm", key=f"review-{page}"):
             rows = [row for row in rows if row["flags"]]
             history = [row for row in history if row["flags"]]
-        if page == "Danh sách tin":
+        if confirm:
             dates = st.date_input("Khoảng ngày đăng", value=[], key="reader_date_range")
             if isinstance(dates, tuple) and len(dates) == 2:
                 first, last = (day.isoformat() for day in dates)
                 rows = [row for row in rows if first <= published_date(row) <= last]
+            st.form_submit_button("Áp dụng bộ lọc", key=f"apply-filters-{page}")
     return rows, history
 
 
@@ -577,7 +618,8 @@ def render_workspace_sidebar(
     if not draw:
         return page, tops, pages[top]
     render_navigation_icons(
-        "Chủ đề" if leaves[0] == TREND_PAGE else leaves[0] for leaves in pages.values()
+        top if top in ("Tôi", "Trợ lý") else "Chủ đề" if leaves[0] == TREND_PAGE else leaves[0]
+        for top, leaves in pages.items()
     )
     if st.session_state.get("sidebar_compact", False):
         with st.sidebar.container(key="navigation-rail", gap="small"):
@@ -610,6 +652,15 @@ def render_workspace_sidebar(
             on_change=sync_sidebar_page,
             args=(True,),
             label_visibility="collapsed",
+        )
+    if PROFILE_PAGE in available:
+        st.sidebar.button(
+            st.session_state.get("account_display")
+            or st.session_state.get("account_name")
+            or "Người dùng",
+            key="sidebar-account",
+            on_click=navigate_to,
+            args=(PROFILE_PAGE,),
         )
     return page, tops, pages[top]
 
@@ -699,6 +750,7 @@ def render_report(
     *,
     topic_preview: bool = False,
     demo: bool = False,
+    approved: bool = False,
 ) -> None:
     dashboard = config.pipeline.dashboard
     if dashboard.topic_workspace and dashboard.personal_assistant:
@@ -707,21 +759,30 @@ def render_report(
             st.text(f"Người đọc theo hồ sơ · {profile.report_audience}")
         if profile and profile.report_group:
             st.text(f"Nhóm email theo hồ sơ · {profile.report_group}")
-        st.button("Cài đặt người nhận", on_click=navigate_to, args=(PROFILE_PAGE,))
+        if message := st.session_state.pop("report_notice", None):
+            st.success(message)
+        with st.expander("Cài đặt người nhận"):
+            if profile:
+                render_report_settings(engine, current_user(), profile)
+            else:
+                st.button("Chọn hồ sơ", on_click=navigate_to, args=(PROFILE_PAGE,))
     if not rows:
         empty_state(
             "Chưa có báo cáo để tải",
             "Chạy pipeline ở Vận hành và xem Kiểm tra xuất bản. Scope chưa đạt giữ kỳ cũ nếu có.",
         )
         return
-    weeks = sorted({row["week"] for row in rows}, reverse=True)
-    has_current = any(row["current"] for row in rows)
-    week = st.selectbox(
-        "Kỳ báo cáo",
-        ([""] if has_current else []) + weeks,
-        format_func=lambda value: f"Tuần {week_range(value)}" if value else "Kỳ hiện hành",
-        key="report_week",
-    )
+    options = report_week_options(rows)
+    if approved:
+        selected = st.session_state.get("report_week")
+        week = selected if selected in options else options[0]
+    else:
+        week = st.selectbox(
+            "Kỳ báo cáo",
+            options,
+            format_func=lambda value: f"Tuần {week_range(value)}" if value else "Kỳ hiện hành",
+            key="report_week",
+        )
     bundle = published_report(engine, config, week=week or None, snapshots=rows, demo=demo)
     title = f"Tuần {week_range(week)}" if week else "Kỳ hiện hành"
     st.subheader(title)
@@ -804,8 +865,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
     quick = product and config.pipeline.dashboard.start_page == "quick_overview"
     # The approved workspace replaces the native sidebar and header on every page.
     approved = product and st.query_params.get("layout") != "native"
-    if approved:
-        render_workspace_status()
+    workspace_status = render_workspace_status() if approved else None
     page, pages, views = render_sidebar(
         product, review, personal, QUICK_PAGE if quick else "Giới thiệu", draw=not approved
     )
@@ -860,6 +920,8 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
                 demo,
                 product,
                 config.pipeline.timezone,
+                (config.pipeline.country_aliases, config.pipeline.translation.foreign_terms),
+                Path("config/discourse.yaml").stat().st_mtime_ns if product else 0,
             )
             if page in READER_PAGES
             or page in WORKSPACE_PAGES
@@ -870,8 +932,15 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             or approved
             else ([], [])
         )
+        native = (
+            render_artifact_workspace(rows, periods, engine, config, demo, navigate_to, page)
+            if approved
+            else None
+        )
     except (OSError, ValueError, SQLAlchemyError):
         logger.exception("Dashboard initialization failed")
+        if workspace_status is not None:
+            workspace_status.empty()
         st.error(
             "Không thể mở dữ liệu. Kiểm tra cấu hình, kết nối DB "
             "và khởi động lại bằng run.cmd dashboard để áp dụng migration."
@@ -881,12 +950,11 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
     if not approved:
         render_page(page, context, overview_filters)
         return
-    native = render_artifact_workspace(rows, periods, engine, config, demo, navigate_to, page)
     if native is None:
         return
     # Streamlit actions follow the workspace page header.
     if native in ADMIN_PAGES:
-        render_admin_sections(engine, config, rows, demo=demo, review=review)
+        render_admin_sections(engine, config, rows, demo=demo, review=review, active_page=native)
     else:
         render_page(native, context, None, approved=True)
 
@@ -924,6 +992,14 @@ def render_page(
         context.periods,
     )
     fixture_clients = context.fixture_clients
+    if (
+        page == PROFILE_PAGE
+        and current_user()
+        and st.session_state.pop("return_to_pending_chat", False)
+    ):
+        if st.session_state.get("chat_suggestion"):
+            navigate_to("Hỏi đáp")
+            st.rerun()
     timezone = config.pipeline.timezone
     if demo:
         if not approved:
@@ -934,8 +1010,48 @@ def render_page(
     if page == DISCOURSE_PAGE:
         render_discourse(rows, config)
         return
-    if page == PROFILE_PAGE:
-        render_user_profile(engine, config, rows)
+    if personal and page in (PROFILE_PAGE, "Cập nhật của tôi"):
+        if message := st.session_state.pop("profile_notice", None):
+            st.success(message)
+        sections = ["Cập nhật", "Câu hỏi", "Hồ sơ", "Thông tin cá nhân"]
+        section_key = f"mine-section-{page}"
+        st.session_state.setdefault(
+            section_key, "Thông tin cá nhân" if page == PROFILE_PAGE else "Cập nhật"
+        )
+        section = st.segmented_control(
+            "Tôi",
+            sections,
+            key=section_key,
+            label_visibility="collapsed",
+            required=True,
+        )
+        if section == "Thông tin cá nhân":
+            render_personal_info(engine, config)
+        elif section == "Hồ sơ":
+            render_user_profile(engine, config, rows)
+        elif section == "Câu hỏi":
+            if current_user():
+                render_watches(engine, rows, navigate_to)
+            else:
+                st.info("Chọn hồ sơ trong Thông tin cá nhân để xem câu hỏi đang theo dõi.")
+        else:
+            follows = workspace_follows(config, engine.url.render_as_string(hide_password=False))
+
+            def manage(tab: str) -> None:
+                st.session_state[section_key] = "Hồ sơ"
+                st.session_state["profile-tabs"] = tab
+
+            render_updates(
+                rows,
+                periods,
+                config,
+                follows.for_profile(current_user()),
+                navigate_to,
+                engine,
+                show_watches=False,
+                manage=manage,
+            )
+
         return
     assistant_engine = engine if personal else None
     if product and PARENT.get(page) in DIMENSION_PAGES:
@@ -1056,7 +1172,7 @@ def render_page(
                 f"chưa đạt publish gate. Dashboard {shown}."
             )
     if page == "Báo cáo":
-        render_report(engine, rows, config, topic_preview=product, demo=demo)
+        render_report(engine, rows, config, topic_preview=product, demo=demo, approved=approved)
         return
     if page == "Danh sách tin":
         with st.container(key="reader-toolbar", horizontal=True, vertical_alignment="center"):

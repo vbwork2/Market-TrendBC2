@@ -32,6 +32,11 @@ class ReportBundle:
     period_dates: dict[str, str]
 
 
+def report_week_options(rows: list[dict[str, Any]]) -> list[str]:
+    weeks = sorted({row["week"] for row in rows}, reverse=True)
+    return ([""] if any(row["current"] for row in rows) else []) + weeks
+
+
 def published_report(
     engine: Engine,
     config: Configuration,

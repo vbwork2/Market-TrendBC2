@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Engine
 from sqlalchemy.dialects import postgresql, sqlite
 
-from bc02.assistant.profile import INTERESTS, Profile, matches
+from bc02.assistant.profile import INTERESTS, Profile, matches, watched_names
 from bc02.config import Configuration
 from bc02.db.models import UserVisit, utcnow
 from bc02.pipeline.entities import EntityCatalog, load_entities
@@ -91,12 +91,28 @@ def absence_digest(
         entities=entities,
     )
     by_version = {story_version(row): row for row in rows}
-    # A saved profile with no interest selected filters nothing.
-    if profile is not None and not any(getattr(profile, field) for field in INTERESTS):
+    # A saved profile with no interest or watched entity selected filters nothing.
+    if (
+        profile is not None
+        and not any(getattr(profile, field) for field in INTERESTS)
+        and not profile.watched_entities
+    ):
         profile = None
     kept = [
-        item for item in signals if profile is None or matches(by_version[item["version"]], profile)
+        item
+        for item in signals
+        if profile is None
+        or matches(by_version[item["version"]], profile)
+        or (
+            profile.watched_entities
+            and watched_names(by_version[item["version"]], profile, entities)
+        )
     ]
+    if profile is not None and profile.watched_entities:
+        # Prioritize developments tied directly to the user's watched entities.
+        kept.sort(
+            key=lambda item: not bool(watched_names(by_version[item["version"]], profile, entities))
+        )
     return Digest(
         since=since,
         absence=now - since,

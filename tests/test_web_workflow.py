@@ -341,13 +341,15 @@ def test_report_selects_published_week_and_previews_same_email(engine, monkeypat
     choose_page(app, "Danh sách tin")
     period_filter = app.multiselect(key="filter-Danh sách tin-run_id")
     assert period_filter.options[1:] == [f"{label} · Bản 2", f"{label} · Bản 1"]
-    period_filter.set_value([latest]).run()
+    period_filter.set_value([latest])
+    app.button(key="apply-filters-Danh sách tin").click().run()
     select_news_row(app)
     assert not app.exception
     assert any(item.value == f"Xuất bản trong {label}" for item in app.caption)
     assert any(item.value == summary for item in app.text)
     period_filter = app.multiselect(key="filter-Danh sách tin-run_id")
-    period_filter.set_value([previous]).run()
+    period_filter.set_value([previous])
+    app.button(key="apply-filters-Danh sách tin").click().run()
     assert all(item.value != summary for item in app.text)
     choose_page(app, "Báo cáo")
     assert app.selectbox(key="report_week").value == week
@@ -387,7 +389,8 @@ def test_reader_search_and_pagination_reset_after_filter(engine, monkeypatch):
     select_news_row(app)
     cards = [item.value for item in app.get("html") if 'class="story-card-title"' in item.value]
     assert len(cards) == 1 and "#2 ·" in cards[0]
-    app.multiselect(key="filter-Danh sách tin-domain_id").set_value(["o_cu"]).run()
+    app.multiselect(key="filter-Danh sách tin-domain_id").set_value(["o_cu"])
+    app.button(key="apply-filters-Danh sách tin").click().run()
     assert app.selectbox[1].value == 1
     assert app.dataframe[0].value["Hạng"].tolist() == [1]
     select_news_row(app)
@@ -400,9 +403,11 @@ def test_reader_search_and_pagination_reset_after_filter(engine, monkeypatch):
     original_date = (utcnow() - timedelta(days=1)).date()
     app.date_input(key="reader_date_range").set_value(
         (original_date - timedelta(days=1), original_date + timedelta(days=1))
-    ).run()
+    )
+    app.button(key="apply-filters-Danh sách tin").click().run()
     assert not app.exception and app.button
     app.date_input(key="reader_date_range").set_value(
         (original_date - timedelta(days=7), original_date - timedelta(days=2))
-    ).run()
+    )
+    app.button(key="apply-filters-Danh sách tin").click().run()
     assert not app.exception and not page_actions(app)

@@ -29,6 +29,10 @@ Bắt đầu từ [AGENTS.md](../AGENTS.md) để biết quy tắc bắt buộc 
 
 ## Theo công việc
 
+[Nhật ký cải thiện chatbot 25/11/2026](chatbot_implementation_log_2026-11-25.md) ghi các thay đổi, kết quả đo router và agent, cách kiểm tra phiên bản và triển khai dashboard.
+
+[Báo cáo trợ lý 26/11/2026](assistant_report_2026-11-26.md) ghi rà soát toàn trợ lý, phần theo dõi và thực thể, quy ước hành vi, số đo offline và việc chờ duyệt. [Golden trợ lý v1](../tests/fixtures/assistant_golden/v1/README.md) kèm rubric mở rộng.
+
 | Việc đang làm | Đọc trước | Mở thêm khi cần |
 | --- | --- | --- |
 | Xác định yêu cầu hoặc nghiệm thu | [Truy vết BRD](requirements_traceability.md) | [BRD](BRD_BC02_requirements.md), [quyết định](open_decisions.md) |
