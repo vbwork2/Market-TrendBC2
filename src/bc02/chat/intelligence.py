@@ -37,6 +37,7 @@ COMPARE_RE = re.compile(
     r"\b(?:so sanh|doi chieu|khac nhau|giong va khac|giong nhau|chenh lech|dat hon|re hon|"
     r"giua .+ va)\b"
 )
+OPEN_COMPARE_RE = re.compile(r"\b(?:so sanh|doi chieu|so voi|khac gi|vuot troi o dau)\b")
 TREND_RE = re.compile(
     r"\b(?:xu huong|dien bien|thay doi the nao|qua cac (?:tuan|ky)|bien dong|"
     r"tang hay giam|tang giam|dong thoi gian|cac moc)\b"
@@ -102,6 +103,7 @@ def plan_interaction(
     profile: Profile | None = None,
     history: str = "",
     selected_article: bool = False,
+    focused: bool = False,
     detected_intent: str | None = None,
     countries: Sequence[str] = (),
     entities: Sequence[str] = (),
@@ -133,7 +135,11 @@ def plan_interaction(
             profile_detail=profile_detail,
         )
 
-    needs_comparison = bool(COMPARE_RE.search(query)) or len(countries) >= 2 or len(entities) >= 2
+    needs_comparison = (
+        bool(COMPARE_RE.search(query) or focused and OPEN_COMPARE_RE.search(query))
+        or len(countries) >= 2
+        or len(entities) >= 2
+    )
     needs_trend = bool(TREND_RE.search(query))
     needs_explain = bool(EXPLAIN_RE.search(query))
     needs_synthesis = bool(SYNTHESIS_RE.search(query))

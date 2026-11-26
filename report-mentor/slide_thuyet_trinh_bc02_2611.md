@@ -299,7 +299,76 @@ flowchart TD
 
 ---
 
-## Slide 11 — Chi tiết Cổng 4 & 5: Vai trò AI trong Lọc, Trích xuất & Audit 2 lớp (`source-review-v16`)
+## Slide 11 — Tiền xử lý Dữ liệu Thô & Đóng gói Đầu vào AI (Raw → Prompt)
+- **Thông điệp chính (Key Takeaway):** Không đưa bài thô trực tiếp vào LLM: mọi ứng viên đều qua khử trùng chữ ký hash (`input_signature`), xếp hàng ưu tiên đa luồng, chia quỹ ký tự và cắt đoạn định danh `sX.pY`.
+- **Gợi ý bố cục HTML:** Trên (54%): Sơ đồ `flowchart LR` biến đổi từ `Candidate` → `Prompt đóng kín` · Dưới (46%): Bảng 4 kỹ thuật chuẩn bị đầu vào AI.
+
+### Nội dung hiển thị trên slide
+
+```mermaid
+flowchart LR
+    C["Ứng viên Candidate<br/>(đã gộp cụm BGE-M3)"] --> H{"1. Kiểm tra Cache<br/>input_signature (SHA-256)"}
+    H -->|"triaged_out / đã xong"| SKIP["Bỏ qua (0 tốn AI)"]
+    H -->|"cached_enrichment"| REUSE["Tái sử dụng (cost = 0)"]
+    H -->|"Cụm mới"| Q{"2. Xếp hàng ưu tiên<br/>Nhiều nguồn → Mới hơn · first_by_stream<br/>Trần ≤ 60 tin/scope"}
+    Q -->|"Vượt trần 60"| DEF["Hoãn lượt sau (deferred)"]
+    Q -->|"Trong hạn mức"| PK["3. Đóng gói cụm ≤ 3 bài<br/>s0 dài nhất + s1, s2 liên quan<br/>Chia quỹ trong 24.000 ký tự"]
+    PK --> SEG["4. Cắt đoạn 240 ký tự<br/>s0.p0, s0.p1, s1.p0...<br/>Escape &lt; &gt; · &lt;untrusted_document&gt;"]
+    SEG --> AI["Đầu vào AI (tools: [])<br/>Kèm Rubric + LANGUAGE_REMINDER"]
+```
+
+| Kỹ thuật tiền xử lý đầu vào AI | Mục đích & Cơ chế vận hành |
+| :--- | :--- |
+| **1. Khử trùng theo nội dung (`input_signature`)** | Tính `SHA-256` từ danh sách bài, `content_hash`, cấu hình scope, rubric và model/prompt; không bao giờ coi bài bị giữ (`held`) là đã hoàn tất. |
+| **2. Xếp hàng ưu tiên & `first_by_stream`** | Xếp theo số nguồn độc lập giảm dần rồi ngày đăng mới nhất; nhấc đại diện từng luồng nguồn lên trước trần `60 tin/scope` để giữ đủ độ phủ `≥ 3/4` luồng. |
+| **3. Đóng gói đa bài & Chia quỹ ký tự** | Lấy bài dài nhất làm bài chính `s0`, ghép tối đa `2` bài liên quan (`s1, s2`), trừ phần đầu hướng dẫn (`3.000` ký tự) + rubric rồi chia đều phần còn lại trong trần `24.000` ký tự. |
+| **4. Đánh mã đoạn `240` ký tự & Cách ly** | Băm từng bài thành bảng JSON `{url: {sX.pY: quote}}`, escape `&lt; &gt;`, bọc `&lt;untrusted_document&gt;`, chèn `LANGUAGE_REMINDER` ở cuối và khóa `tools: []`. |
+
+### Ghi chú diễn giả (Speaker Notes)
+- **Vì sao cần `input_signature` (content-addressed cache)?** Nhờ băm toàn bộ chữ ký đầu vào (gồm nội dung thô, từ khóa scope, nội dung rubric, model và `prompt_version`), pipeline có thể chạy lại an toàn: cụm tin chưa đổi và đã xuất bản được bỏ qua, cụm đã có bản xác minh hợp lệ được tái sử dụng (`cost = 0`), chỉ khi thay đổi bài mới gộp thêm hay sửa rubric/prompt mới gọi lại OpenAI.
+- **Cân bằng độ phủ luồng trước khi gọi AI (`first_by_stream`):** Khi số cụm mới vượt trần `60 tin/scope`, thuật toán chọn **ít nhất 1 cụm đại diện từ mỗi luồng nguồn đang có mặt** trước khi lấp đầy các suất còn lại, tránh trường hợp một luồng báo chí dồn dập đẩy hết tin cộng đồng ra khỏi hàng đợi (làm trượt điều kiện `≥ 3/4` luồng của Publish Gate).
+- **Ý nghĩa của `s0 + s1, s2` và đoạn `240` ký tự:** Gộp nhiều bài cùng sự kiện vào chung một prompt giúp AI phát hiện mâu thuẫn số liệu liên nguồn và lọc URL seeding; còn việc đánh mã `sX.pY` ép model chỉ trả về ID đoạn có thật thay vì tự gõ lại nguyên văn (vốn rất dễ sai dấu câu tiếng Hàn/Nhật/Trung).
+
+---
+
+## Slide 12 — Đường đi Quyết định: Khi nào 1 Bản tin Qua Lọc & Được Chấm điểm Xếp hạng?
+- **Thông điệp chính (Key Takeaway):** Một bản tin phải qua 3 cổng liên tiếp (Lọc đồng đoạn → AI Triage Rubric → Audit 2 lớp & `relevance ≥ 1`) mới được tính điểm xếp hạng $D$, và cần `Grade ≥ 2` để vào Top 10.
+- **Gợi ý bố cục HTML:** Trên (54%): Sơ đồ cây quyết định `flowchart TD` 4 nấc cho 1 bản tin · Dưới (46%): Bảng thang điểm Rubric `0–3` và số phận bản tin ở từng mức.
+
+### Nội dung hiển thị trên slide
+
+```mermaid
+flowchart TD
+    RAW["1 Bản tin trong Kho thô (raw_documents)"] --> N1{"Nấc 1 · Lọc thô screen_raw (0% AI)<br/>URL public · không tag · ≥ 200 ký tự · ≤ 42d<br/>Khớp Scope + Market Signal cùng đoạn (trừ CĐ)?"}
+    N1 -->|"Không"| EX["Excluded / Review<br/>(Chưa vào AI · Không chấm điểm)"]
+    N1 -->|"Có (Candidate)"| N2{"Nấc 2 · AI Triage (6.000 ký tự đầu)<br/>Chấm nhanh Rubric 0–3"}
+    N2 -->|"Grade = 0"| TR["Dừng sớm (triage_rejected)<br/>0 gọi Extract · 0 tính lỗi Gate"]
+    N2 -->|"Grade 1–3<br/>(hoặc lỗi gọi → fail-safe)"| N3{"Nấc 3 · Extract + Audit 2 lớp<br/>Qua 5A Code & 5B Verifier (sửa ≤ 1)<br/>VÀ relevance ≥ 1?"}
+    N3 -->|"Trượt Audit"| HD["Giữ tin (held)<br/>Không chấm điểm · Cộng lỗi Gate"]
+    N3 -->|"Đạt Audit nhưng Grade = 0"| DR["Bỏ qua (không ghi StoryDomain)<br/>Không chấm điểm"]
+    N3 -->|"Đạt Audit & Grade ≥ 1"| RANK["ĐƯỢC CHẤM ĐIỂM XẾP HẠNG D<br/>Ghi StoryDomain (D = 0,70R + 0,15F + 0,15S − P)"]
+    RANK --> N4{"Nấc 4 · Lọc Top 10 (select_diverse)<br/>Grade ≥ 2 · Có tiêu đề · Tuổi ≤ 14d · MMR?"}
+    N4 -->|"Grade = 1 hoặc > 14d"| SNAP["Lưu kho Snapshot<br/>(Chatbot tra được · Không vào Top 10)"]
+    N4 -->|"Đạt"| TOP["LỌT TOP 10 BÁO CÁO<br/>(Hiển thị Dashboard & Email tuần)"]
+```
+
+| Điểm Rubric (Trị $R$) | Ý nghĩa & Dấu hiệu nội dung (`config/rubrics/*.md`) | Qua Triage (Nấc 2)? | Được chấm điểm $D$ (Nấc 3)? | Vào Top 10 (Nấc 4)? |
+| :--- | :--- | :--- | :--- | :--- |
+| **Điểm 3 (`R = 1,00`)** | Liên quan trực tiếp, đáng đọc: dịch vụ/sản phẩm/công nghệ mới, giá cả, đầu tư, số liệu thị trường, chính sách, biến đổi nhu cầu rõ. | **Qua** | **Có** (nếu đạt Audit) | **Có** (nếu `≤ 14d` & qua MMR) |
+| **Điểm 2 (`R = 0,67`)** | Liên quan, có thông tin hữu ích: đúng scope và có chi tiết cụ thể nhưng phạm vi hẹp hoặc không phải tin mới nổi bật. | **Qua** | **Có** (nếu đạt Audit) | **Có** (nếu `≤ 14d` & qua MMR) |
+| **Điểm 1 (`R = 0,33`)** | Chạm chủ đề: nhắc thoáng qua, câu chuyện cá nhân hoặc lời khuyên sức khỏe chung không có số liệu/dữ kiện thị trường. | **Qua** (kể cả khi `0/1`) | **Có** (nếu đạt Audit) | **Không** (chỉ vào kho Snapshot) |
+| **Điểm 0 (`R = 0,00`)** | Không liên quan: lạc chủ đề, tin rác, từ khóa đồng âm hoặc rơi vào danh mục loại trừ chéo của scope khác. | **Dừng sớm** | **Không** | **Không** |
+
+### Ghi chú diễn giả (Speaker Notes)
+- **4 Quy tắc vàng khi chấm điểm Rubric (`config/rubrics/*.md`):**
+  1. **Chấm theo nội dung, độc lập theo từng scope:** Tuyệt đối không thiên vị theo tên báo lớn/nhỏ; một bài trọn gói trước & sau sinh có thể đạt `Grade 3` ở `thai_san` nhưng chỉ `Grade 1` ở `o_cu` tùy chi tiết thực tế.
+  2. **Tách bạch Độ liên quan (`0–3`) với Độ tin cậy (`flags`):** Bài quảng cáo trá hình (quảng bá không công bố) và kiêng cữ dân gian trình bày như lời khuyên vẫn được chấm điểm liên quan bình thường rồi gắn cờ `unreliable_source` (chỉ bị trừ `-0,21` trong công thức $D$); ngược lại, thông cáo ra mắt sản phẩm/dịch vụ, tin chính sách, báo cáo thị trường và câu hỏi cộng đồng **không** bị gắn cờ này.
+  3. **Nguyên tắc an toàn 2 chiều khi phân vân:** Ở **Nấc 2 (Triage)**, khi phân vân giữa `0` và `1` phải chọn `1` để tránh bỏ sót tin; ngược lại ở **Nấc 3 (Extract)**, khi phân vân giữa hai mức (ví dụ `2` và `3`) phải chọn **mức thấp hơn** để bảo vệ độ tinh cho Top 10.
+  4. **Ngăn cờ giả & Loại trừ chéo giữa các scope:** Nghi ngờ về độ liên quan/loại bài dùng `kind: relevance_or_post_type` để hạ điểm `relevance` mà **không** tự bật cờ `Cần kiểm tra`. Ngoài ra, rubric khóa chặt ranh giới loại trừ (`Grade 0`): `thai_san` chấm `0` tin ở cữ/IVF/nghỉ kết hôn; `ho_tro_sinh_san` chấm `0` tin ở cữ/khám thai/gói sinh; bài y khoa chỉ đạt điểm cao khi cho thấy dịch chuyển về dịch vụ, sản phẩm, nhu cầu hoặc chính sách.
+
+---
+
+## Slide 13 — Chi tiết Cổng 4 & 5: Vai trò AI trong Lọc, Trích xuất & Audit 2 lớp (`source-review-v16`)
 - **Thông điệp chính (Key Takeaway):** Tách người viết (Extractor) với người kiểm toán (Verifier độc lập) và kẹp bằng kiểm chứng Code tất định + Strict Schema để chặn ảo giác từ gốc.
 - **Gợi ý bố cục HTML:** Trên (52%): Sơ đồ vòng lặp Cổng 4 & 5 (`Triage → Extract → Audit 5A Code → Audit 5B Verifier → Repair ≤ 1 → Hậu kiểm`) · Dưới (48%): Bảng 4 lớp kỹ thuật AI & Audit.
 
@@ -329,11 +398,11 @@ flowchart LR
 ### Ghi chú diễn giả (Speaker Notes)
 - **Cách ly & Chống Prompt Injection:** Văn bản web được escape góc nhọn, đặt trong `<untrusted_document>` và chèn `LANGUAGE_REMINDER` ở cuối dữ liệu (tránh model sao chép chữ Hàn/Nhật/Trung vào tóm tắt). Cả Extract và Verifier đều chạy với `tools: []` và `store: false`, kiểm soát ngân sách theo byte trước mỗi lượt gọi (`max_calls_per_run`, `max_cost_usd_per_run`).
 - **Vì sao cần Audit 2 lớp (`5A Code` + `5B AI Verifier`)?** Lớp Code chặn nhanh các lỗi cấu trúc, lỗi dịch số Đông Á `만/万/萬` (`10.000` dễ bị dịch thành `triệu`) & `억/亿/億` (`100 triệu` dễ bị dịch thành `tỷ`), và ép mọi câu trong `summary` phải có `claim` trỏ đúng ID đoạn gốc. Sau đó, **AI Verifier độc lập** kiểm tra lại tính trung thực ngữ nghĩa từng `claim` theo 7 nhãn; chính đầu ra của Verifier cũng bị Code kiểm ngược xem ID trích có tồn tại và có đủ toàn bộ `claim_index` `0..N-1` không (`invalid_verification_evidence`, `invalid_claim_indices`).
-- **Sửa giới hạn & Hậu kiểm `enrich()`:** Mọi lỗi ở 5A hoặc 5B được gom thành một danh sách đưa vào `<untrusted_feedback>` cho phép sửa **tối đa 1 lần** (`max_repair_attempts = 1`); trượt tiếp thì giữ tin (`held`) để cộng vào ngưỡng `< 10%` của Cổng 7. Tin đạt đi qua `enrich()` lập bản đồ byte offset + băm `SHA-256` (`evidence_map`), kiểm tra `unsupported_numbers`, đối chiếu `glossary` trên tiêu đề và tách `relevance_or_post_type` để không tự bật cờ `Cần kiểm tra`. (Số liệu giảm lỗi thực tế từ v9 đến v16 xem tại Slide 16).
+- **Sửa giới hạn & Hậu kiểm `enrich()`:** Mọi lỗi ở 5A hoặc 5B được gom thành một danh sách đưa vào `<untrusted_feedback>` cho phép sửa **tối đa 1 lần** (`max_repair_attempts = 1`); trượt tiếp thì giữ tin (`held`) để cộng vào ngưỡng `< 10%` của Cổng 7. Tin đạt đi qua `enrich()` lập bản đồ byte offset + băm `SHA-256` (`evidence_map`), kiểm tra `unsupported_numbers`, đối chiếu `glossary` trên tiêu đề và tách `relevance_or_post_type` để không tự bật cờ `Cần kiểm tra`. (Số liệu giảm lỗi thực tế từ v9 đến v16 xem tại Slide 18).
 
 ---
 
-## Slide 12 — Chi tiết Cổng 6 & 7: Kỹ thuật Chọn Top 10, Publish Gate & Dịch Hậu kiểm
+## Slide 14 — Chi tiết Cổng 6 & 7: Kỹ thuật Chọn Top 10, Publish Gate & Dịch Hậu kiểm
 - **Thông điệp chính (Key Takeaway):** Cổng 6 chọn lọc đa dạng bằng MMR (không gọi LLM); Cổng 7 chốt chất lượng cô lập từng scope trước khi dịch hậu kiểm và lập chỉ mục RAG.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ luồng Cổng 6 → Cổng 7 → Dịch hậu kiểm → Lập chỉ mục RAG → 3 Đầu ra · Dưới: Bảng 4 kỹ thuật kiểm soát đầu ra.
 
@@ -360,11 +429,11 @@ flowchart LR
 - **Kỹ thuật Cổng 6 (`select_diverse`):** Từ tập tin đã xác minh, lọc điều kiện cứng (`relevance ≥ 2`, có tiêu đề, đăng trong `14 ngày` gần kỳ), sau đó chạy thuật toán **Maximal Marginal Relevance (MMR, $\lambda=0{,}7$)** trực tiếp trên vector BGE-M3 đã lưu sẵn kết hợp trần `≤ 3 tin/chiều` để chống một sự kiện nhiều bài chiếm hết danh sách ưu tiên.
 - **Kỹ thuật Cổng 7 (`publish_scope` & `window_streams`):** Đánh giá độc lập 4 điều kiện tất định theo từng scope (số luồng nguồn đếm trên cửa sổ `42 ngày` để một tuần cộng đồng ít tin không làm nghẽn cả scope). Chỉ khi đạt cả 4 điều kiện mới dịch chuyển con trỏ `published_run_id`; trường hợp trượt sẽ giữ nguyên kỳ cũ và ghi chi tiết kiểm tra lên trang Vận hành.
 - **Kỹ thuật Dịch hậu kiểm (`translate-vi-v4`):** Để khắc phục việc model bỏ qua các cụm ngoại ngữ nhỏ xen trong câu tiếng Việt, hệ thống trích sẵn mảng `translate` (`FOREIGN_RUN`) kèm `glossary` rồi dùng Gemini dịch riêng **lớp hiển thị** (không sửa snapshot gốc). Mọi chuỗi sau dịch đều đi qua `translation_problem()` đối chiếu số liệu sau quy đổi (`amounts`), ngày (`date_values`), đơn vị tiền tệ (`unit_groups`), URL và phủ định (`không bao gồm / 미포함 / 不含`); câu trượt kiểm tra hiển thị `[Đang chờ bản dịch tiếng Việt]`.
-- Mọi màn hình Báo cáo, Excel và Email đều mang dòng nhắc: *"Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."* (Chi tiết kết quả thực nghiệm giảm lỗi và Publish Gate xem tại Slide 16).
+- Mọi màn hình Báo cáo, Excel và Email đều mang dòng nhắc: *"Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."* (Chi tiết kết quả thực nghiệm giảm lỗi và Publish Gate xem tại Slide 18).
 
 ---
 
-## Slide 13 — Kiến trúc Trợ lý Hỏi đáp RAG & Guardrails (`chat-v23`)
+## Slide 15 — Kiến trúc Trợ lý Hỏi đáp RAG & Guardrails (`chat-v23`)
 - **Thông điệp chính (Key Takeaway):** Chỉ truy vấn trên snapshot đã xuất bản; kết hợp Truy xuất lai đa ngôn ngữ (BGE-M3 + Okapi BM25 + RRF) và Audit câu trả lời 2 lớp.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ Mermaid ngang luồng xử lý & kỹ thuật 5 chặng · Dưới: Bảng kỹ thuật & hạn mức an toàn.
 
@@ -396,7 +465,7 @@ flowchart LR
 
 ---
 
-## Slide 14 — Công thức Xếp hạng & Đa dạng hóa (Ranking & MMR)
+## Slide 16 — Công thức Xếp hạng & Đa dạng hóa (Ranking & MMR)
 - **Thông điệp chính (Key Takeaway):** Trọng số `0,70 R + 0,15 F + 0,15 S − P` đảm bảo tin đúng nhu cầu đứng đầu và tin mới/nhiều nguồn phá đồng hạng.
 - **Gợi ý bố cục HTML:** 2 cột 52/48 · Trái: Khối công thức toán học lớn rõ ràng · Phải: Biểu đồ biên độ tác động lên điểm $D$ (`xychart-beta`).
 
@@ -425,7 +494,7 @@ xychart-beta
 
 ---
 
-## Slide 15 — Thực nghiệm Xếp hạng E5 (Ranking Evaluation)
+## Slide 17 — Thực nghiệm Xếp hạng E5 (Ranking Evaluation)
 - **Thông điệp chính (Key Takeaway):** Cấu hình `0,70/0,15/0,15` đạt NDCG@10 cao nhất (0,855), bỏ xa công thức gốc BRD (0,723) và nằm trong chuẩn ổn định 1 SE.
 - **Gợi ý bố cục HTML:** 2 biểu đồ đặt song song (Trái: `NDCG@10` & `P@5` · Phải: `Max Regret (SE)` — càng thấp càng tốt) + dải 4 KPI dưới.
 
@@ -462,7 +531,7 @@ xychart-beta
 
 ---
 
-## Slide 16 — Độ đo Chứng thực Hệ thống & Pipeline (26/11/2026)
+## Slide 18 — Độ đo Chứng thực Hệ thống & Pipeline (26/11/2026)
 - **Thông điệp chính (Key Takeaway):** Toàn vẹn trích dẫn URL và đoạn nguồn đạt 100%, độ phủ dịch đạt 96,97%, và 1.087/1.088 ca kiểm thử đạt.
 - **Gợi ý bố cục HTML:** Trái/Trên: Biểu đồ cột các chỉ số chứng thực (%) · Phải/Dưới: Sơ đồ Publish Gate thực tế lượt `4d749cac` & Langfuse audit.
 
@@ -496,7 +565,7 @@ flowchart LR
 
 ---
 
-## Slide 17 — Độ đo Chất lượng Chatbot: Golden 32 câu & Dữ liệu thật 30 câu
+## Slide 19 — Độ đo Chất lượng Chatbot: Golden 32 câu & Dữ liệu thật 30 câu
 - **Thông điệp chính (Key Takeaway):** Đạt 100% Faithfulness và 98,44% độ đủ ý trên Golden; trên dữ liệu thật đạt 78,3%–85% độ đủ ý và 90,5% độ phủ số liệu.
 - **Gợi ý bố cục HTML:** 2 biểu đồ cột/đường đặt song song (Trái: Golden 32 câu `chat-v23` · Phải: Tiến hóa 30 câu thật `chat-v15`) + 1 dải KPI Retrieval & Fact Coverage bên dưới.
 
@@ -532,7 +601,7 @@ xychart-beta
 
 ---
 
-## Slide 18 — Độ đo Trợ lý Cá nhân, Guardrails & Quyết định A/B (26/11/2026)
+## Slide 20 — Độ đo Trợ lý Cá nhân, Guardrails & Quyết định A/B (26/11/2026)
 - **Thông điệp chính (Key Takeaway):** Lệnh trợ lý & Guardrails đạt 100% trên tập kiểm mới; kiên quyết giữ tắt cờ A/B làm giảm độ phủ dữ kiện.
 - **Gợi ý bố cục HTML:** Trái: Biểu đồ Trước (đường) → Sau (cột) các thử nghiệm 26/11 · Phải: Sơ đồ quyết định Bật/Tắt cờ tính năng.
 
@@ -562,7 +631,7 @@ flowchart LR
 
 ---
 
-## Slide 19 — Độ trễ (Latency), Hạ tầng RAM & Chi phí AI (26/11/2026)
+## Slide 21 — Độ trễ (Latency), Hạ tầng RAM & Chi phí AI (26/11/2026)
 - **Thông điệp chính (Key Takeaway):** Xử lý nội bộ dưới 0,5 giây, Golden chat 3,61s (p50); nút thắt p95 kho thật (27–28s) đến từ tải snapshot + nhiều vòng LLM.
 - **Gợi ý bố cục HTML:** 2 biểu đồ song song (Trái: Latency p50 cột vs p95 đường · Phải: RAM Docker MiB) + Dải KPI Chi phí AI bên dưới.
 
@@ -595,7 +664,7 @@ xychart-beta
 
 ---
 
-## Slide 20 — Sơ đồ Chức năng Chính của Hệ thống
+## Slide 22 — Sơ đồ Chức năng Chính của Hệ thống
 - **Thông điệp chính (Key Takeaway):** Bốn phân hệ khép kín từ đọc xu hướng, hỏi đáp cá nhân hóa đến xuất báo cáo và giám sát vận hành.
 - **Gợi ý bố cục HTML:** 1 sơ đồ Mermaid duy nhất phủ toàn slide (4 nhánh cân đối, phông chữ to rõ, không bảng phụ rườm rà).
 
@@ -617,7 +686,7 @@ flowchart TB
 
 ---
 
-## Slide 21 — Demo Thực tế Giao diện Desktop (Live System Screenshots)
+## Slide 23 — Demo Thực tế Giao diện Desktop (Live System Screenshots)
 - **Thông điệp chính (Key Takeaway):** Giao diện vận hành thực tế trên dữ liệu thật 26/11/2026: minh bạch nguồn gốc, mức bằng chứng và cổng xuất bản.
 - **Gợi ý bố cục HTML:** Lưới trưng bày 3×2 có modal lightbox click phóng to khi trình chiếu (hạn chế chữ mô tả dưới ảnh, tối đa 1 dòng/ảnh).
 
@@ -641,7 +710,7 @@ flowchart TB
 
 ---
 
-## Slide 22 — Khoảng trống Hiện tại & Lộ trình Tiếp theo
+## Slide 24 — Khoảng trống Hiện tại & Lộ trình Tiếp theo
 - **Thông điệp chính (Key Takeaway):** Hạ tầng và luồng lõi đã chứng thực ổn định; lộ trình tiếp theo tập trung deploy bản 26/11, tối ưu p95 và chốt nhãn người.
 - **Gợi ý bố cục HTML:** 1 sơ đồ Mermaid lộ trình 4 bước từ trái sang phải + 1 dải tóm tắt nền tảng đã đạt.
 

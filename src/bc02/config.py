@@ -366,6 +366,7 @@ class ChatCompanionSettings(StrictModel):
     commands: bool = False
     scope_terms: dict[str, list[str]] = Field(default_factory=dict)
     # Model-facing changes stay off until a paired run shows they help.
+    focused_retrieval: bool = False
     behavior_enabled: bool = False
     behavior_version: str = Field(default="assistant-v3", min_length=1)
     article_focus: bool = False

@@ -20,6 +20,7 @@ Commands inside the prompt:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -100,6 +101,15 @@ def source_line(source: dict[str, Any]) -> str:
     return f"[{source['n']}] {source['title']} · " + " · ".join(item for item in details if item)
 
 
+def snapshot_digest(rows: list[dict[str, Any]]) -> str:
+    """Identify the published content used in a run independently of database row order."""
+    hashes = sorted(
+        hashlib.sha256(json.dumps(row, sort_keys=True, default=str).encode()).digest()
+        for row in rows
+    )
+    return hashlib.sha256(b"".join(hashes)).hexdigest()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--file", type=Path, help="one question per line; # starts a comment")
@@ -125,6 +135,7 @@ def main() -> None:
     started = perf_counter()
     rows = with_trails(engine, published_rows(engine, False, include_history=True, evidence=True))
     print(f"Đã nạp {len(rows)} dòng tin trong {perf_counter() - started:.1f} giây.")
+    snapshot = snapshot_digest(rows)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     log_path = OUTPUT / f"{datetime.now():%Y%m%d-%H%M%S}.jsonl"
     print(f"Ghi kết quả vào {log_path}. Gõ /quit để thoát, /show để xem setting.\n")
@@ -153,7 +164,7 @@ def main() -> None:
     with (
         patch.object(store, "purge", return_value=0),
         patch.object(store, "remember", return_value=[]),
-        patch.object(store, "log_answer", return_value=None),
+        patch.object(store, "log_answer", return_value=None) as answer_log,
     ):
         while True:
             if queued is not None:
@@ -199,10 +210,12 @@ def main() -> None:
             # The stage before the first model call covers guard, routing rules and loading.
             stages: list[tuple[str, float]] = [("chuẩn bị", begin)]
             number += 1
+            chat_model = assistant.live_chat_model(config, remaining_budget=args.cap - spent)
+            answer_log.reset_mock()
             reply = assistant.ask(
                 engine,
                 config,
-                assistant.live_chat_model(config),
+                chat_model,
                 embedding,
                 USER,
                 f"terminal-{number}",
@@ -213,6 +226,20 @@ def main() -> None:
                 focus=focus,
                 reader_rows=rows,
             )
+            metadata = answer_log.call_args.args[2] if answer_log.call_args else {}
+            retrieval = {
+                key: metadata[key]
+                for key in (
+                    "subject_candidates",
+                    "subject_matched",
+                    "limited_answer",
+                    "relevance_rejected",
+                    "supplemental_searches",
+                    "missing_part_count",
+                    "fallback_reason",
+                )
+                if key in metadata
+            }
             total = perf_counter() - begin
             spent += reply.cost
             marks = [*stages, ("done", begin + total)]
@@ -241,6 +268,10 @@ def main() -> None:
                 log.write(
                     json.dumps(
                         {
+                            "snapshot_sha256": snapshot,
+                            "model": chat_model.chat_model,
+                            "model_calls": chat_model.calls,
+                            "retrieval": retrieval,
                             "question": masked,
                             "answer": reply.text,
                             "status": reply.status,
