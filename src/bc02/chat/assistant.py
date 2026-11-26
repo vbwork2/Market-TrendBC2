@@ -467,7 +467,7 @@ def answer_version(chat: ChatbotSettings) -> str:
     """Prompt version logged with each answer; the plan suffix marks the planned prompts."""
     base = chat.agent.prompt_version if chat.agent.enabled else chat.prompt_version
     if chat.companion.focused_retrieval:
-        base += "+focus-v7"
+        base += "+focus-v8"
     if chat.plan.enabled:
         base += f"+{chat.plan.prompt_version}"
     if chat.adaptive.enabled:
@@ -1068,9 +1068,13 @@ def direct_evidence(
     result = []
     for item in items:
         if item.id in passages:
-            header = item.text.partition("\n")[0]
+            header, _, body = item.text.partition("\n")
+            # A story keeps its headline so the writer can name the provider (round 3, S04).
+            title = [line for line in body.splitlines()[:1] if line.startswith("Tiêu đề: ")]
             result.append(
-                replace(item, text="\n".join([header, *dict.fromkeys(passages[item.id])]))
+                replace(
+                    item, text="\n".join([header, *dict.fromkeys([*title, *passages[item.id]])])
+                )
             )
     return result
 
