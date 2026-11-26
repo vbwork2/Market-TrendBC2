@@ -232,6 +232,7 @@ def main() -> None:
                 for key in (
                     "subject_candidates",
                     "subject_matched",
+                    "limited_answer",
                     "relevance_rejected",
                     "supplemental_searches",
                     "missing_part_count",

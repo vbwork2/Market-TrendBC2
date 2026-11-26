@@ -295,7 +295,7 @@ def test_screen_keeps_only_passages_labelled_direct():
                     "item_id": "s1",
                     "quote": "Giá từ 66.000 yên/đêm.",
                     "requested_part": "công nghệ",
-                    "relevance": "context",
+                    "relevance": "off_topic",
                 },
                 {
                     "item_id": "s1",
@@ -311,6 +311,96 @@ def test_screen_keeps_only_passages_labelled_direct():
     assert not assistant.direct_evidence(
         lambda *args: {"passages": [screen()["passages"][0]]}, "Công nghệ?", [item]
     )
+
+
+def related(item_id, quote):
+    return {
+        "item_id": item_id,
+        "quote": quote,
+        "requested_part": "công nghệ",
+        "relevance": "related",
+    }
+
+
+def test_screen_marks_related_passages_as_indirect():
+    item = assistant.Item("s1", "story", "[s1] Nhật Bản\nKhoảng 1/8 trẻ sinh nhờ IVF.")
+    kept = assistant.direct_evidence(
+        lambda *args: {"passages": [related("s1", "Khoảng 1/8 trẻ sinh nhờ IVF.")]},
+        "Nhật Bản có công nghệ gì mới?",
+        [item],
+    )
+    assert kept[0].indirect
+    assert kept[0].text == f"[s1] Nhật Bản\n{assistant.RELATED_MARK}Khoảng 1/8 trẻ sinh nhờ IVF."
+
+
+def test_overclaim_from_related_evidence_is_rejected_unless_negated():
+    items = {
+        "s1": assistant.Item("s1", "story", "x", indirect=True),
+        "s2": assistant.Item("s2", "story", "y"),
+    }
+    sentences = [
+        {"text": "Nhật Bản vượt trội về IVF.", "citations": ["s1"]},
+        {"text": "Tỷ lệ này không chứng minh Nhật Bản vượt trội.", "citations": ["s1"]},
+        {"text": "Công ty gọi đây là thiết bị mới nhất.", "citations": ["s2"]},
+    ]
+    assert [index for index, _ in assistant.overclaim_problems(sentences, items)] == [0]
+
+
+@pytest.mark.parametrize("has_related", [False, True])
+def test_limited_answer_from_related_evidence(engine, has_related):
+    # focus-v9: without direct evidence the answer explains related findings and its limits;
+    # services stay off topic for a technology question.
+    usage = "Khoảng 1/8 trẻ sinh năm 2024 ở Nhật Bản là nhờ IVF."
+    rows = [story("hotel", "Nhật Bản", "Khách sạn mở gói chăm sóc sau sinh.")]
+    if has_related:
+        rows.append(story("ivf", "Nhật Bản", usage))
+
+    class Model(ScriptedModel):
+        def request(self, prompt, schema, stage, max_output_tokens=None):
+            if stage == "chat_relevance":
+                self.calls.append((stage, prompt))
+                found = (
+                    []
+                    if usage not in prompt
+                    else [
+                        {**entry, "relevance": "related"}
+                        for entry in selected_passages(prompt, usage)
+                    ]
+                )
+                return {"passages": found}
+            return super().request(prompt, schema, stage, max_output_tokens)
+
+    config = load_config()
+    config.pipeline.chatbot.companion.focused_retrieval = True
+    config.pipeline.chatbot.companion.brief_layout = False
+    sentence = (
+        "Khoảng 1/8 trẻ sinh năm 2024 ở Nhật Bản là nhờ IVF, cho thấy mức sử dụng "
+        "chứ không chứng minh ưu thế công nghệ."
+    )
+    model = Model(
+        route=route(subject_terms=[], search_query="IVF trẻ sinh khách sạn").model_dump(),
+        answers=[say(sentence)],
+    )
+    reply = assistant.ask(
+        engine,
+        config,
+        model,
+        FakeEmbeddingClient(),
+        "reader",
+        "test",
+        "Nhật Bản đang có công nghệ gì mới nhất so với các nước khác?",
+        demo=True,
+        reader_rows=rows,
+    )
+    assert "Khách sạn" not in reply.text
+    if not has_related:
+        assert reply.status in {"insufficient_evidence", "index_pending"} and not reply.sources
+        return
+    assert reply.status in {"ok", "index_pending"}
+    assert "1/8" in reply.text and "**Điều chưa xác minh được:**" in reply.text
+    writer = next(prompt for stage, prompt in model.calls if stage == "chat_answer")
+    assert "No item directly establishes" in writer
+    assert assistant.RELATED_MARK in writer
 
 
 def test_figure_follow_up_looks_up_the_standalone_question(engine, monkeypatch):
