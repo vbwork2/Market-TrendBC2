@@ -1,5 +1,68 @@
 # Chatbot BC02 — kết quả thử nghiệm ngày 26/11/2026
 
+## Đợt 3 (đêm 26/11): nhãn bằng chứng và follow-up cho mọi intent
+
+**Kết luận cho người duyệt: giữ `focused_retrieval=false` trên dashboard. Đủ điều kiện đề xuất thử có kiểm soát trong terminal, chưa đủ để bật cho người dùng.** Trên code cuối `focus-v7`:
+
+- Câu hồi quy bắt buộc chạy **5/5 lượt** đúng trọng tâm và cùng thừa nhận khoảng trống. Không lượt nào dẫn khách sạn hay giá dịch vụ.
+- Follow-up “Ai được hưởng?” đúng Jinju **2/2**.
+- Câu robot báo thiếu **2/2**; câu AI hỗ trợ sinh sản dẫn đúng INVO **2/2**.
+- Còn lại hai điểm yếu:
+  - Câu tổng quan Nhật Bản chỉ còn 2 nguồn (baseline 7).
+  - Một lượt câu AI không gọi tên doanh nghiệp và kể lại metadata.
+
+Người dùng đã duyệt bỏ qua hai hook bị Application Control chặn khi commit, và duyệt thêm ngân sách đánh giá. Trần đợt 3 đặt ở 0,15 USD.
+
+### Thay đổi
+
+| Commit | Nội dung |
+|---|---|
+| `88085d5` | Toàn bộ thay đổi đợt 2 (mục bên dưới) |
+| `eaacc95` | Bộ chọn ghi `requested_part` rồi gán `relevance` = `direct` / `context` / `off_topic`. Chỉ đoạn `direct` vào người viết. `fact_lookup` và người viết ở mọi intent dùng `standalone_question` của router. Phiên bản `focus-v7` |
+| `840e193`, revert `e90e009` | Giữ dòng tiêu đề của tin đã qua bộ chọn (`focus-v8`). Cả hai lượt kiểm trên terminal bị client chặn vì dự phòng chi phí mỗi request, nên không có bằng chứng thực tế; đã revert để đầu nhánh trùng `focus-v7` |
+
+Test mới: đoạn `context` bị loại, chỉ đoạn `direct` được giữ; follow-up ở intent số liệu tra bằng câu hỏi độc lập.
+
+### Đo trên terminal thật, code `focus-v7`
+
+Cùng script, model `gpt-5.4-mini`, BGE-M3, DB read-only với snapshot ghim, cờ bật bằng `/set`. Chỉ chạy bản mới; baseline của các câu này lấy từ phiên ghép cặp đợt 2. DB đang nhận dữ liệu mới, nên đối chiếu với baseline chỉ có tính tham khảo, không phải đo ghép cặp. 14 lượt cùng hash nội dung `0668269074ea…`. Chi phí 0,115093 USD, 0 lỗi request. p50/p95 theo nearest rank là 5,83/14,25 giây trên 16 lượt đợt 3, gồm hai lượt bị chặn ngân sách bên dưới.
+
+| Câu | Số lượt | Kết quả |
+|---|---:|---|
+| S01 Công nghệ Nhật (lặp bằng `/again`) | 5 | 5/5 `insufficient_evidence`: “Chưa tìm thấy bằng chứng trực tiếp về Nhật Bản để đối chiếu.” 0 nguồn; bộ chọn loại 8–10 mục mỗi lượt. 4,2–9,4 giây, khoảng 0,006 USD mỗi lượt |
+| S11 Jinju | 2 | 2/2 đúng 5 chương trình |
+| S12 Ai được hưởng? | 2 | 2/2: “Cơ chế một cửa của Jinju dành cho các cặp vợ chồng hiếm muộn.” Dẫn bản tin Jinju. Đúng nhưng ngắn hơn baseline |
+| S14 Robot sơ sinh | 2 | 2/2 báo thiếu, 0 nguồn, không dẫn Night Nanny Luna |
+| S04 AI hỗ trợ sinh sản | 2 | 2/2 dẫn INVO. Lượt 2 tổng hợp Trung Quốc, Mỹ, Việt Nam (AI Timelapse). Lượt 1 viết “một nền tảng AI ở Mỹ” thay vì gọi tên INVO, rồi kể phạm vi, tuần và ngày đăng |
+| S03 Tổng quan Nhật | 1 | 2 nguồn (khách sạn, JTB). Đúng chủ đề nhưng thiếu so với baseline 7 nguồn |
+
+Đánh giá:
+
+- **Độ sát câu hỏi:** tốt lên rõ ở S01, S12, S14 so với baseline và với đợt 2.
+- **Độ đủ:** kém hơn ở S03, nhỉnh hơn ở S04.
+- **Trích dẫn:** mọi nguồn được dẫn đều cùng chủ đề với câu chứa nó.
+- **Câu chữ:** lượt 1 của S04 còn máy móc.
+- **S01 có thể đang từ chối hơi chặt.** Corpus có tin Jicca với thông số thiết bị theo dõi em bé, có thể nêu như một quan sát có giới hạn. Chưa có nhãn chuyên gia để kết luận đây là bỏ sót.
+
+### Lượt bị chặn ngân sách
+
+Hai lượt S04 trên `focus-v8` dừng với `budget_refused` khi ledger mới ở 0,128883 USD. Client dự phòng chi phí theo kích thước prompt và trần token đầu ra, nên chặn request trước khi tổng thực trả đạt 0,15 USD. Không có request nào vượt trần. Tổng ledger đợt 3: **0,128883 USD**.
+
+### Kiểm chứng offline đợt 3
+
+- Nhóm test chatbot trên `focus-v7`: 263 đạt; trên `focus-v8`: 264 đạt.
+- Ruff, format, mypy đạt trên `src`, `tests`, `scripts`.
+- Toàn repo trên đầu nhánh (`focus-v7`): `python -m pytest -q --basetemp=data/test-r3-full --tb=short` đạt **1.130, bỏ qua 1**, 81 cảnh báo, 813 giây.
+- `TEST_DATABASE_URL=sqlite:///data/chat-terminal/focus_test_r3.db python -m bc02.cli dry-run`: 4 kết quả xác minh, 0 lỗi, Excel 8 tin, email ghi outbox cục bộ.
+- `python -m bc02.cli config` hợp lệ 4 domain pack (chạy ở đợt 2; đợt 3 không đổi config).
+
+### Bước tiếp theo
+
+1. Giữ tiêu đề tin trong bằng chứng đã chọn (`focus-v8`, đã revert): kiểm lại khi có ngân sách, dùng trần mỗi phiên đủ lớn để không vướng phần dự phòng chi phí.
+2. Câu tổng quan: cần một ca kiểm nhiều nguồn trước khi nới nhãn `context` cho câu tổng quan. Không thể nới cho mọi câu không có từ chủ đề, vì câu công nghệ Nhật Bản cũng không có từ chủ đề.
+3. Thử trên dashboard nội bộ chỉ sau khi chạy lại đủ 17 câu ghép cặp với baseline trên cùng snapshot.
+4. Các mục 4–6 của bước tiếp theo đợt 2 (lỗi dữ liệu S15 và thứ tự `trail`; reranker, chunking v2, LangGraph, GraphRAG) vẫn giữ nguyên.
+
 ## Đợt 2 (tối 26/11): sửa thoái lui của cờ focus
 
 **Kết luận cho người duyệt: giữ `focused_retrieval=false`. Chưa đủ điều kiện thử trên dashboard.**
