@@ -35,9 +35,145 @@ def route(**changes):
             subject_terms=["cảm biến"],
             open_country_comparison=True,
             time_basis="event",
+            standalone_question="",
         )
         | changes
     )
+
+
+def selected_passages(prompt, *quotes):
+    """Scripted selector: return the passages present in the prompt, under their item IDs."""
+    items = prompt.split("<items>", 1)[1]
+    found = []
+    for quote in quotes:
+        for entry in items.split("\n\n"):
+            if quote in entry:
+                found.append({"item_id": entry.split("]", 1)[0].lstrip("["), "quote": quote})
+    return found
+
+
+def test_subject_preference_keeps_retrieval_hits():
+    rows = [
+        story(key, "Mỹ", text)
+        for key, text in [
+            ("hit", "Nền tảng AI đặt lịch"),
+            ("term", "Trí tuệ nhân tạo chấm điểm phôi"),
+            ("other", "Khách sạn mở gói lưu trú"),
+        ]
+    ]
+    retrieved = [rows[2], rows[0]]
+    ordered = assistant.prefer_subject(retrieved, rows, ["trí tuệ nhân tạo"], "AI", limit=4)
+    assert [row["story_id"] for row in ordered] == ["term", "other", "hit"]
+    assert assistant.prefer_subject(retrieved, rows, ["không khớp"], "AI", limit=4) == retrieved
+    # Matched stories outside the retrieval hits take at most half of the slots.
+    limited = assistant.prefer_subject(retrieved, rows, ["trí tuệ nhân tạo"], "AI", limit=2)
+    assert [row["story_id"] for row in limited] == ["term", "other"]
+
+
+def test_subject_terms_do_not_exclude_differently_worded_story(engine):
+    # Regression 26/11/2026 (S04): terms that missed the story wording removed every candidate.
+    rows = [
+        story("ai", "Mỹ", "Phòng khám hỗ trợ sinh sản triển khai nền tảng AI đặt lịch."),
+        story("hotel", "Mỹ", "Khách sạn mở gói lưu trú cho mẹ sau sinh."),
+    ]
+    passage = rows[0]["summary"]
+
+    class Model(ScriptedModel):
+        def request(self, prompt, schema, stage, max_output_tokens=None):
+            if stage == "chat_relevance":
+                self.calls.append((stage, prompt))
+                return {"passages": selected_passages(prompt, passage)}
+            return super().request(prompt, schema, stage, max_output_tokens)
+
+    config = load_config()
+    config.pipeline.chatbot.companion.focused_retrieval = True
+    model = Model(
+        route=route(
+            countries=[],
+            subject_terms=["trí tuệ nhân tạo", "học máy"],
+            open_country_comparison=False,
+            search_query="AI hỗ trợ sinh sản",
+        ).model_dump(),
+        answers=[say(passage)],
+    )
+    reply = assistant.ask(
+        engine,
+        config,
+        model,
+        FakeEmbeddingClient(),
+        "reader",
+        "test",
+        "Gần đây có công nghệ AI nào mới được triển khai trong hỗ trợ sinh sản?",
+        demo=True,
+        reader_rows=rows,
+    )
+    assert passage in reply.text
+    assert "Khách sạn" not in reply.text
+    assert [source["title"] for source in reply.sources] == [rows[0]["title"]]
+
+
+def test_follow_up_screens_with_standalone_question(engine):
+    # Regression 26/11/2026 (S12): "Ai được hưởng?" took the eligibility of another programme.
+    jinju = story("jinju", "Hàn Quốc", "Jinju hỗ trợ các cặp vợ chồng hiếm muộn sống ở Jinju.")
+    seoul = story("seoul", "Hàn Quốc", "Seoul tuyển 50 cặp đã nhận hỗ trợ IVF ít nhất một lần.")
+    rows = [jinju, seoul]
+
+    class Model(ScriptedModel):
+        def request(self, prompt, schema, stage, max_output_tokens=None):
+            if stage == "chat_relevance":
+                self.calls.append((stage, prompt))
+                asked = prompt.split("<question>", 1)[1].split("</question>", 1)[0]
+                chosen = jinju if "Jinju" in asked else seoul
+                return {"passages": selected_passages(prompt, chosen["summary"])}
+            return super().request(prompt, schema, stage, max_output_tokens)
+
+    config = load_config()
+    config.pipeline.chatbot.companion.focused_retrieval = True
+    model = Model(
+        route=route(
+            countries=[],
+            subject_terms=[],
+            open_country_comparison=False,
+            search_query="Jinju đối tượng hỗ trợ hiếm muộn",
+            standalone_question="Ai được hưởng cơ chế một cửa hỗ trợ hiếm muộn của Jinju?",
+        ).model_dump(),
+        answers=[
+            lambda ids: {
+                "sentences": [{"text": jinju["summary"], "citations": [ids[0]]}],
+                "missing_information": False,
+                "contradictions": [],
+            }
+        ],
+    )
+    reply = assistant.ask(
+        engine,
+        config,
+        model,
+        FakeEmbeddingClient(),
+        "reader",
+        "test",
+        "Ai được hưởng?",
+        demo=True,
+        turns=[
+            ("user", "Cơ chế một cửa của Jinju gom bao nhiêu chương trình hỗ trợ hiếm muộn?"),
+            ("assistant", "Jinju gom 5 chương trình."),
+        ],
+        reader_rows=rows,
+    )
+    assert [source["title"] for source in reply.sources] == [jinju["title"]]
+    answer_prompt = next(prompt for stage, prompt in model.calls if stage == "chat_answer")
+    assert "Jinju?" in answer_prompt.split("</question>", 1)[0]
+
+
+def test_focus_writer_rules_apply_to_article_answers_only():
+    config = load_config()
+    config.pipeline.chatbot.companion.focused_retrieval = True
+    items = [assistant.Item("s1", "story", "[s1] Tin")]
+    focused = assistant.answer_prompt("Câu hỏi", items, config, [], "", "", [], focused=True)
+    other = assistant.answer_prompt("Câu hỏi", items, config, [], "", "", [])
+    assert "Explain only what addresses" in focused
+    assert "Explain only what addresses" not in other
+    assert "For an overview or yes/no question" in other
 
 
 def test_open_comparison_and_event_time():
@@ -101,9 +237,8 @@ def test_index_pending_stays_on_subject(engine, has_evidence):
     class Model(ScriptedModel):
         def request(self, prompt, schema, stage, max_output_tokens=None):
             if stage == "chat_relevance":
-                assert "Giá phòng" not in prompt
                 self.calls.append((stage, prompt))
-                return {"passages": [{"item_id": "s1", "quote": "Cảm biến theo dõi nhiệt độ."}]}
+                return {"passages": selected_passages(prompt, "Cảm biến theo dõi nhiệt độ.")}
             return super().request(prompt, schema, stage, max_output_tokens)
 
     config = load_config()
@@ -126,7 +261,8 @@ def test_index_pending_stays_on_subject(engine, has_evidence):
         assert reply.status == "index_pending"
         assert "Cảm biến" in reply.text and reply.sources
     else:
-        assert reply.status == "insufficient_evidence" and not reply.sources
+        # No lexical match while indexing: nothing reaches the writer and no source is cited.
+        assert reply.status == "index_pending" and not reply.sources
         assert model.stages() == ["chat_route"]
 
 
@@ -134,15 +270,53 @@ def test_screen_limits_writer_to_selected_evidence():
     item = assistant.Item("s1", "story", "[s1] Nhật Bản\nCảm biến mới. Giá phòng tăng.")
 
     def screen(*args):
+        return {"passages": [{"item_id": "s1", "quote": "Cảm biến mới."}]}
+
+    selected = assistant.direct_evidence(screen, "Thiết bị nào mới?", [item])
+    assert [entry.text for entry in selected] == ["[s1] Nhật Bản\nCảm biến mới."]
+
+
+def test_screen_rejects_passage_copied_from_metadata_header():
+    # Terminal 26/11/2026 (S14): a quote of the item header (country, week, date) passed as
+    # evidence and the answer described only scope and publication date.
+    header = "[s1] Tin đã xuất bản · Chăm sóc sau sinh · Tuần 23/11 · Nhật Bản · ngày đăng 05/11"
+    item = assistant.Item("s1", "story", f"{header}\nTiêu đề: Dịch vụ trông trẻ ban đêm.")
+
+    def screen(*args):
+        return {"passages": [{"item_id": "s1", "quote": "Nhật Bản · ngày đăng 05/11"}]}
+
+    assert assistant.direct_evidence(screen, "Có robot nào mới ra mắt không?", [item]) == []
+
+
+def test_screen_keeps_verbatim_passages_of_built_chunk_and_fact_items():
+    # Chunks keep the original article text; a Vietnamese subject word cannot match it.
+    from bc02.db.models import RagChunk
+
+    quote = "人工知能を使った胚の評価を導入した。"
+    chunk = RagChunk(
+        story_id="a",
+        article_id="x",
+        url="https://a.example.invalid/1",
+        language="ja",
+        heading="技術",
+        text=quote,
+    )
+    fact = "Chủ đề AI: 3 mốc tin riêng biệt"
+    items = assistant.context_items([fact], [], [chunk], load_config())
+    assert [item.kind for item in items] == ["fact", "chunk"]
+
+    def screen(*args):
         return {
             "passages": [
-                {"item_id": "s1", "quote": "Cảm biến mới."},
-                {"item_id": "s1", "quote": "Giá phòng tăng."},
+                {"item_id": "c1", "quote": quote},
+                {"item_id": "f1", "quote": fact},
+                {"item_id": "c1", "quote": "ngôn ngữ ja"},
             ]
         }
 
-    selected = assistant.direct_evidence(screen, "Thiết bị nào mới?", [item], ["cảm biến"])
-    assert [entry.text for entry in selected] == ["[s1] Nhật Bản\nCảm biến mới."]
+    kept = assistant.direct_evidence(screen, "Công nghệ trí tuệ nhân tạo nào mới?", items)
+    assert [item.id for item in kept] == ["f1", "c1"]
+    assert "ngôn ngữ ja\n" + quote in kept[1].text and kept[1].text.count("ngôn ngữ ja") == 1
 
 
 def test_digest_detects_content_changes_and_ignores_row_order():

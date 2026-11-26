@@ -181,6 +181,8 @@ class FocusRoute(Route):
     subject_terms: list[str] = Field(max_length=12)
     open_country_comparison: bool
     time_basis: Literal["publication", "event", "unspecified"]
+    # The question rewritten to name what an elliptical follow-up refers to (round 2).
+    standalone_question: str = Field(max_length=600)
 
 
 def subject_match(text: str, terms: Sequence[str]) -> bool:
@@ -190,6 +192,30 @@ def subject_match(text: str, terms: Sequence[str]) -> bool:
         for term in terms
         if term.strip()
     )
+
+
+def prefer_subject(
+    retrieved: Rows, scoped: Rows, terms: Sequence[str], query: str, *, limit: int
+) -> Rows:
+    """Rank stories that name the subject first without excluding the other retrieval hits.
+
+    Round 1 removed every story whose Vietnamese fields missed the router's terms, which
+    dropped all 783 candidates of a question worded differently from the stories (26/11/2026).
+    Subject words are now a preference: matched hits come first, matched stories that the
+    search missed take at most half of the slots, and the evidence selector decides relevance.
+    """
+    matched = {story_key(row) for row in scoped if subject_match(story_text(row), terms)}
+    if not matched:
+        return retrieved
+    found = {story_key(row) for row in retrieved}
+    unseen = [row for row in scoped if story_key(row) in matched and story_key(row) not in found]
+    if unseen:
+        keys = {story_key(row): row for row in unseen}
+        order = ranked(bm25([story_text(row) for row in keys.values()], query), list(keys))
+        unseen = [keys[key] for key in order][: limit // 2]
+    first = [row for row in retrieved if story_key(row) in matched]
+    rest = [row for row in retrieved if story_key(row) not in matched]
+    return [*first, *unseen, *rest][:limit]
 
 
 class NeedRoute(Route):
@@ -441,7 +467,7 @@ def answer_version(chat: ChatbotSettings) -> str:
     """Prompt version logged with each answer; the plan suffix marks the planned prompts."""
     base = chat.agent.prompt_version if chat.agent.enabled else chat.prompt_version
     if chat.companion.focused_retrieval:
-        base += "+focus-v4"
+        base += "+focus-v6"
     if chat.plan.enabled:
         base += f"+{chat.plan.prompt_version}"
     if chat.adaptive.enabled:
@@ -453,7 +479,8 @@ def answer_version(chat: ChatbotSettings) -> str:
     if chat.companion.article_focus:
         base += f"+{chat.companion.article_version}"
     # The agent writes without the brief layout, so only router answers carry its version.
-    if chat.companion.brief_layout and not (chat.agent.enabled or chat.companion.focused_retrieval):
+    # With focused_retrieval the brief layout still applies to answers other than plain articles.
+    if chat.companion.brief_layout and not chat.agent.enabled:
         base += f"+{chat.companion.brief_version}"
     return f"{base}+visuals-v1" if chat.visuals.enabled else base
 
@@ -627,8 +654,12 @@ def answer_prompt(
     selected: tuple[str, Sequence[str]] | None = None,
     answer_plan: intelligence.AnswerPlan | None = None,
     brief: bool = False,
+    focused: bool = False,
 ) -> str:
     """selected names the item of the article being read and the related items outside it.
+
+    focused marks a plain article answer screened by direct_evidence. Trend, figure, listing
+    and planned answers keep their own rules (round 2: S09, S13 and S15 lost them).
 
     brief asks for the analyst-brief layout: every sentence gets a role and rows a label.
     """
@@ -690,7 +721,7 @@ def answer_prompt(
             "If its evidence is missing, state that gap explicitly. Distinguish research from "
             "deployment. A publication date cannot establish a launch date or prove something "
             "is the newest. Never rank countries on unrelated developments. "
-            if config.pipeline.chatbot.companion.focused_retrieval
+            if focused
             else behavior.STORY_RULES
             if writer and not (plan or listing)
             else "For an overview or yes/no question about one specific published launch, service "
@@ -986,13 +1017,27 @@ class EvidenceSelection(ChatSchema):
     passages: list[EvidencePassage]
 
 
+def evidence_body(item: Item) -> str:
+    """Item text that can serve as evidence, without the metadata the context adds.
+
+    Story and chunk items start with a header line (scope, week, country, publication date,
+    URL); a fact item is one line after its ID prefix (see context_items).
+    """
+    if item.kind in {"story", "chunk"}:
+        return item.text.partition("\n")[2]
+    return item.text.split("] ", 1)[-1]
+
+
 def direct_evidence(
     call: Callable[..., dict[str, Any]],
     question: str,
     items: Sequence[Item],
-    terms: Sequence[str] = (),
 ) -> list[Item]:
-    """Keep only published items with a verbatim passage selected for this question."""
+    """Keep only published items with a verbatim passage selected for this question.
+
+    The passage must be copied from the item. It is not matched against the router's
+    Vietnamese subject words: chunks keep the source language of the article (round 2).
+    """
     prompt = (
         "Select evidence for the exact subject AND attribute requested. For each relevant "
         "item copy a short verbatim passage that directly answers at least one part. A match "
@@ -1009,7 +1054,7 @@ def direct_evidence(
     for passage in selection.passages:
         item = by_id.get(passage.item_id)
         quote = passage.quote.strip()
-        if item and quote and quote in item.text and subject_match(quote, terms):
+        if item and quote and quote in evidence_body(item):
             passages.setdefault(item.id, []).append(quote)
     result = []
     for item in items:
@@ -1619,6 +1664,7 @@ def compose(
     sections: Sequence[Section] = (),
     *,
     model_sentences: int = 0,
+    focused: bool = False,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Render checked sentences with numbered sources and applicable review notes.
 
@@ -1704,7 +1750,7 @@ def compose(
             config.pipeline.chatbot.story_context_sentences,
             config.pipeline.chatbot.story_context_blocked_patterns,
         )
-        if not sections and not style.focused_retrieval
+        if not sections and not focused
         else []
     )
     if extra:
@@ -1715,7 +1761,7 @@ def compose(
             subjects.append(subject(item))
     if (
         not sections
-        and not style.focused_retrieval
+        and not focused
         and (
             figures := story_facts(
                 [*sentences, *extra],
@@ -1729,7 +1775,7 @@ def compose(
         subjects.append(subject(figures))
     if (
         not sections
-        and not style.focused_retrieval
+        and not focused
         and style.provenance
         and (note := provenance(sentences, items, rows))
     ):
@@ -3053,6 +3099,10 @@ def _answer(
             "overview use an empty list. Set open_country_comparison when comparing a named "
             "country with unspecified other countries. Distinguish the requested time of an "
             "event or deployment from publication time. Leave weeks empty for event recency. "
+            "Set standalone_question to the question rewritten so that it can be understood "
+            "without the conversation: when it refers back to an earlier turn, name the "
+            "programme, provider, product, place or period it refers to; otherwise copy it. "
+            "Never add an answer to it. "
         )
     try:
         route = route_schema.model_validate(
@@ -3198,19 +3248,16 @@ def _answer(
     }
     terms = route.subject_terms if isinstance(route, FocusRoute) and intent == "article" else []
     if terms:
-        candidates = len(rows)
-        rows = [row for row in rows if subject_match(story_text(row), terms)]
-        log["subject_candidates"] = candidates
-        log["subject_rejected"] = candidates - len(rows)
-        if not rows:
-            return finish(
-                Reply(
-                    f"{MISSING} Chưa tìm thấy tin đủ sát với chủ đề được hỏi. {REVIEW}.",
-                    intent,
-                    status="insufficient_evidence",
-                    periods=periods,
-                )
-            )
+        # Logged only: subject words rank stories (prefer_subject) and never exclude them.
+        latest = latest_per_story(rows)
+        log["subject_candidates"] = len(latest)
+        log["subject_matched"] = sum(subject_match(story_text(row), terms) for row in latest)
+    # The selector and writer read an elliptical follow-up with what it refers to.
+    asked = (
+        route.standalone_question.strip()
+        if isinstance(route, FocusRoute) and history and route.standalone_question.strip()
+        else masked
+    )
     exact = (
         None if beside else exact_fact_reply(PublishedCorpus(rows, config), masked, resolved, log)
     )
@@ -3284,17 +3331,12 @@ def _answer(
             merged = [*stories, *lexical] if focused else [*lexical, *stories]
             stories = list({story_key(row): row for row in merged}.values())
             log["fallback_reason"] = "index_pending"
-        if terms:
-            chunks = [
-                chunk for chunk in chunks if subject_match(f"{chunk.heading} {chunk.text}", terms)
-            ]
         if resolved.entity and not stories:
             stories = scoped
+        if terms:
+            stories = prefer_subject(stories, scoped, terms, query, limit=chat.story_top_k)
         stories = stories[: chat.story_top_k if focused else chat.chunk_top_k]
-    if terms and reading is not None and not subject_match(story_text(reading), terms):
-        reading = None
     if reading is not None:
-        beside = [row for row in beside if subject_match(story_text(row), terms)]
         facts, origins = [], []
         if article.asks_watchlist_relevance(masked):
             facts = [article.watchlist_relevance_note(reading, profile, followed_topics, config)]
@@ -3381,7 +3423,9 @@ def _answer(
         before_screen = len(items)
         try:
             items = direct_evidence(
-                call, f"{previous} {masked}".strip() if history else masked, items, terms
+                call,
+                asked if asked != masked else f"{previous} {masked}".strip(),
+                items,
             )
         except (ValueError, httpx.HTTPError):
             return finish(
@@ -3442,7 +3486,9 @@ def _answer(
     cited = {item.id: item.text for item in items}
     attempts = chat.max_repair_attempts + 1
     # The analyst-brief layout applies to an unplanned answer only (brief-v1).
-    brief = chat.companion.brief_layout and not parts and not focused
+    brief = chat.companion.brief_layout and not parts and not screen_articles
+    # A screened article answer is written for the self-contained wording of the question.
+    base_question = asked if screen_articles else masked
     found: list[tuple[int, str]] = []
     missing_parts: list[str] = []
     gaps: list[str] = []
@@ -3457,19 +3503,13 @@ def _answer(
     error = ""
     try:
         for attempt in range(attempts):
-            if (
-                attempt == 1
-                and focused
-                and best_missing
-                and not (parts or tool_data or reading)
-                and intent == "article"
-            ):
+            if attempt == 1 and screen_articles and best_missing:
                 extra_items = missing_story_items(rows, by_id, best_missing, kept, config)
                 log["supplemental_searches"] = 1
-                if extra_items and screen_articles:
+                if extra_items:
                     new_items = [item for key, item in extra_items.items() if key not in by_id]
-                    requested = masked + "\n" + " ".join(best_missing)
-                    approved = direct_evidence(call, requested, new_items, terms)
+                    requested = base_question + "\n" + " ".join(best_missing)
+                    approved = direct_evidence(call, requested, new_items)
                     extra_items = (
                         {
                             **{key: item for key, item in extra_items.items() if key in by_id},
@@ -3498,9 +3538,9 @@ def _answer(
                     part.label for key, part in zip(ids, parts, strict=True) if key in targets
                 )
                 if targeted
-                else masked + "\n" + " ".join(best_missing)
+                else base_question + "\n" + " ".join(best_missing)
                 if supplement
-                else masked
+                else base_question
             )
             visual_ids = visual_ids_for(active_items, visual_records)
             schema = scoped_answer(
@@ -3513,7 +3553,7 @@ def _answer(
             parsed = schema.model_validate(
                 call(
                     answer_prompt(
-                        active_question if supplement else masked,
+                        active_question if supplement else base_question,
                         list(active_items.values()),
                         config,
                         domain_ids,
@@ -3531,6 +3571,7 @@ def _answer(
                         selected=selected,
                         answer_plan=interaction_plan,
                         brief=brief,
+                        focused=screen_articles,
                     ),
                     schema,
                     "chat_answer",
@@ -3657,7 +3698,7 @@ def _answer(
             )
         )
     if not kept and not tables and not extras:
-        text, sources = fallback([] if focused else items, rows, config)
+        text, sources = fallback([] if screen_articles else items, rows, config)
         return finish(
             Reply(
                 text,
@@ -3697,6 +3738,7 @@ def _answer(
         else (),
         # A repair keeps fixed record lines apart from the model's own sentences.
         model_sentences=0 if fixed else len(kept),
+        focused=screen_articles,
     )
     if best_missing and not parts:
         if chat.plan.enabled and PUBLISHER_REQUEST.search(plain(masked)):

@@ -231,7 +231,7 @@ def main() -> None:
                 key: metadata[key]
                 for key in (
                     "subject_candidates",
-                    "subject_rejected",
+                    "subject_matched",
                     "relevance_rejected",
                     "supplemental_searches",
                     "missing_part_count",

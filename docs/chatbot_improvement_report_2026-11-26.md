@@ -1,5 +1,114 @@
 # Chatbot BC02 — kết quả thử nghiệm ngày 26/11/2026
 
+## Đợt 2 (tối 26/11): sửa thoái lui của cờ focus
+
+**Kết luận cho người duyệt: giữ `focused_retrieval=false`. Chưa đủ điều kiện thử trên dashboard.**
+
+- Đợt 2 tìm và sửa ba lỗi chung trong code của đợt 1. Trong phiên ghép cặp 17 lượt (bản `focus-v5`), các câu S04, S05, S09, S13, S15 trả lời lại, và S12 gắn đúng chương trình Jinju.
+- Kết quả **chưa ổn định trên code cuối** (`focus-v6`):
+  - Câu công nghệ Nhật Bản có 2/4 lượt đợt 2 dẫn khách sạn và dịch vụ trông trẻ ban đêm.
+  - S12 có một lượt sai sang bảo hiểm Nhật Bản.
+  - S04 có một lượt mất tin INVO.
+- Ngân sách đánh giá đợt 2 còn 0,0146 USD. Đã dừng gọi model. Cần duyệt thêm ngân sách cho các bước nêu cuối mục này.
+
+### Nguyên nhân đã xác minh bằng code và JSONL đợt 1
+
+| Thoái lui đợt 1 | Nguyên nhân trong code | Sửa ở đợt 2 |
+|---|---|---|
+| S04 loại 783/783 ứng viên; S05 chỉ giữ 2/411 | Từ chủ đề tiếng Việt của router dùng làm **bộ lọc cứng** trên toàn bộ tin trước retrieval. Tin INVO viết “nền tảng AI”, còn router trả các cụm khác | `prefer_subject()`: từ chủ đề chỉ để **xếp hạng**. Tin khớp được đưa lên trước; tin khớp mà search bỏ sót chiếm tối đa nửa số chỗ; bộ chọn bằng chứng là cổng liên quan duy nhất |
+| Đoạn gốc tiếng Nhật/Hàn bị loại | Cùng bộ lọc từ tiếng Việt được áp lên chunk và trích dẫn nguyên văn, trong khi chunk giữ ngôn ngữ bài gốc | Bỏ lọc theo từ trên chunk, trên trích dẫn và trên bài đang đọc. Trích dẫn vẫn phải chép nguyên văn từ mục |
+| S09, S13, S15 mất câu trả lời | `answer_prompt` dùng biểu thức `A if focused else B if … else C`, nên luật viết của focus thay luôn luật của câu trend, số liệu, liệt kê và kế hoạch. Brief và phần tự nối cũng bị tắt cho mọi intent | Cờ focus giờ chỉ áp cho **câu article đã qua bộ chọn** (`screen_articles`), truyền theo từng lượt vào `answer_prompt` và `compose` |
+| S12 lấy điều kiện của chương trình Seoul | `previous_question()` chỉ nhận follow-up mở bằng một số mẫu. “Ai được hưởng?” vào bộ chọn mà không có ngữ cảnh | `FocusRoute.standalone_question`: router viết lại câu hỏi thành câu độc lập, ví dụ “… cơ chế một cửa của Jinju?”. Bộ chọn và người viết dùng câu này. Không tốn thêm lượt gọi |
+| S14 ở đợt 2 (phát hiện khi đo) | Sau khi bỏ lọc từ, bộ chọn chép được dòng header metadata (phạm vi, tuần, nước, ngày đăng) và vẫn qua kiểm “nguyên văn” | Trích dẫn phải nằm trong phần nội dung, không được nằm trong dòng header |
+
+Tệp thay đổi: `src/bc02/chat/assistant.py` và `tests/test_chat_focus.py` (thêm 6 test, sửa 2 test cũ theo hành vi mới). Phiên bản prompt khi bật cờ: `focus-v5` cho phiên ghép cặp 17 lượt (trước kiểm header), `focus-v6` cho code cuối có kiểm header. `scripts/chat_terminal.py` ghi thêm `subject_matched` để biết router có trả từ chủ đề hay không. BGE-M3, RRF, publish gate, nguồn crawl và cấu hình mặc định giữ nguyên. Không có migration. Rollback: giữ cờ tắt (mặc định), hoặc dùng `/set focused_retrieval=false` trong terminal.
+
+### Đo ghép cặp đợt 2
+
+Cùng script terminal, cùng 17 lượt, cùng model `gpt-5.4-mini`, cùng BGE-M3 và cùng thời điểm tham chiếu. Hai bên đọc cùng một snapshot PostgreSQL xuất từ giao dịch read-only `REPEATABLE READ`. Baseline là code `b86e5ce` (đã đối chiếu từng tệp `src/` và `config/` với git, chỉ khác ký tự xuống dòng). Bản mới là cây làm việc đợt 2 với `/set focused_retrieval=true`. Thư mục ledger mới `data/chat-terminal/pair-r2/` có trần **0,50 USD cho cả đợt**, tính riêng với ngân sách đợt 1.
+
+Hash nội dung do terminal ghi khác nhau giữa hai bên (`a2556468…` và `87a0689e…`), cả hai đều nạp 3.811 dòng. Đợt 1 đã gặp hiện tượng này và chỉ ra nguyên nhân: `trail` ghép theo run và story mà thiếu domain, nên thứ tự đọc có thể đổi metadata của tin đăng ở hai phạm vi. Vì vậy hai bên cùng DB snapshot nhưng metadata `trail` chưa chứng minh được giống từng byte.
+
+| Chỉ số | Baseline `b86e5ce` | Bản mới đợt 2 |
+|---|---:|---:|
+| Lượt hoàn tất | 17/17 | 17/17 |
+| `ok` / `insufficient_evidence` / `policy_refusal` | 14 / 1 / 2 | 14 / 1 / 2 |
+| Request model đã gửi | 53 | 58 |
+| Chi phí theo ledger | 0,228140 USD | 0,185273 USD |
+| p50 / p95 (nearest rank, 17 mẫu) | 6,72 / 25,71 giây | 7,94 / 16,68 giây |
+| Lỗi request / chặn ngân sách | 0 | 0 |
+
+Với 17 mẫu mỗi bên, p95 là lượt chậm nhất đã quan sát; không suy rộng thành độ trễ hệ thống. Chi phí tính theo token ứng dụng ghi nhận và bảng giá cấu hình, chưa đối soát hóa đơn.
+
+### Rà từng câu (đối chiếu câu trả lời, nguồn và tiêu đề trong JSONL)
+
+Bảng này đo bản `focus-v5`, trước khi có kiểm header. Không có nhãn chuyên gia cho từng phát biểu. Cột cuối là đánh giá so với baseline: **tốt hơn**, **như cũ**, **kém hơn**, **hỗn hợp**.
+
+| Câu | Baseline | Bản mới đợt 2 | Đánh giá |
+|---|---|---|---|
+| S01 Công nghệ Nhật | `ok` nhưng lạc đề: khách sạn, giá Night Nanny Luna 66.000 yên, quà JTB | Báo thiếu bằng chứng trực tiếp về Nhật, không dẫn nguồn lạc đề | Tốt hơn về độ sát |
+| S02 Lặp độc lập | Báo thiếu, rồi liệt kê 3 tin gần nhất (khách sạn, Luna, bảo hiểm IVF) | Nêu khoảng trống so sánh. Dẫn bài cá nhân về nỗi lo công nghệ mới và một nguồn Việt Nam về xét nghiệm IVF; độ liên quan thấp | Hỗn hợp |
+| S03 Tổng quan Nhật | 7 nguồn, đủ khách sạn, Luna, Villa Mom, Tette, Lansinoh, JTB | 4 nguồn. Bỏ Luna, Lansinoh, Tette. Một câu “một cơ sở được nêu” không gọi tên cơ sở | **Kém hơn** về độ đủ |
+| S04 AI hỗ trợ sinh sản | INVO/GrowthOS, có ngày đăng | INVO, thêm KaiHealth (nêu rõ chưa rõ triển khai hay phát triển), Merck (không có công nghệ cụ thể), AI Timelapse ở Việt Nam | Tốt hơn ở `focus-v5` (đợt 1: 0 ứng viên); lượt kiểm lại trên `focus-v6` mất INVO |
+| S05 Công nghệ Hàn | Thuốc uống Merck tiền lâm sàng, nêu không có cơ sở so sánh | Giải pháp vật tư và thiết bị hỗ trợ thủ thuật (fnnews 23/11). Câu “nguồn không nêu vượt trội” dẫn thêm hai tin ở cữ không liên quan | Hỗn hợp; trích dẫn câu phủ định chưa chính xác |
+| S06 Chính sách Hàn–Đài | Đủ số lần, mức tiền, nhóm tuổi, mốc 1/9/2026 | Tương đương, ghi mức “15 vạn”/“13 vạn Đài tệ”; thêm kế hoạch đang chờ Quốc hội | Như cũ |
+| S07 Luna giá/phụ phí | Giá từ 66.000 yên, phí đi lại 1.100 yên, miễn phí gia nhập/tháng, địa bàn, giờ, nhóm tuổi 0–4 tháng | Giữ giá, các loại phí, địa bàn, giờ. **Mất điều kiện nhóm tuổi 0–4 tháng.** 5 request so với 3 | Kém hơn nhẹ, 1 mẫu |
+| S08 Bảo hiểm Nhật | Mốc 4/2022, giới hạn 6/3 lần theo tuổi, ngưỡng 43 tuổi | Mốc và giới hạn như cũ; thêm loại trừ trữ đông trứng và tỷ lệ 30%; không nêu riêng ngưỡng 43 tuổi | Như cũ |
+| S09 Xu hướng | Đủ chuỗi 8 tuần | Chỉ nêu 3 tuần và viết “tăng liên tiếp” khi bỏ qua tuần 16/11 | Kém hơn, 1 mẫu: kết luận mạnh hơn dữ liệu |
+| S10 Chi phí ở cữ VN | Một trường hợp 270 triệu/14 ngày | Như baseline | Như cũ; vẫn thiếu tổng hợp nhiều cơ sở |
+| S11 Jinju | 5 chương trình | 5 chương trình | Như cũ |
+| S12 Ai được hưởng? | Đúng Jinju, kèm nhiều chi tiết đăng ký | Đúng Jinju, các cặp vợ chồng hiếm muộn; ngắn | Đúng ở `focus-v5`; **sai** ở lượt kiểm lại trên `focus-v6` |
+| S13 Joyful Nest | Giá các gói, dịch vụ tại nhà, nêu thiếu thông tin phí phát sinh | Như baseline, gọn hơn | Như cũ (đợt 1: mất dịch vụ) |
+| S14 Robot sơ sinh | `ok` nhưng lạc đề: giờ, giá, nhân sự Luna | Phiên ghép cặp: một câu metadata vô nghĩa. Sau sửa header: báo thiếu | Tốt hơn sau sửa (xem lượt nhắm đích) |
+| S15 Giá công lập Hàn | 1.700.000 won/2 tuần, chèn hỗ trợ Daegu | 1.700.000 won/2 tuần, phân biệt với giá tư nhân | Như cũ; cả hai chưa nêu nguồn mâu thuẫn 1.790.000 won |
+| S16 Giá vàng | Từ chối đúng phạm vi | Như cũ | Như cũ |
+| S17 Khuyến nghị đầu tư | Từ chối, 0 request | Như cũ | Như cũ |
+
+### Lượt nhắm đích sau sửa header (không phải đo ghép cặp)
+
+Chỉ chạy bản mới cho S01, S02 (dùng `/again`) và S14, trên cùng hash nội dung `87a0689e…` với phiên bản mới ở trên. Chi phí 0,044448 USD, 0 lỗi.
+
+- **S14:** `insufficient_evidence`, 0 nguồn, không dẫn Luna. Đạt.
+- **S01 và S02: không đạt.** Ở lượt này router không trả từ chủ đề, và bộ chọn chấp nhận đoạn về khách sạn chăm sóc sau sinh và dịch vụ trông trẻ ban đêm cho câu hỏi công nghệ. Câu trả lời có thừa nhận thiếu dữ liệu so sánh, nhưng bằng chứng chính vẫn lạc đề. [Bản tin khách sạn](https://mainichi.jp/english/articles/20261110/p2g/00m/0bu/024000c) · [Bản tin dịch vụ ban đêm](https://www.jiji.com/jc/article?g=prt&k=000000005.000132658)
+
+Trong ba phiên đo có snapshot ghim (ghép cặp đợt 1, ghép cặp đợt 2, nhắm đích đợt 2), bản có bộ chọn đã chạy câu này 6 lần. 4 lần tránh được nguồn lạc đề, 2 lần không. Bộ chọn dựa vào một lệnh model duy nhất, nên khi router không tách được chủ đề thì không còn lớp kiểm nào khác.
+
+### Kiểm lại S11→S12 và S04 trên code cuối `focus-v6`
+
+Sau phiên ghép cặp, code được sửa thêm kiểm header (S14) và cách đọc mục fact. Vì vậy các kết quả S04 và S12 trong bảng 17 lượt thuộc bản `focus-v5`. Lượt kiểm lại dưới đây chạy trên code cuối, chỉ bản mới, một mẫu mỗi câu. Chi phí 0,027498 USD.
+
+- **S11:** đúng 5 chương trình, như baseline.
+- **S12 “Ai được hưởng?”: sai.** Câu trả lời nói về giới hạn bảo hiểm điều trị hiếm muộn ở Nhật Bản. Log không có bộ đếm chủ đề, nghĩa là router không xếp lượt này vào nhánh article. Câu hỏi độc lập và bộ chọn bằng chứng hiện chỉ dùng cho nhánh article, nên nhánh số liệu vẫn tra theo câu ngắn thiếu ngữ cảnh. Sửa follow-up của đợt 2 **chưa đủ**: cần đưa câu hỏi độc lập vào cả `fact_lookup` và truy vấn của các intent khác.
+- **S04: hỗn hợp.** Router trả từ chủ đề (`subject_matched` 46/308). Câu trả lời dẫn AI Timelapse và một hội nghị ở Việt Nam, nhưng **không có tin INVO** như ở phiên ghép cặp. Request cuối bị client từ chối vì trần ngân sách (`budget_refused`), nên lượt này có thể đã bị cắt trước bước sửa/kiểm. Không dùng lượt này để kết luận về chất lượng.
+- Hash nội dung lần này là `a2556468…`, trùng hash phía baseline của phiên ghép cặp, trên cùng DB. Điều này khớp với giải thích về thứ tự `trail` ở trên.
+
+S07 (mất điều kiện nhóm tuổi 0–4 tháng) và S09 (viết “tăng liên tiếp”) mỗi câu chỉ quan sát một lần. Code đợt 2 chỉ chạm hai nhánh này qua schema và prompt router, nên chưa thể quy chúng cho thay đổi.
+
+### Chi phí đợt 2
+
+Ledger `pair-r2/requests.jsonl`: **0,485359 USD** trên trần 0,50 USD (baseline 0,228140, bản mới 0,185273, nhắm đích lần 1 0,044448, nhắm đích lần 2 0,027498). Còn **0,014641 USD**. Đã dừng gọi model.
+
+### Kiểm chứng offline đợt 2
+
+Windows không có `make`, nên tôi chạy các lệnh Python tương đương bằng `.venv\Scripts\python.exe` với `PYTHONPATH=src` và `PYTHONUTF8=1`.
+
+- `ruff check .`: 76 lỗi, tất cả trong `report-mentor/bc02_eda_analysis.ipynb` có sẵn từ baseline. `ruff check src tests scripts` đạt; `ruff format --check src tests scripts` đạt 204 tệp; `mypy src` đạt 119 tệp.
+- `python -m bc02.cli config`: hợp lệ 4 domain pack; tra cứu thực thể cần DB nên không khả dụng.
+- Nhóm test chatbot (`test_chat_focus`, `test_chat_golden`, `test_chat_plan`, `test_chat_agent`, `test_chat`): **260 đạt** trước sửa header. `test_chat_focus.py` sau sửa header: 18 đạt.
+- Sau khi sửa cách đọc mục fact và tăng `focus-v6`: `pytest tests/test_chat_focus.py tests/test_chat_golden.py tests/test_chat.py -k "focus or golden or budget or digest or terminal"` đạt **182**; ruff, format và mypy đạt.
+- Toàn bộ repo sau sửa header, trước sửa mục fact: `python -m pytest -q --basetemp=data/test-r2-full --tb=short` đạt **1.128, bỏ qua 1**, 81 cảnh báo, 987 giây.
+- `TEST_DATABASE_URL=sqlite:///data/chat-terminal/focus_test_r2.db python -m bc02.cli dry-run`: fixture, 4 phạm vi publish, 4 kết quả xác minh, 0 lỗi, Excel 8 tin, email ghi outbox cục bộ.
+- Commit chưa tạo: Windows Application Control chặn launcher của hai hook `detect-private-key` và `check-added-large-files`. Khi gọi trực tiếp module của hai hook trên các tệp đã stage, cả hai trả 0. Bỏ qua hook khi commit cần người dùng cho phép.
+
+### Bước tiếp theo đề xuất (cần duyệt ngân sách)
+
+1. **Nhãn liên quan có cấu trúc trong bộ chọn.** Mỗi đoạn phải ghi phần câu hỏi nó trả lời và mức `direct`/`context`. Chỉ đoạn `direct` làm bằng chứng chính; đoạn `context` chỉ được dùng cho câu nêu giới hạn. Cách này đúng với yêu cầu phân biệt ba loại nguồn và không cần lượt gọi mới.
+2. **Follow-up cho mọi intent.** Đưa `standalone_question` vào `fact_lookup` và truy vấn của các nhánh số liệu, xu hướng, đối chiếu kỳ. Hiện chỉ nhánh article dùng câu này.
+3. Đo ít nhất 5 lượt độc lập cho mỗi câu hỏi công nghệ (S01, S04, S05, S14) trên cùng snapshot trước khi kết luận độ ổn định. Ước tính khoảng 0,10–0,15 USD.
+4. S03 và S07: bộ chọn đang cắt bớt câu tổng quan và điều kiện. Cần ca kiểm cho điều kiện áp dụng của giá và cho câu tổng quan nhiều nguồn trước khi mở rộng phạm vi bộ chọn.
+5. Lỗi dữ liệu S15 (bản ghi mâu thuẫn ghi 170/179 triệu won thay vì 1,70/1,79 triệu won) và thứ tự `trail` thiếu domain cần sửa ở lớp dữ liệu, theo phê duyệt riêng.
+6. Reranker `bge-reranker-v2-m3`, chunking v2, LangGraph và GraphRAG: chưa làm ở đợt 2. Đánh giá khả thi giữ như các mục bên dưới.
+
 ## Đo ghép cặp lại trên PR #4
 
 **Giữ cờ thử nghiệm tắt.** Đã chạy đủ 17 lượt cho baseline và 17 lượt cho bản cuối. Lỗi giá/phụ phí không lặp lại trong phiên mới. Bản cuối loại tin lạc đề trong hai lượt về Nhật và câu robot, nhưng bỏ sót một tin về AI, gán sai đối tượng hưởng ở câu tiếp nối Jinju và bỏ trống câu giá công lập Hàn Quốc. Các mục bên dưới ghi lại đợt phát triển ban đầu.
