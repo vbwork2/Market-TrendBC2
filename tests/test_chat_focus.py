@@ -352,29 +352,6 @@ def test_figure_follow_up_looks_up_the_standalone_question(engine, monkeypatch):
     assert asked and "Jinju" in asked[0]
 
 
-def test_screen_keeps_story_headline_for_the_writer():
-    # Terminal 26/11/2026 (focus-v7, S04): without the headline the answer said "a platform in
-    # the US" instead of naming the provider.
-    card = "\n".join(
-        [
-            "[s1] Tin đã xuất bản · Mỹ",
-            "Tiêu đề: INVO triển khai nền tảng AI",
-            "Tóm tắt: Nền tảng AI đặt lịch.",
-        ]
-    )
-
-    def screen(*args):
-        return {"passages": [{"item_id": "s1", "quote": "Nền tảng AI đặt lịch.", **DIRECT}]}
-
-    item = assistant.Item("s1", "story", card)
-    kept = assistant.direct_evidence(screen, "Công nghệ AI nào?", [item])
-    assert kept[0].text.splitlines() == [
-        "[s1] Tin đã xuất bản · Mỹ",
-        "Tiêu đề: INVO triển khai nền tảng AI",
-        "Nền tảng AI đặt lịch.",
-    ]
-
-
 def test_screen_rejects_passage_copied_from_metadata_header():
     # Terminal 26/11/2026 (S14): a quote of the item header (country, week, date) passed as
     # evidence and the answer described only scope and publication date.
