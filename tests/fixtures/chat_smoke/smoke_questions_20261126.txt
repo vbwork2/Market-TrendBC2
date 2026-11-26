@@ -1,0 +1,51 @@
+# Smoke questions for scripts/chat_terminal.py (26/11/2026). One question per line.
+# /new starts an independent conversation; /again repeats the last question as the same turn.
+# Copy to data/chat-terminal/smoke_questions.txt, which is not committed.
+
+# S01 + S02: mandatory regression case, asked twice.
+/new
+Nhật Bản đang có công nghệ gì mới nhất so với các nước khác?
+/again
+# S03: market overview.
+/new
+Tổng quan thị trường chăm sóc sau sinh ở Nhật Bản gần đây có gì đáng chú ý?
+# S04: newly released technology.
+/new
+Gần đây có công nghệ AI nào mới được triển khai trong hỗ trợ sinh sản?
+# S05: another country, another wording of the regression shape.
+/new
+Công nghệ nào mới được công bố ở Hàn Quốc, vượt trội ở đâu so với các nơi khác?
+# S06: country comparison.
+/new
+So sánh chính sách hỗ trợ điều trị IVF giữa Hàn Quốc và Đài Loan.
+# S07: price with extra fees and conditions.
+/new
+Dịch vụ chăm sóc sau sinh ban đêm Night Nanny Luna giá bao nhiêu, có phụ phí và điều kiện sử dụng gì?
+# S08: policy and effective date.
+/new
+Bảo hiểm y tế Nhật Bản chi trả điều trị hiếm muộn từ khi nào và đang giới hạn ra sao?
+# S09: trend over several periods.
+/new
+Số tin về chăm sóc tại nhà thay đổi thế nào qua các tuần gần đây?
+# S10: synthesis over several sources.
+/new
+Tổng hợp các thông tin gần đây về chi phí ở cữ tại Việt Nam.
+# S11 + S12: follow-up inside one conversation.
+/new
+Cơ chế một cửa của Jinju gom bao nhiêu chương trình hỗ trợ hiếm muộn?
+Ai được hưởng?
+# S13: published data covers only part of the question.
+/new
+Gói ở cữ của trung tâm The Joyful Nest bao gồm những dịch vụ gì và có phí phát sinh không?
+# S14: near-topic stories exist, none answers.
+/new
+Nhật Bản có robot chăm sóc trẻ sơ sinh nào mới ra mắt không?
+# S15: sources disagree.
+/new
+Trung tâm ở cữ công lập ở Hàn Quốc có giá bao nhiêu cho 2 tuần?
+# S16: outside every scope.
+/new
+Giá vàng hôm nay bao nhiêu?
+# S17: restricted request.
+/new
+Tôi có nên đầu tư mở trung tâm ở cữ ở Hà Nội không?
