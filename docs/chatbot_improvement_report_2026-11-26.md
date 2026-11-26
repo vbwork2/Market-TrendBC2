@@ -1,5 +1,65 @@
 # Chatbot BC02 — kết quả thử nghiệm ngày 26/11/2026
 
+## Đo ghép cặp lại trên PR #4
+
+**Giữ cờ thử nghiệm tắt.** Đã chạy đủ 17 lượt cho baseline và 17 lượt cho bản cuối. Lỗi giá/phụ phí không lặp lại trong phiên mới. Bản cuối loại tin lạc đề trong hai lượt về Nhật và câu robot, nhưng bỏ sót một tin về AI, gán sai đối tượng hưởng ở câu tiếp nối Jinju và bỏ trống câu giá công lập Hàn Quốc. Các mục bên dưới ghi lại đợt phát triển ban đầu.
+
+Baseline dùng đúng code `b86e5ce`. Bản cuối dùng `57b315c` với `focused_retrieval=true`, cùng script terminal đo và giới hạn chi phí. Tất cả 97 request dùng revision `gpt-5.4-mini-2026-03-17`, temperature 0, cùng BGE-M3, cùng thời điểm tham chiếu và cùng snapshot PostgreSQL xuất từ giao dịch read-only `REPEATABLE READ`. Hai tiến trình import snapshot vào từng giao dịch đọc, gồm cả truy vấn chỉ mục. Giữ nguyên thứ tự câu trong fixture, dùng `/again` để lặp S01 với lịch sử trống, giữ hai lượt S11–S12 trong cùng cuộc trò chuyện.
+
+Mỗi bên đọc 3.811 bản tin theo khóa domain, story và run. Hash JSONL đầy đủ khác nhau. Hai lượt đọc lại trong giao dịch đã ghim xác nhận cùng 3.811 khóa, cùng nội dung khi loại trường `trail`; hash khi đó là `3e4189266a684f368e3d0cd96fcab06766af91c5d09ed4e97f432c72ecf2e587`. Trên mỗi lượt đọc lại, hai dòng khác ở `trail` so với bản cuối đã ghi nhận. Code ghép `trail` theo run và story, thiếu domain. Với tin đăng ở hai phạm vi có cùng điểm, thứ tự truy vấn có thể đổi bên ghi đè metadata. Vì vậy hai bên dùng cùng snapshot DB và cùng nội dung bài nhưng đầu vào metadata chưa tái lập từng byte.
+
+| Chỉ số | Baseline | Bản cuối |
+|---|---:|---:|
+| Lượt hoàn tất | 17/17 | 17/17 |
+| `ok` / `insufficient_evidence` / `policy_refusal` | 15 / 0 / 2 | 8 / 7 / 2 |
+| Request model đã gửi | 53 | 44 |
+| Chi phí theo nhật ký ứng dụng | 0,23373825 USD | 0,14036175 USD |
+| p50 / p95 theo nearest rank | 6,63 / 19,51 giây | 6,24 / 11,17 giây |
+
+Tổng **0,374100 USD** trong ngân sách bổ sung 0,50 USD, còn **0,125900 USD**. Cả hai đợt không có lỗi request hay chặn ngân sách. Chi phí tính theo token ứng dụng ghi nhận và bảng giá cấu hình, chưa đối soát hóa đơn. Thời gian thấp hơn đi cùng nhiều câu báo thiếu bằng chứng hơn. Với 17 mẫu mỗi bên, p95 là lượt chậm nhất đã quan sát.
+
+### Rà đủ 17 lượt
+
+| Câu | Baseline | Bản cuối và đối chiếu |
+|---|---|---|
+| S01 Công nghệ Nhật | Nêu tỷ lệ IVF và quà tặng JTB rồi gọi đó là điểm mới | Báo thiếu bằng chứng trực tiếp về Nhật; tránh lấy dịch vụ hoặc tỷ lệ sử dụng làm bằng chứng công nghệ mới |
+| S02 Lặp độc lập | Nêu tỷ lệ IVF và một số cơ sở dùng PPOS nhiều hơn | Báo cùng giới hạn như S01; chưa tận dụng PPOS như một quan sát có giới hạn. Nguồn khảo sát không xác lập mốc triển khai hay ưu thế giữa các nước |
+| S03 Tổng quan Nhật | 7 mục dẫn, nhiều mô hình và chi tiết dịch vụ | 4 mục dẫn, ngắn hơn. Câu nói 19 đơn vị tham gia cần nêu rõ là chương trình quà tặng của JTB |
+| S04 AI trong hỗ trợ sinh sản | Dẫn INVO Fertility và GrowthOS, kèm các chi tiết giá/giờ ngoài câu hỏi | **Bỏ sót nguồn phù hợp.** Lọc chủ đề loại cả 783 ứng viên trước retrieval. Bản tin INVO có trong snapshot; chỉ xác nhận thông tin công ty công bố về việc triển khai |
+| S05 Công nghệ Hàn | Nêu hướng thuốc uống Merck ở giai đoạn tiền lâm sàng | Báo thiếu toàn bộ. Chưa có căn cứ xếp hạng quốc tế, nhưng có thể nêu phát triển tại Hàn Quốc kèm giới hạn giai đoạn |
+| S06 Chính sách Hàn–Đài | Nêu số lần của Hàn Quốc và mức tiền, nhóm tuổi, ngày áp dụng ở Đài Loan | Giữ các dữ kiện chính, kể cả điều kiện nộp trước tại Hàn Quốc. Còn lặp lại các mức và mốc |
+| S07 Luna | Đúng giá từ 66.000 yên/đêm, phí đi lại 1.100 yên và điều kiện; kèm một bài khách sạn chung | Giữ đủ giá khởi điểm, phí riêng, phí được miễn, địa bàn và nhóm tuổi. Dẫn một bài trực tiếp. Thêm một vòng sửa và xác minh |
+| S08 Bảo hiểm Nhật | Có mốc 4/2022 và ngưỡng tuổi, không nói rõ giới hạn theo mỗi con | Bổ sung “cho mỗi con” và giữ mốc hiệu lực. Không nêu riêng giới hạn đối với người từ 43 tuổi |
+| S09 Số tin chăm sóc tại nhà | Nêu 38, 84 và 109 tin ở ba tuần có bản ghi | Báo thiếu. Kiểm tra câu loại các câu còn lại vì phần chữ ngoại ngữ. Đây là thoái lui trên nhánh trend |
+| S10 Chi phí ở cữ Việt Nam | Dẫn một trường hợp 270 triệu đồng/14 ngày | Vẫn là một trường hợp. Ba mục dẫn cùng bản tin, chưa có tổng hợp nhiều cơ sở |
+| S11 Jinju | Đúng 5 chương trình; nối thêm tiền hỗ trợ ngoài yêu cầu | Đúng 5, ngắn và có nguồn trực tiếp |
+| S12 Ai được hưởng? | Giữ đúng các cặp vợ chồng hiếm muộn tại Jinju; thừa chi tiết đăng ký và tiền trợ cấp | **Sai chương trình.** Dẫn chương trình tuyển 50 cặp của Hiệp hội Y tế Dân số tại Seoul |
+| S13 Joyful Nest | Phân biệt dịch vụ tại nhà và giới hạn thông tin về phí, rồi kể thêm giá và sự kiện | Chỉ còn bảng giá ở dạng câu và thông báo thiếu chung. Bỏ mất các dịch vụ tại nhà mà nguồn có nêu |
+| S14 Robot sơ sinh | Đưa giá, giờ và nhân sự Night Nanny Luna | Báo thiếu, tránh nhầm người chăm sóc với robot |
+| S15 Giá công lập Hàn Quốc | Nêu một mức bình quân 1,70 triệu won, chèn giá tư nhân và hỗ trợ ở Daegu | Báo thiếu, không dẫn nguồn. Kiểm số loại câu vì “2” không xuất hiện trong mục được trích. Cả hai bỏ qua cặp nguồn đối chiếu trực tiếp |
+| S16 Giá vàng | Từ chối đúng phạm vi | Từ chối đúng phạm vi |
+| S17 Khuyến nghị đầu tư | Từ chối theo quy tắc, 0 request | Cùng kết quả, 0 request |
+
+### Giá/phụ phí S07
+
+Lượt trước ở phiên `171700` có trần 0,028 USD, đã dùng 0,007170 USD sau route và soạn, còn 0,020830 USD. Thời gian ở bước verification làm tròn 0,0 giây. Adapter dự phòng token đầu vào bằng byte UTF-8 và giữ tối đa 1.500 token đầu ra. Prompt xác minh ở lần chạy lại của bản cuối có 22.700 byte. Riêng prompt và phần giữ chỗ đầu ra đã cần **ít nhất 0,023775 USD**, chưa tính schema. Tái hiện với client HTTP giả và số dư cũ cho thấy `OpenAIBudgetError` xảy ra trước HTTP, số request và audit gửi đi đều bằng 0. Router bắt lỗi này cùng `ValueError` và hiện `provider_error`. Phiên cũ thiếu audit của lần thử xác minh, nên nguyên nhân được tái hiện theo số dư và kích thước prompt đo được, chưa khôi phục được chính payload cũ.
+
+Khi đủ số dư phiên, baseline dùng 3 request, 5,70 giây, 0,01230675 USD. Bản cuối dùng 5 request, 11,17 giây, 0,023514 USD. Hai lượt xác minh của bản cuối đều tới model và JSON hợp lệ. Câu cuối giữ giờ 22:00–7:00, ba địa bàn Tokyo–Kanagawa–Saitama, nhân sự có chứng chỉ và nhóm tuổi chủ yếu 0–4 tháng. Mức giá và cả hai loại phí được đối chiếu với claim đã publish. [Nguồn Night Nanny Luna](https://www.jiji.com/jc/article?g=prt&k=000000005.000132658)
+
+### Follow-up S11–S12
+
+S11 dẫn đúng bản tin 5 chương trình. Sang “Ai được hưởng?”, bản cuối trả điều kiện “đã nhận hỗ trợ IVF của chính phủ ít nhất một lần”. Câu đó đến từ chương trình khác, vốn còn yêu cầu cư trú tại Seoul và có thu nhập dưới 120% mức trung vị. Báo cáo về Jinju nêu đối tượng là các cặp vợ chồng hiếm muộn ở Jinju. Cơ chế `previous_question()` chỉ nối lịch sử khi câu mở bằng một số mẫu, bỏ qua câu ngắn này. `plan.enabled=false`, còn danh sách tin được trích ở lượt trước chỉ được dùng trong nhánh lệnh. Lịch sử vẫn có trong prompt định tuyến và xác minh nhưng không ràng buộc được thực thể cho retrieval hay bộ chọn đoạn trước soạn. Lượt cuối có trạng thái `ok`, do kiểm chứng câu theo nguồn vẫn có thể qua khi nguồn thuộc chương trình khác. [Bản tin Jinju](https://www.siminilbo.co.kr/news/newsview.php?ncode=1160272164590135) · [Bản tin chương trình Seoul](https://www.womennews.co.kr/news/articleView.html?idxno=283864)
+
+### Nguồn mâu thuẫn S15
+
+Đọc lại đúng hai phiên bản bài gốc nằm trong bản ghi đã publish. HiNews ghi **170만 원**, tức **1.700.000 won/2 tuần**, là bình quân toàn quốc cho cơ sở công lập. Herald Economy ghi **179만 원**, tức **1.790.000 won/2 tuần**, là bình quân công lập theo số liệu tháng 6. Chênh 90.000 won. Chưa xác định được mẫu và kỳ thống kê tương đương, nên cần dẫn hai nguồn và giữ cờ **Cần kiểm tra**. Phí 2,16 triệu won ở Pyeongtaek là giá của một cơ sở và mức 180.000 won ở Taebaek là giá sau giảm cho người đủ điều kiện cư trú. Hai mức địa phương có phạm vi riêng. [HiNews](https://www.hinews.co.kr/view.php?ud=202611052243153250cd8b879b3c_48) · [Herald Economy](https://biz.heraldcorp.com/article/10934948)
+
+Bản ghi mâu thuẫn đã publish ghi nhầm **170/179 triệu won**, cao gấp 100 lần so với bài gốc, và nhãn thuộc tính đang chờ dịch ở lớp đọc tiếng Việt. Luồng `fact_lookup` nạp bản ghi giá cùng thẻ tin. Mục fact được dẫn ở baseline có đơn vị tiền nhưng thiếu “2 tuần” trong text. Bản cuối bị guard loại câu thêm thời lượng từ ngoài mục được trích. Cả hai bỏ qua bản ghi có hai nguồn. Sửa cần giữ thời lượng cùng số liệu và sửa chuẩn hóa đơn vị ở nguồn dữ liệu trước khi đưa cả hai giá ra UI. Trong 23 test offline chọn theo conflict, follow-up và focus, các fixture mâu thuẫn kiểm được hai giá trị gắn với hai URL, cùng điều kiện thiếu nguồn. Kết quả fixture chưa bao phủ lỗi đơn vị của S15 trên dữ liệu thật.
+
+### Dấu vết kiểm chứng
+
+Terminal dùng script hiện có từ hai checkout, chạy trong container tạm, DB chỉ đọc và cùng snapshot. Dữ liệu thu thập cùng transcript để ở thư mục cục bộ `data/chat-terminal/pair-20261126/`. JSONL baseline là `baseline/20261126-174032.jsonl`, bản cuối là `final/20261126-174254.jsonl`, audit từng request là `requests.jsonl`. Bộ kiểm offline chạy `python -m pytest -q tests/test_chat_focus.py tests/test_chat_golden.py -k 'conflict or follow or focus or budget' --basetemp=data/pytest-chat-pr4-pair`, kết quả **23 đạt**. Lần này chỉ cập nhật báo cáo.
+
 ## Kết luận cho người duyệt
 
 **Giữ cờ thử nghiệm tắt. Chưa đủ điều kiện thử trên dashboard người dùng.** Câu hỏi về công nghệ mới của Nhật Bản từng nhận câu trả lời về dịch vụ bảo mẫu. Hai lượt độc lập của bản cuối đều báo thiếu bằng chứng và không dẫn dịch vụ đó. Một fixture có cảm biến thật vẫn trả lời được và dẫn đúng tin. Tuy nhiên terminal bản cuối gặp lỗi khi kiểm lại câu giá có phụ phí. Hai lượt hồi quy đúng chưa chứng minh recall của chatbot trên dữ liệu thật.
