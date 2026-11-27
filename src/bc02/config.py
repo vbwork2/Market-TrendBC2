@@ -375,6 +375,11 @@ class ChatCompanionSettings(StrictModel):
     # a table across subjects, notable changes, one cross-source observation and gaps.
     brief_layout: bool = False
     brief_version: str = Field(default="brief-v1", min_length=1)
+    # sections-v1 (26/11/2026): with brief_layout on, replaces the brief roles with the project
+    # user's edited example: a lead, short headed sections with bulleted points, the gap line
+    # and a closing sentence. Review flags and dates stay in the source list.
+    section_layout: bool = False
+    section_version: str = Field(default="sections-v2", min_length=1)
     related_story_limit: int = Field(default=3, ge=1, le=6)
 
 
@@ -399,6 +404,12 @@ class ChatbotSettings(StrictModel):
     # A question across countries takes the best story of each country among this many top
     # retrieval hits first; 0 keeps plain relevance order.
     country_spread_pool: int = Field(default=0, ge=0, le=200)
+    # facts-v1 (27/11/2026): verified figures of the ranked stories past chunk_top_k join a news
+    # answer as fact lines, with week-over-week changes computed by code, in their own budget.
+    fact_supplement: bool = False
+    fact_supplement_version: str = Field(default="facts-v1", min_length=1)
+    fact_supplement_items: int = Field(default=12, ge=0, le=40)
+    fact_supplement_chars: int = Field(default=3000, ge=0)
     # Verified facts of the one cited story that the answer left out, copied into one sentence.
     story_context_facts: int = Field(default=0, ge=0, le=4)
     # Summary sentences matching these patterns are commentary or background, never appended.
@@ -410,6 +421,10 @@ class ChatbotSettings(StrictModel):
     named_story_limit: int = Field(default=0, ge=0, le=50)
     max_output_tokens: int = Field(gt=0)
     route_max_output_tokens: int = Field(gt=0)
+    # Reasoning effort for the answer writer only; "" sends none and keeps the model default.
+    # Reasoning tokens count against max_output_tokens, so the writer gets this many more.
+    writer_reasoning_effort: Literal["", "none", "low", "medium", "high"] = ""
+    writer_reasoning_tokens: int = Field(default=3000, ge=0)
     max_calls_per_answer: int = Field(ge=3, le=10)
     max_cost_usd_per_answer: float = Field(gt=0)
     max_cost_usd_per_day: float = Field(gt=0)

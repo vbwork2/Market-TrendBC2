@@ -656,6 +656,49 @@ def test_chat_stage_uses_the_chat_model_without_tools(openai_env, monkeypatch) -
     assert "const" not in json.dumps(schema)
 
 
+def test_writer_reasoning_effort_is_sent_only_for_the_answer(openai_env, monkeypatch) -> None:  # noqa: F811
+    # 27/11/2026: the writer had always run with 0 reasoning tokens. The effort goes to the
+    # answer stage only, without temperature, which GPT-5 models reject alongside reasoning.
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "gpt-5.4-mini")
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        body = json.dumps(
+            {
+                "intent": "article",
+                "domain_ids": [],
+                "weeks": [],
+                "countries": [],
+                "search_query": "q",
+                "remember": [],
+            }
+        )
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "model": "gpt-5.4-mini",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": body}]}],
+            },
+        )
+
+    config = load_config()
+    assert config.pipeline.chatbot.writer_reasoning_effort == ""
+    assert "reason-" not in answer_version(config.pipeline.chatbot)
+    config.pipeline.chatbot.writer_reasoning_effort = "low"
+    assert answer_version(config.pipeline.chatbot).endswith("+reason-low")
+    client = live_chat_model(config)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client.http = http
+        client.request("prompt", Route, "chat_route", 100)
+        client.request("prompt", Route, "chat_answer", 100)
+    route, answer = sent
+    assert "reasoning" not in route and route["temperature"] == 0
+    assert answer["reasoning"] == {"effort": "low"} and "temperature" not in answer
+
+
 def open_chat_page(engine, monkeypatch):
     from pathlib import Path
 
@@ -799,6 +842,81 @@ def test_same_story_comparison_searches_the_stories(published) -> None:
     assert "chưa đủ 2 kỳ" not in prompt
 
 
+def test_section_layout_flows_from_schema_to_the_rendered_answer(published) -> None:
+    def sections(ids):
+        def sentence(role, heading, label, text):
+            return {
+                "text": text,
+                "citations": [ids[0]],
+                "role": role,
+                "label": label,
+                "heading": heading,
+            }
+
+        return {
+            "sentences": [
+                sentence("lead", "", "", "Có một gói lưu trú mới đã xuất bản."),
+                sentence("point", "Những gì được nêu", "Alpha", "Alpha có gói lưu trú mới."),
+                sentence("gap", "", "", "Nguồn chưa nêu giá của gói."),
+            ],
+            "missing_information": True,
+            "contradictions": [],
+        }
+
+    config = load_config()
+    config.pipeline.chatbot.companion.brief_layout = True
+    config.pipeline.chatbot.companion.section_layout = True
+    model = ScriptedModel(answers=[sections])
+    reply, _ = chat(published, model, config=config)
+    prompts = dict(model.calls)
+    assert "Shape the answer like an analyst's edited brief" in prompts["chat_answer"]
+    assert "A sentence whose role is gap is supported" in prompts["chat_verification"]
+    # sections-v2 insights are checked with the cross-source rule, as brief-v1 insights.
+    assert (
+        "pattern, difference or change across several cited items" in prompts["chat_verification"]
+    )
+    assert reply.text.startswith("Có một gói lưu trú mới đã xuất bản. [1]")
+    assert "**Những gì được nêu**\n\n- **Alpha**: Alpha có gói lưu trú mới. [1]" in reply.text
+    assert "**Điều chưa xác minh được:** Nguồn chưa nêu giá của gói. Cần kiểm tra. [1]" in (
+        reply.text
+    )
+
+
+def test_a_section_answer_without_a_lead_is_repaired(published) -> None:
+    # Live S01 (27/11/2026) opened with a section heading.
+    def draft(roles):
+        def answer(ids):
+            return {
+                "sentences": [
+                    {
+                        "text": text,
+                        "citations": [ids[0]],
+                        "role": role,
+                        "label": "",
+                        "heading": "Những gì được nêu" if role == "detail" else "",
+                    }
+                    for role, text in roles
+                ],
+                "missing_information": False,
+                "contradictions": [],
+            }
+
+        return answer
+
+    config = load_config()
+    config.pipeline.chatbot.companion.brief_layout = True
+    config.pipeline.chatbot.companion.section_layout = True
+    first = draft([("detail", "Có một gói lưu trú mới đã xuất bản.")])
+    repaired = draft(
+        [("lead", "Một chuỗi dịch vụ công bố gói lưu trú mới."), ("detail", "Gói lưu trú mới.")]
+    )
+    model = ScriptedModel(answers=[first, repaired])
+    reply, _ = chat(published, model, config=config)
+    answers = [prompt for stage, prompt in model.calls if stage == "chat_answer"]
+    assert len(answers) == 2 and "the answer has no lead" in answers[1]
+    assert reply.text.startswith("Một chuỗi dịch vụ công bố gói lưu trú mới. [1]")
+
+
 def test_brief_layout_flows_from_schema_to_the_rendered_answer(published) -> None:
     def brief(ids):
         return {
@@ -834,6 +952,8 @@ def test_brief_layout_flows_from_schema_to_the_rendered_answer(published) -> Non
 
     config = load_config()
     config.pipeline.chatbot.companion.brief_layout = True
+    # The dashboard config uses sections-v2 since 27/11/2026; this checks brief-v1 itself.
+    config.pipeline.chatbot.companion.section_layout = False
     model = ScriptedModel(answers=[brief])
     reply, _ = chat(published, model, config=config)
     prompts = dict(model.calls)

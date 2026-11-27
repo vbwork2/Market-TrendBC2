@@ -17,6 +17,11 @@ Commands inside the prompt:
     /show                list the settings that /set can change and their values
     /sources             show the sources of the last answer in full
     /quit                leave
+
+Model options (this session only; .env and the dashboard keep their model):
+    --chat-model NAME    every chatbot stage (route, relevance, answer, verification)
+    --writer NAME        only the answer writer; the other stages keep OPENAI_CHAT_MODEL
+Prices come from KNOWN_PRICES or --price IN,OUT (USD per 1M tokens) so the caps still hold.
 """
 
 import argparse
@@ -39,6 +44,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
 from bc02.adapters.clients import embedding_client  # noqa: E402
+from bc02.adapters.openai import Pricing  # noqa: E402
 from bc02.chat import assistant, store  # noqa: E402
 from bc02.chat.commands import STATUS as COMMAND_STATUS  # noqa: E402
 from bc02.chat.conversation import TurnState  # noqa: E402
@@ -48,6 +54,8 @@ from bc02.dashboard.repository import published_rows, with_trails  # noqa: E402
 from bc02.environment import load_environment  # noqa: E402
 
 USER = "terminal-test"
+# Standard prices per 1M input and output tokens, checked on developers.openai.com 26/11/2026.
+KNOWN_PRICES = {"gpt-5.5": (5.0, 30.0), "gpt-5.4": (2.5, 15.0), "gpt-5.4-mini": (0.75, 4.5)}
 OUTPUT = Path("data/chat-terminal")
 
 
@@ -114,9 +122,29 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--file", type=Path, help="one question per line; # starts a comment")
     parser.add_argument("--cap", type=float, default=0.50, help="stop after this many USD")
+    parser.add_argument("--chat-model", help="model for every chatbot stage")
+    parser.add_argument("--writer", help="model for the answer writer only")
+    parser.add_argument("--price", help="IN,OUT USD per 1M tokens for a model not in the table")
     args = parser.parse_args()
+    if args.chat_model and args.writer:
+        parser.error("Chọn một trong --chat-model hoặc --writer")
+    chosen = args.chat_model or args.writer
+    price: tuple[float, float] | None = None
+    if chosen:
+        if args.price:
+            first, _, second = args.price.partition(",")
+            price = (float(first), float(second))
+        elif chosen in KNOWN_PRICES:
+            price = KNOWN_PRICES[chosen]
+        else:
+            parser.error(f"Không có giá cho {chosen}; thêm --price IN,OUT")
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     load_environment()
+    if args.chat_model and price:
+        # live_chat_model reads these when it builds each client.
+        os.environ["OPENAI_CHAT_MODEL"] = args.chat_model
+        os.environ["OPENAI_CHAT_INPUT_USD_PER_MILLION"] = str(price[0])
+        os.environ["OPENAI_CHAT_OUTPUT_USD_PER_MILLION"] = str(price[1])
     if (cert := os.environ.get("SSL_CERT_FILE")) and not Path(cert).is_file():
         os.environ.pop("SSL_CERT_FILE")
     os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
@@ -143,7 +171,7 @@ def main() -> None:
     queued = (
         [
             line.strip()
-            for line in args.file.read_text(encoding="utf-8").splitlines()
+            for line in args.file.read_text(encoding="utf-8-sig").splitlines()
             if line.strip() and not line.startswith("#")
         ]
         if args.file
@@ -211,6 +239,11 @@ def main() -> None:
             stages: list[tuple[str, float]] = [("chuẩn bị", begin)]
             number += 1
             chat_model = assistant.live_chat_model(config, remaining_budget=args.cap - spent)
+            if args.writer and price:
+                chat_model.chat_writer = (
+                    args.writer,
+                    Pricing(input_per_million=price[0], output_per_million=price[1]),
+                )
             answer_log.reset_mock()
             reply = assistant.ask(
                 engine,
@@ -270,6 +303,7 @@ def main() -> None:
                         {
                             "snapshot_sha256": snapshot,
                             "model": chat_model.chat_model,
+                            "writer": args.writer or chat_model.chat_model,
                             "model_calls": chat_model.calls,
                             "retrieval": retrieval,
                             "question": masked,

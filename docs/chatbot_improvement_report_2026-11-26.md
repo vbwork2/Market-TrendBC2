@@ -1,5 +1,220 @@
 # Chatbot BC02 — kết quả thử nghiệm ngày 26/11/2026
 
+## Bật trên dashboard (27/11/2026, khoảng 08:20)
+
+Người dùng yêu cầu bật bố cục mới và số liệu bổ sung trên dashboard, suy luận vẫn tắt.
+
+Config `config/pipeline.yaml`:
+
+- `companion.section_layout: true`
+- `fact_supplement: true`
+- `writer_reasoning_effort: ""`
+- Phiên bản trả lời: `chat-v23+facts-v1+sections-v2`
+
+Sửa trước khi deploy. Lượt chạy toàn bộ test đầu tiên với cờ bật hỏng 22 test, trong đó lộ 4 lỗi thật:
+
+1. `+facts-v1` bị gắn cả vào phiên bản của agent. Nay hậu tố này đứng ngay sau tên prompt và chỉ gắn cho đường router.
+2. Câu trả lời văn xuôi không có câu mở đầu cũng bị bắt viết lại, tốn thêm một lần gọi model. Nay chỉ viết lại khi câu trả lời có tiêu đề mục hoặc gạch đầu dòng; văn xuôi dùng câu đầu làm câu mở đầu.
+3. Nhãn "Cần kiểm tra" bị bỏ hết dù câu trả lời không có dòng "Điều chưa xác minh được". Nay chỉ bỏ hết khi có dòng đó; nếu không, giữ nhãn đầu tiên.
+4. Số liệu của cùng một tin publish ở lượt khác lọt vào thành số liệu bổ sung. Nay loại theo `story_id` thay vì `story_version`.
+
+Các test kiểm `brief-v1` hoặc hành vi khi cờ tắt nay đặt cờ tường minh.
+
+Kiểm chứng:
+
+- `ruff check src tests scripts` và `ruff format --check` trên mã đổi: đạt.
+- `ruff check .` còn 76 lỗi, tất cả trong `report-mentor/bc02_eda_analysis.ipynb` (từ `b86e5ce`, không đổi).
+- `mypy` theo `pyproject.toml` (119 file): đạt.
+- `bc02.cli config`: hợp lệ.
+- `dry-run` trên `sqlite:///data/chat-terminal/deploy_test_dry.db`: 4 scope publish, 4 kết quả xác minh, 0 lỗi, Excel 8 tin, email ghi outbox cục bộ.
+- Toàn bộ `pytest`: **1.149 đạt, 1 bỏ qua, 1 hỏng**. Test hỏng là `test_environment`, lỗi có từ 26/11: `.venv` thiếu bản cài editable `bc02`, xem 18.3 trong `assistant_report_2026-11-26.md`.
+- Kiểm thật trên terminal (`20261127-081919.jsonl`, `-081951.jsonl`): câu so sánh IVF và câu Night Nanny Luna trả lời bình thường, 0,027 USD. Một lượt `provider_error` do trần `--cap` của terminal, không phải trần 0,10 USD mỗi câu của dashboard.
+
+Deploy:
+
+- Image cũ gắn tag `project-dashboard:before-sections-20261127` (`9c782c6753e1`).
+- Build và khởi động lại riêng `dashboard`; `pipeline` giữ nguyên.
+- Sau khởi động: `/_stcore/health` trả `ok`, container chạy image `3f89e32ca27f`, `answer_version` trong container là `chat-v23+facts-v1+sections-v2`, cổng chỉ mở trên `127.0.0.1:8501`.
+- Image đóng gói toàn bộ workspace hiện tại, gồm cả thay đổi chưa commit.
+
+Quay lại bản trước:
+
+```powershell
+docker tag project-dashboard:before-sections-20261127 project-dashboard:latest
+docker compose up -d --no-build dashboard
+```
+
+## Đợt 8 (27/11): thêm số liệu đã publish vào câu trả lời (`facts-v1`, hướng c)
+
+Người dùng chọn hướng (c): đưa thêm số liệu đã xuất bản vào câu trả lời. Không cào web hay gọi mạng ngoài lúc hỏi, và không đổi nhịp publish.
+
+Thay đổi (cờ `chatbot.fact_supplement`, mặc định tắt):
+
+- `facts.supplement_facts` chỉ chạy cho câu hỏi tin tức (không áp dụng cho câu đang đọc một bài và đường `focused`):
+  - Tin xếp hạng sau `chunk_top_k` (tin thứ 9 tới `story_top_k`) góp số liệu đã kiểm chứng thành dòng ngắn, theo thứ tự xếp hạng, tối đa `fact_supplement_items: 12`.
+  - Câu hỏi nhiều nước thì rải đều theo nước. Bỏ số liệu thiếu đơn vị, giá trị hoặc ngày, và số liệu của tin đã có thẻ đầy đủ.
+- Thay đổi so với tuần publish trước (`fact_changes`) được tính cho số liệu của mọi tin trong ngữ cảnh. Hai số nguyên cùng đơn vị có thêm "chênh lệch".
+- So sánh chéo giữa các nước không được tính bằng code, vì điều kiện, tiền tệ và loại mức có thể khác nhau.
+- `context_items` đặt các dòng này cuối ngữ cảnh với nhãn "Số liệu bổ sung:", ngân sách riêng `fact_supplement_chars: 3000`, nên không lấy chỗ của thẻ tin hay đoạn trích. Dòng số liệu trích dẫn được như một nguồn; dòng thay đổi do code tính không có link riêng.
+- Prompt thêm luật cho các dòng bổ sung. `answer_version` ghi thêm `+facts-v1`.
+- `section_blocks`: câu detail đứng ngay sau một point nối vào point đó nếu nó trích nguồn của point đó và không trích nguồn của point khác. Ca này lấy từ S03.
+
+Đo trên terminal (`gpt-5.4-mini`, `section_layout` bật, không suy luận):
+
+- So với `20261127-071344.jsonl` (cùng cấu hình, cờ tắt).
+- Lượt có cờ bật: `20261127-073005.jsonl`, 0,100 USD.
+- Lượt đầu (`20261127-072809.jsonl`, 0,075 USD) chạm trần `--cap 0.10` ở hai lượt cuối, nên hai lượt đó trả `provider_error` mà không gửi request.
+
+| Câu | Cờ tắt | Cờ bật |
+|---|---|---|
+| U01 các quốc gia | 7 nguồn (2 số liệu), không có nhận định | 19 nguồn (12 số liệu). Nhận định chéo nguồn: Hàn Quốc và Đài Loan nêu theo mốc thời gian, Nhật Bản theo địa phương, Việt Nam theo chi phí. Phần thiếu dữ liệu nêu từng nước. Nhiều câu trích 3–5 nguồn cho cùng một ý |
+| Tổng quan Nhật | 6 nguồn | 7 nguồn; gạch đầu dòng gọn. Câu "nhận định" chỉ dựa một nguồn |
+| Công nghệ Nhật | Có câu mở đầu | Mất câu mở đầu (bắt đầu bằng tiêu đề mục); lâu 18,6 giây vì có lượt sửa |
+| Jinju | 1 nguồn | 3 nguồn (2 số liệu) |
+| AI, "Ai được hưởng?" | Tương đương | Tương đương |
+
+Chưa thấy dòng "Số liệu thay đổi" nào trong câu trả lời: các số liệu được hỏi không đổi so với tuần publish trước.
+
+Kiểm chứng:
+
+- `ruff check src tests scripts` đạt.
+- `mypy src/bc02/chat src/bc02/config.py` đạt.
+- 303 test (thêm `test_chat_agent`) đạt, gồm test thứ tự xếp hạng, bỏ số liệu thiếu và số liệu trùng thẻ, rải theo nước, tính thay đổi và chênh lệch, ngân sách riêng, luật prompt, phiên bản và nối gạch đầu dòng theo nguồn.
+- Chưa chạy toàn bộ `make test` và `make dry-run`.
+
+Chi phí đo đợt 7 và 8 ngày 27/11: 0,343 USD.
+
+## Đợt 7 (27/11): mục "Nhận định từ dữ liệu" (`sections-v2`) và suy luận trước khi viết
+
+Người dùng thấy trợ lý đã trích nguồn được, nhưng còn thiếu bước suy luận để rút ra nhận định riêng, và muốn có thêm số liệu.
+
+Thay đổi (cờ vẫn tắt trên dashboard):
+
+- Vai trò `insight` trong `SECTION_ROLES`. Mục này hiện dưới tiêu đề **Nhận định từ dữ liệu**, trước dòng gap, và được kiểm bằng `INSIGHT_VERIFY_RULE`.
+- Câu nhận định chỉ được so sánh hoặc nối những gì các nguồn nêu. Không được nêu nguyên nhân, dự báo, khuyến nghị hay con số model tự tính. Câu nói về dữ liệu còn thiếu thuộc vai trò gap.
+- `chatbot.writer_reasoning_effort` (mặc định rỗng) chỉ gửi `reasoning.effort` cho bước `chat_answer` và bỏ `temperature` ở bước đó. Bước viết được thêm `writer_reasoning_tokens: 3000` token đầu ra. `answer_version` ghi thêm `+reason-<mức>`.
+
+Đo trên terminal (`gpt-5.4-mini`, 6 lượt mỗi bản):
+
+- Bản không suy luận: `20261127-071344.jsonl`, 0,074 USD.
+- Bản suy luận `low`: `20261127-071435.jsonl`, 0,094 USD.
+- Nhật ký từng request: scratchpad `req-none.jsonl` và `req-low.jsonl`.
+
+| | Không suy luận | Suy luận `low` |
+|---|---|---|
+| Token suy luận ở bước viết | 0 | 37–453 |
+| U01 các quốc gia | 7 nguồn, không có nhận định | 16 nguồn, có nhận định tốt: các con số không cùng chuẩn (mức tối đa mỗi lần, mỗi lần mang thai, theo địa phương, theo tuổi). Câu mở đầu so "25 lần" với "100 triệu đồng", hai thứ không so được. Mất 24 giây vì có lượt sửa |
+| Tổng quan Nhật | Có nhận định về đa dạng hóa mô hình, nhưng 6 mục, mỗi mục một gạch (trái luật prompt) | Văn xuôi; câu "nhận định" chỉ là một dữ kiện |
+| Công nghệ Nhật | Dài, lộ "nguồn s5" | Chỉ có câu mở đầu và gap |
+| Jinju, AI, "Ai được hưởng?" | Tương đương | Tương đương |
+
+Số liệu đã tới người viết:
+
+- Mỗi prompt viết có 7–8 thẻ tin và 17–28 dòng `Số liệu ·`, tổng 10,8–15,7 nghìn ký tự.
+- U01 chạm sát trần `max_context_chars: 16000`.
+- Thiếu số liệu vì vậy không do số liệu bị cắt khỏi prompt. Nguyên nhân là chỉ 7–8 tin vào ngữ cảnh và model nhỏ chỉ dùng một phần trong số đó.
+
+Kết luận: suy luận `low` giúp câu so sánh nhiều nước nhưng làm câu khác mỏng đi. Chưa đủ để bật. Cả hai bản vẫn còn ca vi phạm luật bố cục.
+
+Kiểm chứng:
+
+- `ruff check src tests scripts` đạt.
+- `mypy` (chat, config, adapter OpenAI) đạt.
+- 294 test (`test_assistant_answers`, `test_chat`, `test_chat_focus`, `test_chat_adaptive`, `test_chat_golden`, `test_openai`) đạt, gồm test mới cho thứ tự mục nhận định và cho tham số suy luận chỉ gửi ở bước viết.
+- Chưa chạy toàn bộ `make test` và `make dry-run`.
+
+## Đợt 6 (khuya 26/11): bố cục theo câu trả lời mẫu (`sections-v1`)
+
+Người dùng gửi một câu trả lời đã biên tập cho câu "Nhật Bản đang có công nghệ gì mới nhất so với các nước khác?" và yêu cầu làm theo bố cục đó, không lấy nội dung. Bố cục gồm năm phần:
+
+1. Đoạn mở đầu trả lời thẳng và nêu giới hạn chính.
+2. Các mục có tiêu đề, mỗi chủ thể là một gạch đầu dòng "**Tên**: …".
+3. Mục giải thích dạng đoạn văn.
+4. Dòng "Điều chưa xác minh được:".
+5. Câu kết nêu loại bằng chứng còn thiếu.
+
+**Kết luận: đã có bố cục sau cờ `companion.section_layout` (mặc định tắt). Chưa bật trên dashboard, chờ người dùng chọn.**
+
+Thay đổi:
+
+- Prompt `SECTION_RULES` (`behavior.py`): vai trò lead, point, detail, gap.
+  - `label` là tên chủ thể, không phải khía cạnh.
+  - `heading` dùng chung cho một mục; tối đa 3 mục, không mục nào chỉ có một gạch đầu dòng.
+  - Không nhắc cờ, ngày đăng, tuần, số nguồn, vì dashboard đã hiện các thông tin này cạnh từng nguồn.
+- Luật kiểm câu `SECTION_GAP_VERIFY_RULE`: câu gap được coi là có căn cứ khi nguồn thật sự thiếu chi tiết đó.
+- `ground_sections`:
+  - Bỏ tiêu đề có số hoặc từ xếp hạng chưa phủ định.
+  - Nhãn không có trong câu hoặc trong nguồn được trích thì câu thành detail.
+  - Bỏ gạch, bỏ nhãn lặp và cụm "Về …" ở đầu câu point.
+- `section_order` và `section_blocks` dựng bố cục:
+  - Câu detail nhắc tên chủ thể của point ngay trước nó thì nối vào gạch đầu dòng đó.
+  - Văn xuôi không tiêu đề quá 3 câu thì tách đoạn theo nguồn.
+  - Dòng gap đầu tiên có "Cần kiểm tra".
+- Bỏ dòng "Tin này còn nêu", dòng ngày đăng/số nguồn và các thẻ "Cần kiểm tra" chen giữa câu. Câu trả lời văn xuôi vẫn giữ câu tóm tắt chép từ bài.
+- `answer_version` ghi `+sections-v1` thay `+brief-v1` khi cờ bật.
+
+Đo trên terminal:
+
+- Thiết lập: `gpt-5.4-mini`, HEAD `66dbd1b` cộng các thay đổi trên, `/set section_layout=true`, cùng 6 lượt hỏi của đợt 5. Ba vòng sửa, tổng **0,227 USD**. File kết quả: `20261126-234537.jsonl`, `-234816.jsonl`, `-235043.jsonl`.
+- U01 (các quốc gia): vòng 1 có 7 mục, mỗi mục một gạch, và lặp "- **Hàn Quốc**: - Hàn Quốc:". Vòng cuối có 2 mục, gạch theo nước, không lặp nhãn.
+- Tổng quan Nhật: mục "Khách sạn và cơ sở lưu trú" và "Dịch vụ tại nhà", gạch theo tên cơ sở.
+- AI hỗ trợ sinh sản và "Ai được hưởng?": có đoạn mở đầu, mục và dòng "Điều chưa xác minh được".
+- Còn yếu:
+  - Câu công nghệ Nhật vẫn kéo tin dịch vụ chăm sóc sau sinh, vì `focused_retrieval` tắt. Có lượt thiếu dòng gap, và có một nhãn dịch sai ("Nại cấy sảnh…") nhưng vẫn qua kiểm vì có trong nguồn.
+  - Câu Jinju đầu chỉ còn một câu.
+  - Mỗi lượt cho kết quả khác nhau dù nhiệt độ 0.
+
+Kiểm chứng:
+
+- `ruff check src tests scripts` đạt.
+- `mypy src/bc02/chat src/bc02/config.py` (`MYPYPATH=src`) đạt.
+- `bc02.cli config` hợp lệ.
+- `test_assistant_answers`, `test_chat`, `test_chat_focus`, `test_chat_adaptive`, `test_chat_golden`: 274 đạt, cộng 7 test mới cho schema, prompt, kiểm câu, nhãn, bố cục, văn xuôi và gạch nối tiếp.
+- Chưa chạy toàn bộ `make test` và `make dry-run`.
+
+Bật trên dashboard: đặt `companion.section_layout: true` trong `config/pipeline.yaml` rồi build lại riêng `dashboard`. Đây là deploy, cần người dùng duyệt.
+
+## Đợt 5 (khuya 26/11): đổi model người viết sang `gpt-5.5`
+
+**Kết luận: với cách thử này (chỉ đổi người viết, `reasoning.effort: none`, mỗi bản một lượt), `gpt-5.5` không cho cải thiện rõ mà tốn gấp 4–10 lần. Chưa đổi model trên dashboard.** Chưa thử `--chat-model gpt-5.5` cho mọi bước (ước khoảng 0,15–0,20 USD mỗi câu). Người dùng cho phép thử model mới nhất. Giá chuẩn lấy từ developers.openai.com/api/docs/pricing ngày 26/11/2026, tính theo USD trên 1 triệu token vào/ra: `gpt-5.5` 5/30, `gpt-5.4` 2,5/15, `gpt-5.4-mini` 0,75/4,5.
+
+Thay đổi:
+- `scripts/chat_terminal.py` có thêm `--writer NAME` (chỉ đổi người viết `chat_answer`) và `--chat-model NAME` (đổi mọi bước chat).
+- Giá lấy từ `KNOWN_PRICES` hoặc từ `--price IN,OUT`.
+- File câu hỏi đọc được BOM: file do PowerShell ghi có BOM, trước đây làm dòng `/set` đầu file bị hỏi như một câu.
+- `.env` và dashboard giữ nguyên.
+
+Thiết lập đo:
+- Code HEAD `66dbd1b` với cờ như dashboard: `chat-v23+brief-v1`, `focused_retrieval` tắt. `assistant.py` trong container dashboard trùng checksum với `b86e5ce`; mọi thay đổi chat sau đó nằm sau `focused_retrieval`.
+- Cùng snapshot 3.811 dòng. Mỗi bản chạy một lượt.
+- Bản `gpt-5.5` đặt `/set max_cost_usd_per_answer=0.40`, vì phần dự phòng chi phí của adapter vượt trần mặc định 0,10 USD.
+- Kết quả bản mini ở `20261126-232831.jsonl`, bản `gpt-5.5` ở `20261126-233042.jsonl`.
+
+| Câu | `gpt-5.4-mini` | `gpt-5.5` (người viết) |
+|---|---|---|
+| Công nghệ Nhật | 5 nguồn, nhiều dữ kiện nhưng lan sang dịch vụ, không nêu PPOS | 3 nguồn, có PPOS và nói rõ thiếu dữ liệu để so với nước khác; lặp "Nhật Bản:" đầu mỗi đoạn |
+| Tổng quan Nhật | 7 nguồn, văn xuôi gọn | 4 nguồn, có bảng; cờ "Cần kiểm tra vì số liệu thiếu thông tin" chen giữa câu |
+| AI hỗ trợ sinh sản | INVO, gọn | INVO, chi tiết hơn |
+| Jinju | Đúng 5 chương trình | Đúng 5 chương trình, liệt kê hạng mục; cờ chen vào câu mở đầu |
+| Ai được hưởng? | Tốt hơn: có cách nộp đơn và lưu ý tiêu chí | Đúng nhưng mở đầu vụng |
+| U01 các quốc gia | Bảng 4 thị trường, 11 nguồn | `provider_error` sau 13,4 giây viết, có thể do JSON bị cắt ở `max_output_tokens: 1500`; chưa xác minh |
+
+Chi phí: tổng **0,62 USD**, gồm mini 0,097 USD, `gpt-5.5` 0,429 USD. Thêm 0,085 USD cho lượt dò, và 0,006 USD cho lượt `gpt-5.5` đầu tiên bị chặn ngân sách do BOM. Mỗi câu `gpt-5.5` tốn khoảng 0,04–0,12 USD, gấp 4–10 lần mini, và chậm hơn ở câu dài.
+
+Nhận xét:
+- Model mạnh hơn làm theo luật prompt sát hơn. Luật bắt nêu cờ "Cần kiểm tra" vì thế lọt vào giữa câu nhiều hơn.
+- Phần máy móc phần lớn đến từ luật trình bày và các dòng do code thêm ("Tin này còn nêu", "Có 1 nguồn độc lập đưa tin", cờ). Model không phải nguyên nhân chính.
+- Bản dashboard (`focused_retrieval` tắt) cho câu trả lời đầy đủ hơn bản `focus-v9` của đợt 4 ở câu công nghệ Nhật và tổng quan Nhật.
+- Postgres cổng 5432 trên máy đóng kết nối, dù trong container vẫn chạy bình thường. Đã sửa bằng `docker compose restart postgres` lúc pipeline đang nghỉ.
+
+Lỗi dữ liệu phát hiện khi rà (chưa sửa): tin Jinju ghi "chẩn đoán tối đa 20 triệu won" và "Đông y tối đa 160 triệu won". Bài gốc ghi `20만 원` và `160만 원` (만 = 10.000), tức 200 nghìn won và 1,6 triệu won. Số liệu đã publish lệch 100 lần và được code chép vào dòng "Tin này còn nêu" của mọi câu Jinju. Đây là lỗi ở bước trích xuất hoặc dịch số liệu, không phải lỗi chatbot.
+
+Kiểm chứng:
+- `ruff check` và `ruff format --check` trên script: đạt.
+- `mypy` với `MYPYPATH=src`: còn 1 lỗi lambda có sẵn từ trước khi sửa.
+- `tests/test_chat_focus.py`: 24 đạt.
+- Chưa chạy lại toàn bộ `make test`.
+
 ## Đợt 4 (khuya 26/11): trả lời có giới hạn từ bằng chứng liên quan (`focus-v9`)
 
 **Kết luận: chưa đạt dạng câu trả lời mẫu. Giữ cờ tắt.** Commit `434fdb0` thêm các phần sau:

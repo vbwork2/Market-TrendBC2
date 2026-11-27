@@ -305,6 +305,8 @@ class OpenAIClient:
         self.settings = settings
         self.chat_temperature = chat_temperature
         self.chat_writer: tuple[str, Pricing] | None = None
+        # Reasoning effort for the answer writer (chatbot.writer_reasoning_effort).
+        self.chat_reasoning = ""
         self.stream_chat_answer = False
         self.model = os.getenv("OPENAI_MODEL", "").strip()
         self.key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -412,9 +414,13 @@ class OpenAIClient:
             "tools": [],
             "max_output_tokens": output_tokens,
         }
-        if stage.startswith("chat_") and self.chat_temperature is not None:
+        thinking = stage == "chat_answer" and self.chat_reasoning not in {"", "none"}
+        # GPT-5 models accept temperature only without reasoning, so a thinking writer omits it.
+        if stage.startswith("chat_") and self.chat_temperature is not None and not thinking:
             payload["temperature"] = self.chat_temperature
-        if stage == "chat_answer" and self.chat_writer is not None:
+        if stage == "chat_answer" and self.chat_reasoning:
+            payload["reasoning"] = {"effort": self.chat_reasoning}
+        elif stage == "chat_answer" and self.chat_writer is not None:
             payload["reasoning"] = {"effort": "none"}
         if stage == "chat_answer" and self.stream_chat_answer:
             payload["stream"] = True

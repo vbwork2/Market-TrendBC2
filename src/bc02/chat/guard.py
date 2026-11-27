@@ -5,7 +5,7 @@ config/pipeline.yaml (chatbot) so the business side can review them.
 """
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from decimal import InvalidOperation
 from typing import Any
 
@@ -130,6 +130,31 @@ def allowed_memories(items: Iterable[str], settings: ChatbotSettings) -> list[st
 def numbers(text: str) -> set[int]:
     """Digit groups without separators, so 1.500 and 1,500 both read 1500 and 09 reads 9."""
     return {int(re.sub(r"[.,]", "", value)) for value in NUMBER.findall(text)}
+
+
+def prune_citations(
+    sentences: Sequence[dict[str, Any]],
+    cited_text: Mapping[str, str],
+    removable: Collection[str],
+) -> None:
+    """Drop a removable citation that states none of the sentence's numbers the others lack.
+
+    Live U01 (27/11/2026, facts-v1): a sentence cited three to five figure lines that repeat
+    the same value of one story card. Only figure lines are removable, later ones first, and a
+    sentence keeps at least one citation, so the number check still holds after pruning.
+    """
+    for sentence in sentences:
+        cites = [str(item) for item in sentence["citations"]]
+        stated = numbers(str(sentence["text"]))
+        for item in reversed(list(cites)):
+            if item not in removable or len(cites) < 2:
+                continue
+            others = [cite for cite in cites if cite != item]
+            own = numbers(cited_text.get(item, "")) & stated
+            rest = numbers("\n".join(cited_text.get(cite, "") for cite in others)) & stated
+            if own <= rest:
+                cites = others
+        sentence["citations"] = cites
 
 
 def complete_citations(sentences: Sequence[dict[str, Any]], cited_text: Mapping[str, str]) -> None:

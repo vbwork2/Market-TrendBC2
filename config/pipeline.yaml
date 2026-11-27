@@ -386,6 +386,14 @@ chatbot:
     # dashboard thật để thử; image trước đó gắn tag project-dashboard:before-brief-20261126.
     brief_layout: true
     brief_version: brief-v1
+    # 26/11/2026: bố cục theo câu trả lời mẫu người dùng biên tập (đoạn mở đầu, các mục có tiêu
+    # đề và gạch đầu dòng, "Điều chưa xác minh được", câu kết). Thay cho vai trò brief khi bật.
+    # 27/11/2026: người dùng yêu cầu bật trên dashboard sau khi thử trên terminal; image trước
+    # đó gắn tag project-dashboard:before-sections-20261127.
+    section_layout: true
+    # sections-v2 (27/11/2026): thêm mục "Nhận định từ dữ liệu" (so sánh, mẫu chung giữa các
+    # nguồn; không nguyên nhân, dự báo, khuyến nghị hay số model tự tính).
+    section_version: sections-v2
   # Initial limits for Q&A visuals. Keep opt-in until the golden and pilot review.
   visuals:
     enabled: false
@@ -430,6 +438,13 @@ chatbot:
   # nước trong số này tin đứng đầu trước, rồi mới theo thứ hạng. Hàn Quốc chiếm phần lớn tin chính
   # sách nên câu hỏi mẫu của người dùng chỉ ra tin Hàn Quốc. 0 là tắt. Giả định ban đầu.
   country_spread_pool: 40
+  # 27/11/2026 (hướng c, người dùng chọn): câu hỏi tin tức nhận thêm số liệu đã kiểm chứng của
+  # các tin xếp hạng sau 8 thẻ đầu, cùng thay đổi so với tuần trước do code tính. Ngân sách ký tự
+  # riêng, không lấy chỗ của thẻ tin. 27/11/2026: người dùng yêu cầu bật trên dashboard.
+  fact_supplement: true
+  fact_supplement_version: facts-v1
+  fact_supplement_items: 12
+  fact_supplement_chars: 3000
   # 25/11/2026: câu bình luận, bối cảnh hoặc nhận xét xu hướng không được thêm vào câu trả lời
   # (rubric r2 coi là không liên quan). Giả định ban đầu, lấy từ ba ca L01, L03, L05.
   story_context_blocked_patterns:
@@ -445,6 +460,10 @@ chatbot:
   fallback_stories: 3
   max_output_tokens: 1500
   route_max_output_tokens: 400
+  # 27/11/2026: suy luận trước khi viết, chỉ cho bước viết câu trả lời. Rỗng là không gửi
+  # (mặc định của model, đo được 0 token suy luận). Thử trên terminal: /set writer_reasoning_effort=low
+  writer_reasoning_effort: ""
+  writer_reasoning_tokens: 3000
   max_calls_per_answer: 8
   max_cost_usd_per_answer: 0.10
   max_cost_usd_per_day: 3

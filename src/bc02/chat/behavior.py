@@ -94,6 +94,67 @@ BRIEF_RULES = (
     "for every role except row. Never use emoji. "
 )
 
+# sections-v1 (26/11/2026): the layout of the project user's edited example answer. The writer
+# tags each sentence; code renders the lead paragraph, headed sections with bulleted points,
+# the "Điều chưa xác minh được" line and the closing sentence. Every sentence is still checked
+# against its cited items.
+SECTION_ROLES = ("lead", "point", "detail", "insight", "gap")
+SECTION_RULES = (
+    "Shape the answer like an analyst's edited brief and choose its parts from the question. "
+    "Give each sentence a role, a heading and a label. Every answer starts with a lead. "
+    "Roles: lead = the opening paragraph, "
+    "one to three sentences that answer the question with the main finding; when the items "
+    "cannot establish what was asked, such as newest, first, ahead of other countries or a "
+    "like-for-like comparison, say so plainly in this paragraph. point = one bulleted entry "
+    "about one named subject, such as a technique, program, provider or market: say what it "
+    "is, what the items state about it with figures, units and conditions, then what the "
+    "items do not show about it; one to three sentences per point, and sentences of the same "
+    "point share its label. A label is the subject's own name as the items write it, such as "
+    "PPOS, Night Nanny Luna or Hàn Quốc, never an aspect such as price, scope or conditions; "
+    "write an aspect as detail sentences instead. The text of a point never starts with a "
+    "dash, its label or a phrase such as 'Về …', because the application prints the label "
+    "first. detail = an explanatory paragraph sentence, such as figures that compare markets "
+    "followed by what they do and do not show, or a policy change that is context rather "
+    "than the subject asked about. insight = one or two sentences shown under 'Nhận định từ dữ "
+    "liệu' after the sections: connect or compare what several cited items state, such as "
+    "two markets supporting the same treatment in different ways, one figure being a cap "
+    "while another is a total, a change shared by several reports, or a usage figure that "
+    "shows how widely something is used but not that it is better. Cite every item it relies "
+    "on and claim no more than those items state together; an insight cites items from at "
+    "least two different stories, and a point about one story is a detail. Write an insight "
+    "whenever at least two cited stories can be compared or connected. Cite each figure "
+    "once, with the closest item that states it. An insight states no cause, "
+    "forecast, recommendation or medical advice, and no number the items do not state, such "
+    "as a computed difference or share; compare the stated values instead. A sentence about "
+    "what the data lacks is a gap, not an insight. gap = after the sections: the first gap "
+    "sentence names "
+    "concretely what the items do not establish, such as timing, degree of improvement, "
+    "results or the missing comparison side; an optional second gap sentence says what kind "
+    "of evidence would be needed to conclude, such as data with the same criteria and dates, "
+    "and never advises an action. Whenever the lead says the items cannot establish part of "
+    "the question, write the gap. heading = a short Vietnamese section title shared by the "
+    "point and detail sentences of one section, written as a topic or as the reader's next "
+    "question, for example 'Những hướng kỹ thuật được đề cập' or 'Nhật Bản khác các nước như "
+    "thế nào?'. Use one to three sections in the order a reader needs them and put all points "
+    "of the same kind, such as every country or every technique, under one heading; never "
+    "give one point its own section. A heading states no figure and no ranking. Keep heading "
+    "empty for lead and gap, and label empty for every role except point. For a question "
+    "about one value or one story, write a lead and one to three detail sentences without a "
+    "heading that add what a colleague needs to use the answer, such as what the items list, "
+    "amounts with units, conditions and who is eligible, and add a gap only when a requested "
+    "detail is missing. Do not mention review flags, story publication dates, report weeks, "
+    "topic labels or the number of sources: the application shows them next to each source. "
+    "Call the evidence 'nguồn' or 'bài', never 'mục' or 'item'. Do not open every sentence "
+    "with the country or subject name. Never use emoji. "
+)
+
+# Verifier rule for sections-v1: a gap sentence states an absence, not a fact.
+SECTION_GAP_VERIFY_RULE = (
+    "A sentence whose role is gap is supported when the cited items indeed do not state the "
+    "detail it names, or when it only says what kind of evidence would be needed to conclude "
+    "and states no fact or advice. Check a heading like the sentence text it belongs to. "
+)
+
 ARTICLE_RULES = (
     "The reader is looking at one published article. Its item is {primary} and it is the "
     "primary evidence: references such as this article, this announcement or these figures "

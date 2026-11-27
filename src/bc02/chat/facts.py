@@ -15,6 +15,7 @@ from bc02.pipeline.insights import (
     fact_date_label,
     fact_rows,
     latest_versions,
+    numeric,
     plain,
 )
 from bc02.pipeline.topic_profiles import story_version
@@ -229,6 +230,73 @@ def fact_kinds(query: str, config: Configuration) -> set[str]:
     }
 
 
+def fact_line(fact: dict[str, Any]) -> str:
+    return (
+        f"Số liệu đã kiểm chứng · {fact['scope']} · {fact['country']} · {fact['kind_label']} · "
+        f"{fact['entity']}: {fact['value']} {fact['unit']} · "
+        f"{fact_date_label(fact['kind'])} {fact['as_of']} · "
+        f"tin: {fact['title']}"
+    )
+
+
+def supplement_facts(
+    rows: Rows,
+    context: Rows,
+    extra: Rows,
+    config: Configuration,
+    *,
+    spread: bool = False,
+) -> tuple[list[str], list[tuple[str, tuple[str, str, str]]], list[str]]:
+    """More published figures for a news answer (facts-v1, 27/11/2026).
+
+    Retrieval ranks up to story_top_k stories but only chunk_top_k become full cards. The
+    verified figures of the next ranked stories in extra join as short fact lines, in rank
+    order and spread by country for a cross-country question. Changes from the previous
+    published week are computed by code for the figures of every story in the answer's
+    context; two whole numbers in the same unit also get their difference. Returns the fact
+    lines, their source origins and the change lines.
+    """
+    chat = config.pipeline.chatbot
+    names = {pack.domain_id: pack.name for pack in config.domains}
+    # By story, not version: the same story published in another run repeats its card's figures.
+    shown = {str(row["story_id"]) for row in context}
+    rank = {story_version(row): index for index, row in enumerate(latest_versions(extra))}
+    candidates = [
+        fact
+        for fact in fact_rows(extra, names)
+        if fact["version"] in rank and fact["version"][1] not in shown and not fact["incomplete"]
+    ]
+    candidates.sort(key=lambda fact: rank[fact["version"]])
+    if spread:
+        candidates = spread_by_country(candidates, lambda f: str(f["country"]), len(candidates))
+    chosen = candidates[: chat.fact_supplement_items]
+    lines = [fact_line(fact) for fact in chosen]
+    origins = [(str(fact["url"]), fact["version"]) for fact in chosen]
+    keys = {
+        (fact["kind"], plain(fact["entity"]), fact["country"])
+        for fact in [*fact_rows(context, names), *chosen]
+    }
+    changes = []
+    for change in fact_changes(rows, names):
+        if (change["kind"], plain(change["entity"]), change["country"]) not in keys:
+            continue
+        before, after = numeric(str(change["before"])), numeric(str(change["after"]))
+        gap = (
+            # Vietnamese digit groups, as the published values are written.
+            f", chênh lệch {f'{abs(after - before):,}'.replace(',', '.')} {change['unit']}"
+            if before is not None and after is not None and before != after
+            else ""
+        )
+        changes.append(
+            f"Số liệu thay đổi · {change['scope']} · {change['country']} · {change['entity']}: "
+            f"{change['before']} (tuần {week_range(change['before_week'])}) → {change['after']} "
+            f"{change['unit']} (tuần {week_range(change['after_week'])})"
+            + (f", {change['direction']}" if change["direction"] else "")
+            + gap
+        )
+    return lines, origins, changes
+
+
 def fact_lookup(
     rows: Rows,
     config: Configuration,
@@ -278,13 +346,7 @@ def fact_lookup(
     chosen = scored[: chat.max_fact_items]
     if not chosen:
         return [], []
-    lines = [
-        f"Số liệu đã kiểm chứng · {fact['scope']} · {fact['country']} · {fact['kind_label']} · "
-        f"{fact['entity']}: {fact['value']} {fact['unit']} · "
-        f"{fact_date_label(fact['kind'])} {fact['as_of']} · "
-        f"tin: {fact['title']}"
-        for fact in chosen
-    ]
+    lines = [fact_line(fact) for fact in chosen]
     if origins is not None:
         origins.extend((fact["url"], fact["version"]) for fact in chosen)
     keys = {(fact["kind"], plain(fact["entity"]), fact["country"]) for fact in chosen}
