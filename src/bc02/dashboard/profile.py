@@ -20,6 +20,7 @@ from bc02.assistant.profile import (
 from bc02.config import Configuration
 from bc02.dashboard import auth
 from bc02.dashboard.follows import Follows
+from bc02.dashboard.theme import render_theme_picker
 from bc02.delivery.mail import recipient_groups
 from bc02.pipeline.entities import load_entities
 from bc02.pipeline.insights import FACT_KINDS, plain
@@ -81,49 +82,69 @@ def render_setup(navigate: Callable[[str], None]) -> None:
 
 def render_personal_info(engine: Engine, config: Configuration) -> None:
     user = current_user()
-    st.subheader("Tài khoản")
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.text(f"Đang đăng nhập · {user}")
-        st.button("Đăng xuất", key="account-logout", on_click=auth.logout)
-    profile = load(engine, user)
-    if profile is None:
-        st.error("Không thể mở hồ sơ của tài khoản đang đăng nhập.")
-        return
-    with st.form("account-information"):
-        full_name = st.text_input("Họ và tên", value=profile.full_name, max_chars=80)
-        display = st.text_input("Tên hiển thị", value=profile.display_name, max_chars=80)
-        if user == "demo":
-            st.caption("Mọi người dùng tài khoản demo đều thấy thông tin hồ sơ này.")
-        if st.form_submit_button("Lưu thông tin"):
-            full_name = full_name.strip()
-            display = display.strip()
-            update_fields(engine, user, full_name=full_name, display_name=display)
-            st.session_state.update(account_name=full_name, account_display=display)
-            st.session_state["profile_notice"] = "Đã lưu thông tin cá nhân."
-            st.rerun()
-    st.subheader("Dữ liệu hồ sơ")
-    database = engine.url.render_as_string(hide_password=False)
-    shared = workspace_follows(config, database)
-    follows = shared.for_profile(user)
-    with st.expander("Xóa dữ liệu hồ sơ"):
-        st.caption(
-            "Xóa thông tin cá nhân, theo dõi và dữ liệu trợ lý của tài khoản này. "
-            "Tài khoản đăng nhập vẫn được giữ."
-        )
-        confirmed = st.checkbox(
-            "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
-        )
-        if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
-            follows.clear()
-            delete_all(engine, user)
-            st.session_state.clear()
-            st.session_state.update(
-                authenticated_user=user,
-                active_page=PROFILE_PAGE,
-                profile_notice="Đã xóa dữ liệu hồ sơ.",
-            )
-            st.query_params["page"] = PROFILE_PAGE
-            st.rerun()
+    with st.container(key="account-layout"):
+        information = st.container(key="section-account-information", border=True)
+        sidebar = st.container(key="account-sidebar")
+        with sidebar, st.container(key="section-account-session", border=True):
+            st.subheader("Phiên đăng nhập")
+            with st.container(
+                horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"
+            ):
+                st.text(f"Đang đăng nhập · {user}")
+                st.button("Đăng xuất", key="account-logout", on_click=auth.logout)
+        with information:
+            st.subheader("Tài khoản")
+            profile = load(engine, user)
+            if profile is None:
+                st.error("Không thể mở hồ sơ của tài khoản đang đăng nhập.")
+                return
+            st.caption("Tên hiển thị xuất hiện ở tiêu đề trang và trong menu tài khoản.")
+            with st.form("account-information", border=False):
+                with st.container(key="account-fields"):
+                    full_name = st.text_input("Họ và tên", value=profile.full_name, max_chars=80)
+                    display = st.text_input(
+                        "Tên hiển thị", value=profile.display_name, max_chars=80
+                    )
+                if user == "demo":
+                    st.caption("Mọi người dùng tài khoản demo đều thấy thông tin hồ sơ này.")
+                with st.container(
+                    key="account-save", horizontal=True, horizontal_alignment="right"
+                ):
+                    saved = st.form_submit_button("Lưu thông tin", type="primary")
+                if saved:
+                    full_name = full_name.strip()
+                    display = display.strip()
+                    update_fields(engine, user, full_name=full_name, display_name=display)
+                    st.session_state.update(account_name=full_name, account_display=display)
+                    st.session_state["profile_notice"] = "Đã lưu thông tin cá nhân."
+                    st.rerun()
+        with sidebar, st.container(key="section-account-appearance", border=True):
+            st.subheader("Giao diện")
+            render_theme_picker()
+        with sidebar, st.container(key="section-account-data", border=True):
+            st.subheader("Dữ liệu hồ sơ")
+            database = engine.url.render_as_string(hide_password=False)
+            shared = workspace_follows(config, database)
+            follows = shared.for_profile(user)
+            with st.expander("Xóa dữ liệu hồ sơ"):
+                st.caption(
+                    "Xóa thông tin cá nhân, theo dõi và dữ liệu trợ lý của tài khoản này. "
+                    "Tài khoản đăng nhập vẫn được giữ."
+                )
+                confirmed = st.checkbox(
+                    "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
+                )
+                if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
+                    follows.clear()
+                    delete_all(engine, user)
+                    st.session_state.clear()
+                    st.session_state.update(
+                        authenticated_user=user,
+                        active_page=PROFILE_PAGE,
+                        profile_notice="Đã xóa dữ liệu hồ sơ.",
+                    )
+                    st.query_params["page"] = PROFILE_PAGE
+                    st.rerun()
 
 
 def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) -> None:
@@ -137,11 +158,13 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
         ["Mối quan tâm", "Chủ đề", "Thực thể"], key="profile-tabs", on_change="rerun"
     )
     with interests:
-        render_interests(engine, config, rows, user, profile)
+        with st.container(key="section-profile-interests", border=True):
+            render_interests(engine, config, rows, user, profile)
     with topics:
         render_tracking(config, user, shared.for_profile(user), shared)
     with entities:
-        render_entities(engine, config, user, profile)
+        with st.container(key="section-profile-entities", border=True):
+            render_entities(engine, config, user, profile)
 
 
 def render_interests(
@@ -170,10 +193,14 @@ def render_interests(
         *(kinds.get(kind, kind) for kind in profile.fact_kinds),
         *([detail_labels[profile.detail]] if profile.detail else []),
     ]
-    st.write(" · ".join(summary) or "Hồ sơ chưa chọn mối quan tâm.")
-    if not st.session_state.get(edit_key):
-        st.button("Chỉnh sửa", on_click=st.session_state.update, args=({edit_key: True},))
-    else:
+    editing = st.session_state.get(edit_key)
+    with st.container(
+        horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"
+    ):
+        st.write(" · ".join(summary) or "Hồ sơ chưa chọn mối quan tâm.")
+        if not editing:
+            st.button("Chỉnh sửa", on_click=st.session_state.update, args=({edit_key: True},))
+    if editing:
         with st.form(f"personal-profile-{user}", border=True):
             roles = st.multiselect(
                 "Vai trò",
@@ -204,7 +231,10 @@ def render_interests(
                 index=list(detail_labels).index(profile.detail),
                 format_func=lambda value: detail_labels[value],
             )
-            if st.form_submit_button("Lưu thay đổi", type="primary"):
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                saved = st.form_submit_button("Lưu thay đổi", type="primary")
+                cancelled = st.form_submit_button("Hủy")
+            if saved:
                 update_fields(
                     engine,
                     user,
@@ -217,7 +247,7 @@ def render_interests(
                 st.session_state.pop(edit_key, None)
                 st.session_state["profile_notice"] = "Đã lưu mối quan tâm."
                 st.rerun()
-            if st.form_submit_button("Hủy"):
+            if cancelled:
                 st.session_state.pop(edit_key, None)
                 st.rerun()
     labels = {
@@ -259,7 +289,9 @@ def render_tracking(
             default=sorted(followed & topics.keys()),
             format_func=lambda key: f"{topics[key].name} · {topics[key].scope_name}",
         )
-        if st.form_submit_button("Lưu chủ đề"):
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            saved = st.form_submit_button("Lưu chủ đề", type="primary")
+        if saved:
             follows.edit(set(selected) - followed, (followed & topics.keys()) - set(selected))
             st.session_state["profile_notice"] = "Đã lưu chủ đề theo dõi."
             st.rerun()
@@ -290,14 +322,16 @@ def render_entities(engine: Engine, config: Configuration, user: str, profile: P
             for row in watched
         )
     ]
-    selected = st.selectbox(
-        "Chọn thực thể",
-        choices,
-        index=None,
-        format_func=lambda item: f"{item.name} · {item.country}",
-        key=f"entity-add-{user}",
-    )
-    if st.button("Theo dõi thực thể", disabled=selected is None) and selected:
+    with st.container(key="entity-picker"):
+        selected = st.selectbox(
+            "Chọn thực thể",
+            choices,
+            index=None,
+            format_func=lambda item: f"{item.name} · {item.country}",
+            key=f"entity-add-{user}",
+        )
+        start_following = st.button("Theo dõi thực thể", type="primary", disabled=selected is None)
+    if start_following and selected:
         added = WatchedEntity(name=selected.name, country=selected.country)
         update_fields(
             engine, user, watched_entities=[item.model_dump() for item in [*watched, added]]
@@ -307,7 +341,9 @@ def render_entities(engine: Engine, config: Configuration, user: str, profile: P
     if not watched:
         st.caption("Hồ sơ chưa theo dõi thực thể nào.")
     for index, row in enumerate(watched):
-        with st.container(horizontal=True, vertical_alignment="center"):
+        with st.container(
+            horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"
+        ):
             st.write(" · ".join(filter(None, [row.name, row.country])))
             if st.button("Bỏ theo dõi", key=f"entity-remove-{user}-{index}"):
                 update_fields(

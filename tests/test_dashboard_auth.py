@@ -25,16 +25,12 @@ REAL_LOGOUT = auth.logout
 REAL_AUTHENTICATED_USER = auth.authenticated_user
 
 
-class RerunRequested(Exception):
-    pass
-
-
 class FakeStreamlit:
     def __init__(self, account: str | None = None, password: str = "", submitted: bool = False):
         self.account = account
         self.password = password
         self.submitted = submitted
-        self.session_state: dict[str, str] = {}
+        self.session_state: dict[str, str | None] = {}
         self.query_params: dict[str, str] = {}
         self.errors: list[str] = []
 
@@ -62,11 +58,11 @@ class FakeStreamlit:
     def text_input(self, *_args, **_kwargs):
         return self.password
 
-    def form_submit_button(self, *_args, **_kwargs):
-        return self.submitted
-
-    def rerun(self):
-        raise RerunRequested
+    def form_submit_button(self, *_args, on_click, args, **_kwargs):
+        if self.submitted:
+            self.session_state["login-account"] = self.account
+            self.session_state["login-password"] = self.password
+            on_click(*args)
 
 
 def test_password_hash_is_salted_and_rejects_invalid_values() -> None:
@@ -91,9 +87,9 @@ def test_login_accepts_database_credentials_only(engine, monkeypatch) -> None:
     fake.password = "legacy-secret"
     assert REAL_REQUIRE_LOGIN(lambda: engine) == ""
     fake.password = "admin-secret"
-    with pytest.raises(RerunRequested):
-        REAL_REQUIRE_LOGIN(lambda: engine)
-    assert fake.session_state["authenticated_user"] == "admin"
+    REAL_REQUIRE_LOGIN(lambda: engine)
+    assert REAL_REQUIRE_LOGIN(lambda: engine) == "admin"
+    assert fake.session_state["login-password"] == ""
 
 
 def test_login_fails_closed_when_a_password_hash_is_missing(engine, monkeypatch) -> None:
@@ -194,6 +190,13 @@ def test_dashboard_logout_switch_and_delete_only_signed_in_profile(engine, monke
     assert app.selectbox(key="login-account").options == ["admin", "demo"]
 
     app.selectbox(key="login-account").select("admin")
+    app.text_input(key="login-password").set_value("wrong")
+    app.button(key="login-submit").click().run()
+    assert app.error[0].value == "Tài khoản hoặc mật khẩu không đúng."
+    assert app.selectbox(key="login-account").value == "admin"
+    assert not app.text_input(key="login-password").value
+    assert "authenticated_user" not in app.session_state
+
     app.text_input(key="login-password").set_value("admin-secret")
     app.button(key="login-submit").click().run()
     assert not app.exception and app.session_state["authenticated_user"] == "admin"
@@ -232,6 +235,16 @@ def test_dashboard_logout_switch_and_delete_only_signed_in_profile(engine, monke
 
     app.query_params["page"] = "Hồ sơ"
     app.run()
+    assert json.loads(app.get("bidi_component")[0].proto.json)["theme"] == "light"
+    assert app.segmented_control(key="workspace-theme-picker").value == "light"
+    for mode in ("dark", "light", "auto"):
+        app.segmented_control(key="workspace-theme-picker").set_value(mode).run()
+        assert not app.exception and app.session_state["authenticated_user"] == "demo"
+        assert json.loads(app.get("bidi_component")[0].proto.json)["theme"] == mode
+    app.segmented_control(key="mine-section-Hồ sơ").set_value("Cập nhật").run()
+    assert "workspace-theme-picker" not in {widget.key for widget in app.segmented_control}
+    app.segmented_control(key="mine-section-Hồ sơ").set_value("Thông tin cá nhân").run()
+    assert app.segmented_control(key="workspace-theme-picker").value == "auto"
     assert app.button(key="profile-delete").disabled
     app.checkbox(key="profile-delete-confirm").check().run()
     app.button(key="profile-delete").click().run()

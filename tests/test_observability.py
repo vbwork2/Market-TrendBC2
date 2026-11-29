@@ -8,7 +8,13 @@ from langfuse import Langfuse
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from test_chat import published  # noqa: F401
-from test_openai import openai_env  # noqa: F401
+from test_openai import (
+    EVIDENCE,
+    draft,
+    openai_env,  # noqa: F401
+    responses,
+    run,
+)
 
 from bc02 import observability
 from bc02.adapters.bge import BGEClient
@@ -155,6 +161,36 @@ def test_provider_errors_export_codes_and_preserve_application_errors(
     assert embedding.attributes["langfuse.observation.type"] == "embedding"
     assert embedding.attributes["langfuse.observation.level"] == "ERROR"
     assert all(not span.events and "private-" not in span.to_json() for span in spans.values())
+
+
+def test_enrichment_traces_semantic_rejections_by_scope_without_draft_text(
+    openai_env,  # noqa: F811
+    traces,
+):
+    client, exporter, _ = traces
+    pack = load_config().domains[0]
+    candidate = draft(list(pack.topics)[:1])
+    rejection = {
+        "supported": False,
+        "reason": "private-verifier-reason",
+        "evidence": [EVIDENCE],
+        "checks": [{"claim_index": 0, "supported": False, "error_kind": "number"}],
+    }
+    handler, _ = responses(candidate, rejection)
+    with pytest.raises(ValueError, match="verification rejected"):
+        run(handler)
+    client.flush()
+
+    spans = exporter.get_finished_spans()
+    attempts = [span for span in spans if span.name == "bc02.pipeline.enrichment_attempt"]
+    assert len(attempts) == 2
+    for attempt, span in enumerate(attempts):
+        assert json.loads(span.attributes["langfuse.observation.metadata.scope"]) == pack.domain_id
+        assert json.loads(span.attributes["langfuse.observation.metadata.attempt"]) == attempt
+        assert span.attributes["langfuse.observation.status_message"] == "verification_rejected"
+    assert sum(span.name == "bc02.openai.verification" for span in spans) == 2
+    assert all("private-verifier-reason" not in span.to_json() for span in spans)
+    assert all("langfuse.observation.input" not in span.attributes for span in spans)
 
 
 def test_tracing_is_opt_in_and_fails_open(monkeypatch):

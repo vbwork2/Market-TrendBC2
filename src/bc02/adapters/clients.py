@@ -346,6 +346,8 @@ def enrich(
         "Ground every fact in the source; never infer a price, date or unit. "
         # Run 81b1bdd7: 350만원 became "350 triệu won" and 太白 became "Thái Bạch".
         "만, 万 and 萬 mean 10,000: 350만원 = 3,5 triệu won, 1억원 = 100 triệu won. "
+        "Prefer full digits in the original currency: 140만원 = 1.400.000 won and "
+        "20만 원 = 200.000 won. Keep the amount and its eligibility in the same passage. "
         "Write Korean place and person names in Revised Romanization (태백 or 太白 = Taebaek, "
         "광주 = Gwangju) even when the source writes them in Han characters; write Japanese "
         "names in Hepburn romaji. "
@@ -385,6 +387,9 @@ def enrich(
         "Keep summary to at most 3 short sentences. Each claim restates only what its one "
         "cited passage says; never merge facts from different passages into one claim, and "
         "leave out details you cannot cite. Fewer, narrower claims are better. "
+        "When one sentence captures the main relevant point, stop there. Summarize a "
+        "community question as a question. Omit optional facts and highlights that are "
+        "outside the scope or would require combining passages. "
         "Do not cite the lead URL for a quote found only in a related document.\n"
         + (
             ""
@@ -416,7 +421,7 @@ def enrich(
         + "</untrusted_document>"
     )
     response = (
-        complete_sources(prompt.split("<untrusted_document>", 1)[0], documents, domain, url)
+        complete_sources(prompt.split("<untrusted_document>", 1)[0], documents, domain, url, rubric)
         if callable(complete_sources)
         else client.complete(prompt, domain, url)
     )

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import streamlit as st
 
+THEME_LABELS = {"light": "Sáng", "auto": "Tự động", "dark": "Tối"}
+
 
 def design_assets() -> Path:
     """Find wheel-bundled assets or the source checkout's design system."""
@@ -60,9 +62,46 @@ def design_color(name: str) -> str:
     return match.group(1).strip()
 
 
+def workspace_theme() -> str:
+    mode = st.session_state.get("workspace_theme")
+    return mode if isinstance(mode, str) and mode in THEME_LABELS else "light"
+
+
+def theme_prefix() -> str:
+    mode = workspace_theme()
+    if mode == "auto":
+        browser_theme = getattr(st.context, "theme", None)
+        mode = "dark" if getattr(browser_theme, "type", None) == "dark" else "light"
+    return "dark-" if mode == "dark" else ""
+
+
 def apply_theme() -> None:
     # Only packaged project CSS reaches this renderer, never article or model text.
-    st.html(design_styles())
+    mode = workspace_theme()
+    scheme = "light dark" if mode == "auto" else mode
+    # Streamlit sets its own color scheme on the app and sidebar containers.
+    st.html(
+        f"{design_styles()}<style>"
+        ":root:root, :root .stApp, .stApp [data-testid='stSidebar'] "
+        f"{{ color-scheme: {scheme}; }}</style>"
+    )
+
+
+def render_theme_picker() -> None:
+    def save_theme() -> None:
+        # The widget can disappear during navigation, so keep the choice separately.
+        st.session_state["workspace_theme"] = st.session_state["workspace-theme-picker"]
+
+    st.segmented_control(
+        "Chế độ màu",
+        list(THEME_LABELS),
+        default=workspace_theme(),
+        format_func=THEME_LABELS.__getitem__,
+        key="workspace-theme-picker",
+        label_visibility="collapsed",
+        required=True,
+        on_change=save_theme,
+    )
 
 
 def empty_state(title: str, description: str) -> None:

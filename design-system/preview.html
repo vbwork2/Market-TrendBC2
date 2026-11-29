@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="dashboard.css">
 <style>
-  :root { color-scheme: light dark; }
-  :root[data-scheme="light"] { color-scheme: light; }
+  :root { color-scheme: light; }
+  :root[data-scheme="auto"] { color-scheme: light dark; }
   :root[data-scheme="dark"] { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--ui-background); color: var(--ui-text); }
@@ -28,7 +28,8 @@
   .sample-chat-bars dd span { flex: 0 1 60%; block-size: var(--space-4);
     background: light-dark(var(--color-chart-1), var(--color-dark-chart-1));
     border-radius: var(--radius-control); }
-  .sample-stack [class*="st-key-"]:not(:where(.st-key-chat-sources-preview, .st-key-chat-source-preview)) {
+  .sample-stack [class*="st-key-"]:not(:where(.st-key-chat-sources-preview, .st-key-chat-source-preview,
+    .st-key-my-navigation, .st-key-account-layout, .st-key-account-sidebar, .st-key-account-fields, .st-key-account-save)) {
     padding: var(--space-4); border: var(--border-width) solid var(--ui-border);
     border-radius: var(--radius-panel); background: var(--ui-surface);
   }
@@ -80,10 +81,6 @@
   <section class="sample-stack">
     <h1>Thành phần giao diện</h1>
     <p class="sample-muted">Mẫu hiển thị hệ thiết kế. Số liệu và nội dung bên dưới dùng để kiểm tra bố cục.</p>
-    <div class="sample-actions" aria-label="Chế độ màu">
-      <button type="button" onclick="document.documentElement.dataset.scheme='light'">Sáng</button>
-      <button type="button" onclick="document.documentElement.dataset.scheme='dark'">Tối</button>
-    </div>
   </section>
   <section>
     <h2>Điều hướng</h2>
@@ -111,6 +108,47 @@
       <div class="sample-frame">
         <button type="button" aria-pressed="false" onclick="const active=this.getAttribute('aria-pressed')!=='true'; this.setAttribute('aria-pressed', active); document.getElementById('sample-navigation').dataset.collapsed=active">Thu gọn</button>
         <h3>Tổng quan kỳ</h3>
+      </div>
+    </div>
+  </section>
+  <section class="sample-stack st-key-my-workspace" id="personal-preview">
+    <h2>Của tôi</h2>
+    <div class="st-key-my-navigation">
+      <div role="radiogroup" aria-label="Mục cá nhân">
+        <button type="button" role="radio" aria-checked="false">Cập nhật</button>
+        <button type="button" role="radio" aria-checked="false">Câu hỏi</button>
+        <button type="button" role="radio" aria-checked="false">Hồ sơ</button>
+        <button type="button" role="radio" aria-checked="true">Thông tin cá nhân</button>
+      </div>
+    </div>
+    <div class="sample-stack st-key-account-layout" data-testid="stVerticalBlock">
+      <article class="sample-stack st-key-section-account-information" data-testid="stVerticalBlock">
+        <h3>Tài khoản</h3>
+        <div class="st-key-account-fields">
+          <label>Họ và tên <input value="Nguyễn Minh Anh"></label>
+          <label>Tên hiển thị <input value="Minh Anh"></label>
+        </div>
+        <div class="st-key-account-save" style="text-align: end">
+          <button type="button" data-testid="stBaseButton-primaryFormSubmit">Lưu thông tin</button>
+        </div>
+      </article>
+      <div class="sample-stack st-key-account-sidebar">
+        <article class="sample-stack st-key-section-account-session" data-testid="stVerticalBlock">
+          <h3>Phiên đăng nhập</h3>
+          <div class="sample-actions"><p>Đang đăng nhập · demo</p><button type="button">Đăng xuất</button></div>
+        </article>
+        <article class="sample-stack st-key-section-account-appearance" data-testid="stVerticalBlock">
+          <h3>Giao diện</h3>
+          <div role="radiogroup" aria-label="Chế độ màu">
+            <button type="button" role="radio" aria-checked="true" data-scheme="light">Sáng</button>
+            <button type="button" role="radio" aria-checked="false" data-scheme="auto">Tự động</button>
+            <button type="button" role="radio" aria-checked="false" data-scheme="dark">Tối</button>
+          </div>
+        </article>
+        <article class="sample-stack st-key-section-account-data" data-testid="stVerticalBlock">
+          <h3>Dữ liệu hồ sơ</h3>
+          <details><summary>Xóa dữ liệu hồ sơ</summary><p>Mẫu hiển thị phần xác nhận.</p></details>
+        </article>
       </div>
     </div>
   </section>
@@ -254,5 +292,12 @@ Nội dung theo nhóm: Dịch vụ mới (1 tin).
     </ul>
   </section>
 </main>
+<script>
+  const themeOptions = document.querySelectorAll("button[data-scheme]");
+  themeOptions.forEach(option => option.addEventListener("click", () => {
+    document.documentElement.dataset.scheme = option.dataset.scheme;
+    themeOptions.forEach(button => button.setAttribute("aria-checked", String(button === option)));
+  }));
+</script>
 </body>
 </html>

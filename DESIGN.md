@@ -129,7 +129,7 @@ chỉ số đặt thẻ chủ đề nổi bật bên trái và các số liệu 
 Các khung này dùng markup và CSS của artifact, được đóng gói trong Streamlit
 Components. [Mockup đã duyệt](https://claude.ai/artifact/NT2Tmm57tk5fU29DBVUb2V)
 
-Tùy chọn Sáng, Tự động và Tối ở đầu workspace. Bộ chọn Tuần áp dụng cho
+Workspace mặc định dùng giao diện Sáng. Bộ chọn Tuần áp dụng cho
 Tổng quan, Xu hướng, Thị trường, Của tôi và Báo cáo. Các bảng, biểu đồ, nhận
 định và liên kết nguồn lấy từ snapshot đã xuất bản. Nút mở hồ sơ, gửi câu hỏi,
 tải báo cáo hoặc vận hành mở luồng Streamlit tương ứng ngay trong workspace.
@@ -177,6 +177,13 @@ quan và Tin & nguồn (số liệu nổi bật bên trái, tiêu đề + metada
 điểm số cùng thanh `.upd-sbar` bên phải). Bấm Xem diễn biến mở thẻ chi tiết có bảng số liệu
 trích từ tin, nguồn, hành động hỏi đáp / lưu nháp và dòng thời gian ngay trong Tôi kèm nút
 Quay lại danh sách cập nhật và nút riêng để mở hồ sơ chủ đề đầy đủ.
+Riêng nội dung trang Tôi dùng `.st-key-my-workspace`. Bốn mục điều hướng có độ rộng
+bằng nhau, xếp thành lưới 2 × 2 ở màn hình hẹp. Mục đang chọn có nền xanh ngọc.
+Nút Quản lý hồ sơ nằm trên khối Cập nhật. Các nút của mỗi câu hỏi nằm chung một
+hàng dưới nội dung. Trong Thông tin cá nhân, nút Lưu thông tin nằm ở chân biểu mẫu.
+Đăng xuất nằm trong thẻ Phiên đăng nhập, cạnh biểu mẫu trên desktop. Thẻ Giao diện
+nằm dưới Phiên đăng nhập, có các chế độ Sáng, Tự động và Tối. Chế độ đã chọn áp dụng
+ngay trong phiên, kể cả khi chuyển trang. Thẻ Dữ liệu hồ sơ nằm dưới Giao diện.
 Trang Trợ lý đóng khung thành một workspace gồm thanh trạng thái phía trên (hồ sơ đang dùng,
 phạm vi tra cứu, nút Cuộc trò chuyện mới và bật/tắt Phạm vi & Tùy chọn), màn hình chào có trạng
 thái chỉ mục và lưới gợi ý 2×2, trích dẫn nguồn dạng pill và ngăn tùy chọn bên phải chia 3 nhóm.

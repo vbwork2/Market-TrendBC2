@@ -165,6 +165,24 @@ def test_verifier_evidence_must_be_segment_ids(openai_env) -> None:
     assert verifier["schema"]["properties"]["evidence"]["items"]["pattern"] == r"^s[0-9]+\.p[0-9]+$"
 
 
+def test_verifier_receives_resolved_quotes_and_rubric_without_extraction_rules(openai_env) -> None:
+    config = load_config()
+    pack = config.domains[0]
+    rubric = "Use relevance 0 for material outside this scope."
+    handler, calls = responses(draft(topics()), ACCEPT)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = OpenAIClient(config.pipeline.llm, http)
+        assert enrich(client, TEXT, pack, URL, rubric).verified
+
+    extraction, verification = [call["input"] for call in calls]
+    extraction_rule = "For extraction, every evidence field MUST be a source segment ID"
+    assert extraction_rule in extraction and extraction_rule not in verification
+    assert rubric in verification and "Scope: " + pack.name in verification
+    assert '"evidence": "s0.p0"' not in verification.split("<untrusted_draft>")[1]
+    assert "resolved source quotes" in verification
+    assert "only source segment IDs in your response" in verification
+
+
 def test_uncovered_summary_is_repaired_before_verification(openai_env) -> None:
     first = draft(topics())
     first["summary"] = first["summary"] + " Câu thêm không có claim."

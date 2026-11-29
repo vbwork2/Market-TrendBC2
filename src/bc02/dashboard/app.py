@@ -1048,46 +1048,50 @@ def render_page(
         render_discourse(rows, config)
         return
     if personal and page in (PROFILE_PAGE, "Cập nhật của tôi"):
-        if message := st.session_state.pop("profile_notice", None):
-            st.success(message)
-        sections = ["Cập nhật", "Câu hỏi", "Hồ sơ", "Thông tin cá nhân"]
-        section_key = f"mine-section-{page}"
-        st.session_state.setdefault(
-            section_key, "Thông tin cá nhân" if page == PROFILE_PAGE else "Cập nhật"
-        )
-        section = st.segmented_control(
-            "Tôi",
-            sections,
-            key=section_key,
-            label_visibility="collapsed",
-            required=True,
-        )
-        if section == "Thông tin cá nhân":
-            render_personal_info(engine, config)
-        elif section == "Hồ sơ":
-            render_user_profile(engine, config, rows)
-        elif section == "Câu hỏi":
-            if current_user():
-                render_watches(engine, rows, navigate_to)
-            else:
-                st.info("Đăng nhập để xem câu hỏi đang theo dõi.")
-        else:
-            follows = workspace_follows(config, engine.url.render_as_string(hide_password=False))
-
-            def manage(tab: str) -> None:
-                st.session_state[section_key] = "Hồ sơ"
-                st.session_state["profile-tabs"] = tab
-
-            render_updates(
-                rows,
-                periods,
-                config,
-                follows.for_profile(current_user()),
-                navigate_to,
-                engine,
-                show_watches=False,
-                manage=manage,
+        with st.container(key="my-workspace"):
+            if message := st.session_state.pop("profile_notice", None):
+                st.success(message)
+            sections = ["Cập nhật", "Câu hỏi", "Hồ sơ", "Thông tin cá nhân"]
+            section_key = f"mine-section-{page}"
+            st.session_state.setdefault(
+                section_key, "Thông tin cá nhân" if page == PROFILE_PAGE else "Cập nhật"
             )
+            with st.container(key="my-navigation"):
+                section = st.segmented_control(
+                    "Tôi",
+                    sections,
+                    key=section_key,
+                    label_visibility="collapsed",
+                    required=True,
+                )
+            if section == "Thông tin cá nhân":
+                render_personal_info(engine, config)
+            elif section == "Hồ sơ":
+                render_user_profile(engine, config, rows)
+            elif section == "Câu hỏi":
+                if current_user():
+                    render_watches(engine, rows, navigate_to)
+                else:
+                    st.info("Đăng nhập để xem câu hỏi đang theo dõi.")
+            else:
+                follows = workspace_follows(
+                    config, engine.url.render_as_string(hide_password=False)
+                )
+
+                def manage(tab: str) -> None:
+                    st.session_state[section_key] = "Hồ sơ"
+                    st.session_state["profile-tabs"] = tab
+
+                render_updates(
+                    rows,
+                    periods,
+                    config,
+                    follows.for_profile(current_user()),
+                    navigate_to,
+                    engine,
+                    show_watches=False,
+                    manage=manage,
+                )
 
         return
     assistant_engine = engine if personal else None

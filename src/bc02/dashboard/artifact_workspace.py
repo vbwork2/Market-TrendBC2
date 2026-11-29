@@ -28,7 +28,7 @@ from bc02.dashboard.icons import icon_url
 from bc02.dashboard.overview import QUICK_PAGE
 from bc02.dashboard.profile import PROFILE_PAGE, current_user, workspace_follows
 from bc02.dashboard.reports import report_week_options
-from bc02.dashboard.theme import brand_mark, design_assets
+from bc02.dashboard.theme import brand_mark, design_assets, workspace_theme
 from bc02.dashboard.time_display import period_label
 from bc02.dashboard.topics import open_topic
 from bc02.dashboard.workspace import DISCOURSE_PAGE, TREND_PAGE
@@ -509,6 +509,7 @@ def render_artifact_workspace(
         payload["currentSummaryWeek"] = latest if current == weekly else ""
     payload["accountName"] = account_name
     payload["profileName"] = user
+    payload["theme"] = workspace_theme()
     payload["nativeRoutes"] = {
         **{
             route: target

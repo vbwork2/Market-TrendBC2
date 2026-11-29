@@ -22,7 +22,7 @@ from bc02.dashboard.charts import (
     trend_rows,
     week_columns_chart,
 )
-from bc02.dashboard.theme import design_color
+from bc02.dashboard.theme import design_color, theme_prefix
 from bc02.pipeline.trends import week_range
 
 VIEW_LABELS = {
@@ -126,8 +126,7 @@ def source_flow_spec(
 ) -> tuple[str, str]:
     labels = [_flow_label(row, settings.max_label_chars) for row in rows[: settings.max_flow_nodes]]
     alt_text = "Thứ tự nguồn theo ngày đăng. " + ". ".join(labels)
-    dark = getattr(getattr(st.context, "theme", None), "type", None) == "dark"
-    ink = design_color("dark-text" if dark else "text")
+    ink = design_color(f"{theme_prefix()}text")
     line = series_colors()[0]
     if dot:
         nodes = [f'  n{i} [label="{label}"]' for i, label in enumerate(labels)]

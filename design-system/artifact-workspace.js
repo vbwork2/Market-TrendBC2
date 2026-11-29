@@ -16,6 +16,7 @@ if (!published || published.version !== update.snapshotVersion) {
 }
 const data = {...published.content, ...update};
 const root = parentElement.querySelector(".artifact-workspace");
+root.dataset.theme = data.theme;
 const host = parentElement instanceof ShadowRoot ? parentElement.host : parentElement;
 const events = new AbortController();
 const byId = id => root.querySelector("#" + id);
@@ -1519,38 +1520,9 @@ listen(root, "click", e => {
 });
 listen(root, "keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".item[role=button]")) { e.preventDefault(); e.target.click(); } });
 
-// ---------- visual layer: theme, reveal, count-up, spotlight ----------
+// ---------- visual layer: reveal, count-up, spotlight ----------
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PAGE_NAMES = { "tong-quan": "Tổng quan", "cua-toi": "Tôi", "xu-huong": "Xu hướng", "thi-truong": "Thị trường", "tin-nguon": "Tin & nguồn", "hoi-dap": "Trợ lý", "bao-cao": "Báo cáo", "ho-so": "Hồ sơ", "luong-loc": "Luồng thông tin", "quan-tri": "Vận hành hệ thống" };
-// Streamlit reads its theme choice from this key when the page loads; both sides use one choice.
-const ST_THEME_KEY = `stActiveTheme-${location.pathname}-v2`;
-const ST_THEME_NAME = { light: "Light", dark: "Dark", auto: "System" };
-function streamlitTheme() {
-  try {
-    const name = JSON.parse(localStorage.getItem(ST_THEME_KEY));
-    return name === "Light" ? "light" : name === "Dark" ? "dark" : "auto";
-  } catch (e) { return "auto"; }
-}
-function streamlitIsDark() {
-  const app = document.querySelector(".stApp");
-  const rgb = app && getComputedStyle(app).backgroundColor.match(/\d+/g);
-  if (!rgb) return matchMedia("(prefers-color-scheme: dark)").matches;
-  const [r, g, b] = rgb.map(Number);
-  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
-}
-function applyTheme(mode, chosen = false) {
-  if (mode === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", mode);
-  root.querySelectorAll("[data-theme-set]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeSet === mode));
-  store.set("theme", mode);
-  if (!chosen) return;
-  try { localStorage.setItem(ST_THEME_KEY, JSON.stringify(ST_THEME_NAME[mode])); } catch (e) { return; }
-  // Streamlit widgets only change theme on load, so reload once when their colors differ.
-  const dark = mode === "dark" || mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches;
-  if (dark !== streamlitIsDark()) location.reload();
-}
-root.querySelectorAll("[data-theme-set]").forEach(b =>
-  listen(b, "click", () => applyTheme(b.dataset.themeSet, true)));
-applyTheme(streamlitTheme());
 
 // Count a number up from zero, keeping the vi-VN format and any sign or suffix around it.
 function countUp(el) {

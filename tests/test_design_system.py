@@ -3,11 +3,13 @@
 import re
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from bc02.dashboard import icons, theme
 from bc02.dashboard.app import DISCOURSE_PAGE, NAV_GROUPS, PAGE_SECTIONS, PAGES, WORKSPACE_PAGES
+from bc02.dashboard.charts import series_colors
 from bc02.dashboard.profile import PROFILE_PAGE
 from bc02.dashboard.workspace import SECTIONS, TREND_PAGE
 
@@ -25,8 +27,11 @@ def test_styles_embed_local_fonts_and_resolve_every_custom_property(monkeypatch,
     assert references <= definitions
     rendered = []
     monkeypatch.setattr(theme.st, "html", rendered.append)
+    monkeypatch.setattr(theme.st, "session_state", {})
     theme.apply_theme()
-    assert rendered == [styles]
+    assert rendered[0].startswith(styles)
+    assert ":root .stApp" in rendered[0].removeprefix(styles)
+    assert rendered[0].endswith("{ color-scheme: light; }</style>")
 
 
 @pytest.mark.parametrize(("mode", "prefix"), [("light", ""), ("dark", "dark-")])
@@ -44,6 +49,15 @@ def test_native_streamlit_palette_matches_the_shared_tokens(mode, prefix):
     assert len(set(chart_colors)) == 7
     with pytest.raises(ValueError, match="Unknown design color"):
         theme.design_color("missing")
+
+
+def test_chart_palette_follows_workspace_theme(monkeypatch):
+    session = {}
+    monkeypatch.setattr(theme.st, "session_state", session)
+    monkeypatch.setattr(theme.st, "context", SimpleNamespace(theme=SimpleNamespace(type="dark")))
+    for mode, prefix in ((None, ""), ("dark", "dark-"), ("light", ""), ("auto", "dark-")):
+        session["workspace_theme"] = mode
+        assert series_colors()[0] == theme.design_color(f"{prefix}chart-1")
 
 
 @pytest.mark.parametrize("prefix", ["", "dark-"])

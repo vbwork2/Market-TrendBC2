@@ -6,7 +6,7 @@ from datetime import date
 import altair as alt
 import streamlit as st
 
-from bc02.dashboard.theme import design_color
+from bc02.dashboard.theme import design_color, theme_prefix
 from bc02.pipeline.trends import week_range
 
 BAR_SIZE = 16
@@ -14,22 +14,15 @@ BAR_ROW = 30
 SERIES_SLOTS = 7
 
 
-def _prefix() -> str:
-    # Tests and bare runs have no browser theme; the light tokens are the default.
-    theme = getattr(st.context, "theme", None)
-    return "dark-" if getattr(theme, "type", None) == "dark" else ""
-
-
 def _ink() -> tuple[str, str]:
     """Return the text color and a recessive grid color for the active mode."""
-    prefix = _prefix()
-    text = design_color(f"{prefix}text")
+    text = design_color(f"{theme_prefix()}text")
     # Vega draws on a canvas, so the grid uses an 8-digit hex instead of color-mix().
     return text, f"{text}24"
 
 
 def series_colors() -> list[str]:
-    prefix = _prefix()
+    prefix = theme_prefix()
     return [design_color(f"{prefix}chart-{slot}") for slot in range(1, SERIES_SLOTS + 1)]
 
 
@@ -84,7 +77,7 @@ def scope_chart(counts: Mapping[str, int]) -> None:
         size=42,
         cornerRadiusTopLeft=4,
         cornerRadiusTopRight=4,
-        color=design_color(f"{_prefix()}primary"),
+        color=design_color(f"{theme_prefix()}primary"),
     )
     labels = base.mark_text(dy=-11, color=text, fontWeight=600).encode(text="Số tin:Q")
     st.altair_chart(_style((bars + labels).properties(height=245)), width="stretch", theme=None)

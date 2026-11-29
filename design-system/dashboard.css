@@ -1,4 +1,4 @@
-/* Workspace recipes resolve the shared palette against Streamlit's active theme. */
+/* Workspace recipes resolve the shared palette against the selected color scheme. */
 :root {
     --ui-background: light-dark(var(--color-background), var(--color-dark-background));
     --ui-surface: light-dark(var(--color-surface), var(--color-dark-surface));
@@ -1006,17 +1006,17 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
     padding: var(--space-2) var(--space-4); box-shadow: none;
     max-width: 100%; overflow-wrap: anywhere;
 }
-.stApp :is(button[data-testid$="Secondary"], .stLinkButton > a) {
+.stApp :is(button[data-testid$="secondary" i], .stLinkButton > a) {
     background: var(--ui-surface); border-color: var(--ui-control-border); color: var(--ui-text);
 }
-.stApp :is(button[data-testid$="Secondary"], .stLinkButton > a):hover:not(:disabled) {
+.stApp :is(button[data-testid$="secondary" i], .stLinkButton > a):hover:not(:disabled) {
     background: var(--ui-primary-soft); border-color: var(--ui-primary); color: var(--ui-primary);
 }
-.stApp button[data-testid$="Primary"]:not(:disabled),
+.stApp button[data-testid$="primary" i]:not(:disabled),
 .st-key-assistant-profile-form [data-baseweb="tag"] {
     background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-primary-foreground);
 }
-.stApp button[data-testid$="Primary"]:hover:not(:disabled) {
+.stApp button[data-testid$="primary" i]:hover:not(:disabled) {
     background: var(--ui-primary-hover); border-color: var(--ui-primary-hover);
 }
 .st-key-assistant-profile-form [data-baseweb="tag"] :is(span, svg) { color: inherit; }
@@ -1024,13 +1024,25 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
     outline: var(--rule-strong) solid var(--ui-focus) !important;
     outline-offset: var(--space-1);
 }
-[data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {
+:is([data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div,
+    [data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"]) {
     background: var(--ui-surface); color: var(--ui-text); border-radius: var(--radius-control);
     border: var(--border-width) solid var(--ui-border);
 }
 [data-baseweb="base-input"] { background: transparent; }
 [data-baseweb="input"]:focus-within, [data-baseweb="textarea"]:focus-within,
 [data-baseweb="select"] > div:focus-within { border-color: var(--ui-focus); }
+.stApp :is([data-testid="stWidgetLabel"], [data-testid="stText"], [data-testid="stTextInputField"],
+    [data-testid="stTextAreaField"], [data-testid="stExpander"] summary) {
+    color: var(--ui-text);
+}
+.stApp [data-testid="stCaptionContainer"] { color: var(--ui-text-muted); }
+.stApp .st-key-section-account-appearance button[role="radio"] {
+    background: var(--ui-surface); border-color: var(--ui-control-border); color: var(--ui-text);
+}
+.stApp .st-key-section-account-appearance button[aria-checked="true"] {
+    background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-primary-foreground);
+}
 [data-baseweb="input"], [data-baseweb="select"] > div { min-height: var(--control-height); }
 [data-baseweb="tab-list"] { border-bottom: var(--border-width) solid var(--ui-border); gap: var(--space-6); }
 [data-baseweb="tab"] { color: var(--ui-text); font-weight: var(--text-label--font-weight); }
@@ -2017,4 +2029,89 @@ h4 { font-size: var(--text-body-lg) !important; font-weight: var(--text-label--f
     .upd-hero-top { grid-template-columns: minmax(0, 1fr); }
     .upd-diff-box { grid-template-columns: minmax(0, 1fr); }
     .upd-diff-arrow { display: none; }
+}
+
+/* Keep the personal section styles inside its own Streamlit container. */
+.st-key-my-workspace { gap: var(--space-5); }
+.stApp .st-key-my-workspace :is([role="radiogroup"], [data-testid="stTabs"] [role="tablist"]) {
+    display: flex; flex-wrap: wrap; gap: var(--space-1);
+    width: fit-content; max-width: 100%; padding: var(--space-1);
+    border: var(--border-width) solid var(--ui-border);
+    border-radius: var(--radius-menu); background: var(--ui-card);
+}
+.stApp .st-key-my-workspace :is([role="radio"], [role="tab"]) {
+    min-height: var(--personal-control-height); padding-inline: var(--space-3);
+    border: 0; border-radius: var(--radius-control);
+    background: transparent; color: var(--ui-text);
+}
+.stApp .st-key-my-workspace :is([role="radio"], [role="tab"]):hover {
+    background: var(--upd-teal-soft);
+}
+.stApp .st-key-my-workspace :is([role="radio"][aria-checked="true"],
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"],
+    [data-testid="stBaseButton-primaryFormSubmit"], .st-key-updates-manage-profile button,
+    :is(.st-key-entity-picker, [class*="st-key-watch-answer-"]) button[data-testid="stBaseButton-primary"]:enabled) {
+    background: var(--personal-primary); color: var(--personal-on-primary);
+    border-color: var(--personal-primary); box-shadow: none;
+}
+.stApp .st-key-my-workspace .st-key-my-navigation [role="radiogroup"] {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%; max-width: var(--content-width); gap: var(--space-2);
+    padding: var(--space-2); border-radius: var(--radius-panel);
+}
+.stApp .st-key-my-workspace .st-key-my-navigation [role="radio"] {
+    justify-content: center; min-width: 0; min-height: calc(var(--personal-control-height) + var(--space-1));
+    text-align: center; white-space: normal;
+}
+.st-key-my-workspace :is([class*="st-key-section-"], .upd-hero) {
+    border-radius: var(--personal-panel-radius);
+}
+.st-key-my-workspace [data-testid="stVerticalBlock"].st-key-section-updates-hero {
+    padding: 0; background: transparent; box-shadow: none;
+}
+.st-key-my-workspace .upd-hero { padding: clamp(16px, 2.3vw, 28px); }
+.st-key-my-workspace .upd-kpi-lbl { font-size: var(--text-label); }
+.st-key-my-workspace .upd-kpi-val { font-size: clamp(24px, 2.5vw, 34px); }
+.st-key-my-workspace .upd-flow { margin: 0; }
+.st-key-my-workspace .upd-flow-step.current { border-color: var(--personal-primary); }
+.st-key-my-workspace .st-key-account-sidebar { gap: var(--space-4); }
+.st-key-my-workspace .st-key-section-account-information {
+    background: linear-gradient(140deg, var(--upd-teal-soft), transparent 60%), var(--ui-card);
+    border-color: var(--upd-teal-border);
+}
+.st-key-my-workspace .st-key-account-fields {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: var(--space-4);
+}
+.st-key-my-workspace .st-key-account-save {
+    padding-top: var(--space-3); border-top: var(--border-width) solid var(--ui-border);
+}
+.st-key-my-workspace .st-key-entity-picker {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end;
+    gap: var(--space-3);
+}
+.st-key-my-workspace .st-key-section-account-data details {
+    border-color: var(--ui-border); background: var(--ui-surface);
+}
+.st-key-my-workspace [class*="st-key-watch-item-"] {
+    padding: var(--space-3) var(--space-4); gap: var(--space-2);
+    border: var(--border-width) solid var(--ui-border);
+    border-radius: var(--radius-menu); background: var(--upd-surface-soft);
+}
+@media (min-width: 1100px) {
+    .st-key-my-workspace [data-testid="stVerticalBlock"].st-key-account-layout {
+        display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+        gap: var(--space-5); align-items: start;
+    }
+}
+@media (max-width: 760px) {
+    .st-key-my-workspace [data-testid="stVerticalBlock"][class*="st-key-section-"]:not(.st-key-section-updates-hero) {
+        padding: var(--space-4);
+    }
+}
+@media (max-width: 560px) {
+    .stApp .st-key-my-workspace .st-key-my-navigation [role="radiogroup"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .st-key-my-workspace .st-key-entity-picker { grid-template-columns: minmax(0, 1fr); }
 }

@@ -235,6 +235,24 @@ Lỗi còn lại và cách sửa thêm (chưa chạy thật):
   phúc lợi chung). Chúng lọt qua vì `filter_terms` ko có `출산`, vốn rất rộng trong tin Hàn. Muốn sửa
   phải đổi `filter_terms` hoặc prompt verifier, và cần người dùng duyệt.
 
+## Lỗi kiểm chứng Ở cữ và Dịch vụ thai sản trên AWS, 29/11/2026
+
+Lượt `ad96f6db` giữ Ở cữ với 11/60 lỗi (18,3%) và Dịch vụ thai sản với 9/40 lỗi (22,5%).
+Trình kiểm chứng bác 13 trong 20 tin lỗi. Audit ghi các trường hợp gộp nhiều chi tiết vào một
+đoạn trích, gán số liệu sai điều kiện và đánh giá phạm vi sai mức rubric. Một số phản hồi còn
+đòi ID đoạn trong bản nháp dù ứng dụng đã chuyển ID thành trích dẫn gốc. Lượt này có audit DB
+và chạy trước khi bật Langfuse trên AWS.
+
+Prompt `source-review-v17` gửi rubric, nguồn và bản nháp đã chuyển ID thành trích dẫn cho trình
+kiểm chứng. ID đoạn chỉ là định dạng đầu ra của trình kiểm chứng khi có bảng đoạn nguồn.
+Bản nháp và lần sửa ưu tiên claim ngắn, mỗi claim bám một đoạn, giữ số tiền và điều kiện theo nguồn.
+Trace `bc02.pipeline.enrichment_attempt` ghi scope, số lần thử và mã lỗi; nội dung nguồn, bản nháp
+và lý do tự do nằm ngoài trace. Gate tiếp tục dùng ngưỡng lỗi dưới 10% và tối thiểu 3 luồng nguồn.
+
+Lượt AWS `9c9aaf18` qua gate ở cả hai scope. Ở cữ có 57 tin, lỗi 2/59 (3,4%). Dịch vụ thai sản
+có 37 tin, lỗi 2/39 (5,1%). Cả hai có 4/4 luồng và 100% tin có link nguồn. Langfuse ghi nhận
+111 lần thử bản nháp, gồm cả lần sửa. Kênh báo cáo dùng bản ghi outbox của tuần 23/11.
+
 ## Việc còn thiếu
 
 | Ưu tiên | Việc | Ai quyết |

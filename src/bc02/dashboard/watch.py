@@ -35,30 +35,34 @@ def render_watches(
             return
         versions: dict[tuple[str, ...], Row] = {story_version(row): row for row in rows}
         for item in items:
-            st.text(item.question)
-            with st.container(horizontal=True):
-                if item.status == "answered" and item.answer:
-                    with st.popover("Xem câu trả lời", key=f"watch-answer-{item.id}"):
-                        answer_text = item.answer["text"]
-                        st.markdown(answer_text)
-                        render_sources(item.answer.get("sources", []), versions)
-                        if NOTICE not in answer_text:
-                            st.caption(NOTICE)
-                    st.button(
-                        "Hỏi tiếp",
-                        key=f"watch-follow-{item.id}",
-                        on_click=follow_up,
-                        args=(item.context, item.question, navigate),
-                    )
-                else:
+            with st.container(key=f"watch-item-{item.id}"):
+                st.text(item.question)
+                answer = item.answer if item.status == "answered" else None
+                if not answer:
                     weeks = item.context.get("checked_weeks", checked_runs(item))
                     st.caption(f"Đang chờ · Đã kiểm tra {len(weeks)} kỳ")
-                st.button(
-                    "Bỏ theo dõi",
-                    key=f"watch-remove-{item.id}",
-                    on_click=unwatch,
-                    args=(engine, user, item.id),
-                )
+                with st.container(horizontal=True, horizontal_alignment="right"):
+                    if answer:
+                        with st.popover(
+                            "Xem câu trả lời", type="primary", key=f"watch-answer-{item.id}"
+                        ):
+                            answer_text = answer["text"]
+                            st.markdown(answer_text)
+                            render_sources(answer.get("sources", []), versions)
+                            if NOTICE not in answer_text:
+                                st.caption(NOTICE)
+                        st.button(
+                            "Hỏi tiếp",
+                            key=f"watch-follow-{item.id}",
+                            on_click=follow_up,
+                            args=(item.context, item.question, navigate),
+                        )
+                    st.button(
+                        "Bỏ theo dõi",
+                        key=f"watch-remove-{item.id}",
+                        on_click=unwatch,
+                        args=(engine, user, item.id),
+                    )
 
 
 def render_market_operations(engine: Engine, config: Configuration) -> None:

@@ -315,6 +315,43 @@ def test_increasing_batch_budget_preserves_verified_cache(engine):
         assert run.metrics["llm_attempts"] == 3 * SCOPES
 
 
+def test_processing_retries_imported_publication_evidence_without_reembedding(engine):
+    seed(engine)
+    original_run = process(engine)
+    published_evidence = {"verified": True, "claims": [], "facts": []}
+    with Session(engine) as session:
+        scope = session.scalars(select(Domain.id).order_by(Domain.id)).first()
+        imported = list(
+            session.scalars(
+                select(EnrichmentRun).where(
+                    EnrichmentRun.run_id == original_run,
+                    EnrichmentRun.domain_id == scope,
+                    EnrichmentRun.valid.is_(True),
+                )
+            )
+        )
+        assert len(imported) == 4
+        for row in imported:
+            row.result = {
+                "input_signature": row.result["input_signature"],
+                "output": published_evidence,
+            }
+        ids = [row.id for row in imported]
+        session.commit()
+
+    retry = process(engine)
+    with Session(engine) as session:
+        result = session.get(CrawlRun, retry)
+        assert result.metrics["publication"][scope] is True
+        assert result.metrics["llm_attempts"] == 4
+        assert result.metrics["reused_articles"] == 4
+        assert result.metrics["articles"] == 0
+        assert all(
+            session.get(EnrichmentRun, row_id).result["output"] == published_evidence
+            for row_id in ids
+        )
+
+
 def test_processing_lock_and_expired_lease_block_work(engine):
     seed(engine)
     with job_lock(engine, "processing", timedelta(minutes=10)):

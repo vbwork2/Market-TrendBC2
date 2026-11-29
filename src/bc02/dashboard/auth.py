@@ -100,6 +100,29 @@ def authenticated_user() -> str:
     return user if user in ACCOUNTS else ""
 
 
+def submit_login(engine: Callable[[], Engine]) -> None:
+    account = st.session_state.get("login-account")
+    password = st.session_state.get("login-password", "")
+    # Clear the password before rendering again, while keeping the selected account.
+    st.session_state["login-password"] = ""
+    if account not in ACCOUNTS or not password:
+        st.session_state["login-error"] = "Chọn tài khoản và nhập mật khẩu."
+        return
+    try:
+        encoded = read_password_hash(engine(), account)
+    except (OSError, ValueError, SQLAlchemyError):
+        st.session_state["login-error"] = (
+            "Hiện chưa thể kết nối dữ liệu đăng nhập. Vui lòng thử lại sau."
+        )
+        return
+    if not verify_password(password, encoded):
+        st.session_state["login-error"] = "Tài khoản hoặc mật khẩu không đúng."
+        return
+    st.session_state["authenticated_user"] = account
+    if st.query_params.get("view") == "login":
+        del st.query_params["view"]
+
+
 def require_login(engine: Callable[[], Engine]) -> str:
     """Render the login page and stop normal dashboard rendering until authentication succeeds."""
     if user := authenticated_user():
@@ -126,41 +149,31 @@ def require_login(engine: Callable[[], Engine]) -> str:
             st.html('<a class="login-back" href="?" target="_self">Về trang giới thiệu</a>')
             st.title("Đăng nhập", anchor=False)
             st.html("<p>Dùng tài khoản nội bộ được cấp để truy cập workspace BC02.</p>")
-            with st.form("login-form", border=False, clear_on_submit=True):
-                account = st.selectbox(
+            with st.form("login-form", border=False):
+                st.selectbox(
                     "Tài khoản",
                     ACCOUNTS,
                     index=None,
                     placeholder="Chọn tài khoản",
                     key="login-account",
                 )
-                password = st.text_input(
+                st.text_input(
                     "Mật khẩu",
                     type="password",
                     autocomplete="current-password",
                     max_chars=MAX_PASSWORD_LENGTH,
                     key="login-password",
                 )
-                submitted = st.form_submit_button(
-                    "Đăng nhập", type="primary", width="stretch", key="login-submit"
+                st.form_submit_button(
+                    "Đăng nhập",
+                    type="primary",
+                    width="stretch",
+                    key="login-submit",
+                    on_click=submit_login,
+                    args=(engine,),
                 )
-            if submitted:
-                try:
-                    encoded = (
-                        read_password_hash(engine(), account)
-                        if account is not None and account in ACCOUNTS
-                        else ""
-                    )
-                except (OSError, ValueError, SQLAlchemyError):
-                    st.error("Hiện chưa thể kết nối dữ liệu đăng nhập. Vui lòng thử lại sau.")
-                    return ""
-                if account is None or not verify_password(password, encoded):
-                    st.error("Tài khoản hoặc mật khẩu không đúng.")
-                    return ""
-                st.session_state["authenticated_user"] = account
-                if st.query_params.get("view") == "login":
-                    del st.query_params["view"]
-                st.rerun()
+            if error := st.session_state.pop("login-error", None):
+                st.error(error)
     return ""
 
 

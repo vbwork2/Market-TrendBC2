@@ -62,8 +62,14 @@ def cached_enrichment(
         .order_by(EnrichmentRun.id)
     )
     for row in rows:
-        if row.result.get("input_signature") == signature:
-            return row
+        if row.result.get("input_signature") != signature:
+            continue
+        try:
+            cached_output(row)
+        except (KeyError, ValueError):
+            # Imported publication evidence can lack the full payload required for reuse.
+            continue
+        return row
     return None
 
 

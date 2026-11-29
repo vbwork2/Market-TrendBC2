@@ -22,7 +22,26 @@
 
 ---
 
-## Slide 1 — Trang bìa: BC02 Market Trends
+## Bản đồ Hành trình Xây dựng Sản phẩm (7 Chặng · 27 Slide · Bước 0 → Bước 21)
+
+> Toàn bộ bài thuyết trình được kể theo **trình tự xây dựng một sản phẩm AI từ con số 0 đến khi chạy thật và nghiệm thu** — mỗi chặng kế tiếp sinh ra để giải quyết bài toán mà chặng trước đặt ra.
+
+| Chặng & Câu hỏi cốt lõi | Bước thực hiện | Slide | Nội dung chuyển giao sang chặng tiếp theo |
+| :--- | :--- | :--- | :--- |
+| **Chặng 1 · Khởi điểm**<br/>*Giải bài toán gì & bằng kiến trúc nào?* | Bước 0 → Bước 2 | `1–4` | Bài toán đa ngôn ngữ + Khung kiến trúc 4 tầng an toàn |
+| **Chặng 2 · Nền móng Dữ liệu**<br/>*Lấy tin hợp chuẩn & kho thật ra sao?* | Bước 3 → Bước 4 | `5–8` | Cổng thu thập an toàn + Phát hiện EDA *(tỷ lệ nhiễu, lệch độ dài CJK/VI, mất cân đối nguồn)* |
+| **Chặng 3 · Phễu Lọc Sơ cấp**<br/>*Chặn rác 0 USD & chuẩn hóa đầu vào AI?* | Bước 5 → Bước 7 | `9–11` | Phễu 7 cổng + Lọc ngữ cảnh/gom cụm đa ngôn ngữ + Đóng gói bảng đoạn công bằng |
+| **Chặng 4 · Lõi Trí tuệ AI**<br/>*AI lọc, trích xuất, kiểm toán & xuất bản ra sao?* | Bước 8 → Bước 10B | `12–15` | Cây chấm điểm qua lọc + Hợp đồng AI 4 bước + Kiểm toán 2 lớp + Publish Gate ra Snapshot |
+| **Chặng 5 · Trợ lý RAG & Cá nhân hóa**<br/>*Người dùng cuối hỏi đáp không ảo giác thế nào?* | Bước 11 → Bước 12B | `16–18` | RAG thuần đọc trên Snapshot + Chatbot 4 lượt AI + Tham số runtime & ma trận tính năng |
+| **Chặng 6 · Kiểm chứng & Tối ưu**<br/>*Số liệu thật chứng minh & A/B chọn gì?* | Bước 13 → Bước 18 | `19–24` | Thực nghiệm E5 Ranking + Chứng thực pipeline + Golden/kho thật + Quyết định A/B + Cache 0s |
+| **Chặng 7 · Về Đích**<br/>*Sản phẩm hoàn thiện & cần gì để Go-Live?* | Bước 19 → Bước 21 | `25–27` | Bản đồ 4 phân hệ + Demo Desktop dữ liệu thật 26/11 + 4 bước Go-Live |
+
+---
+
+# Chặng 1 — Khởi điểm: Từ Bài toán Nghiệp vụ đến Kiến trúc Nền tảng (Slide 1–4)
+> **Mạch dẫn Chặng 1:** Mọi sản phẩm đều bắt đầu từ nỗi đau của người dùng và các giới hạn không được phép vi phạm; từ **Bước 0** (bài toán) suy ra **Bước 1** (nguyên tắc thiết kế giải pháp) rồi **Bước 2** (kiến trúc kỹ thuật 4 tầng).
+
+## Slide 1 — Trang bìa: Hành trình Xây dựng Hệ thống BC02 Market Trends
 - **Thông điệp chính (Key Takeaway):** Hệ thống AI tự động thu thập, xác thực và hỏi đáp xu hướng thị trường mẹ & bé đa ngôn ngữ.
 - **Gợi ý bố cục HTML:** Slide bìa toàn màn hình · Trái: Tiêu đề lớn + 4 phạm vi + tagline · Phải: 4 thẻ thông số cốt lõi.
 
@@ -44,7 +63,7 @@
 
 ---
 
-## Slide 2 — Bài toán Nghiệp vụ & Thách thức Kỹ thuật
+## Slide 2 — Bước 0 · Bài toán Nghiệp vụ & Thách thức Kỹ thuật
 - **Thông điệp chính (Key Takeaway):** Theo dõi thủ công đa ngôn ngữ vừa chậm, vừa dễ sót xu hướng và gặp rủi ro tin kém tin cậy.
 - **Gợi ý bố cục HTML:** 2 cột 55/45 · Trái: Sơ đồ Mermaid AS-IS vs Nút thắt · Phải: 3 thẻ thách thức.
 
@@ -67,10 +86,11 @@ flowchart LR
 ### Ghi chú diễn giả (Speaker Notes)
 - Theo **BRD AI-RPT-BC02 v1.1** (20/10/2026), quy trình cũ hoàn toàn thủ công: khi có nhu cầu mới tự tìm kiếm, đọc, dịch và tổng hợp theo kinh nghiệm cá nhân.
 - Thách thức kỹ thuật lớn nhất không phải là "gọi LLM tóm tắt", mà là **kiểm soát sai số đa ngôn ngữ** (ví dụ `350만원` bị dịch nhầm thành `350 triệu won` thay vì `3,5 triệu won`), phân biệt **tin thị trường thật** với bài hỏi đáp/quảng cáo trá hình, và đảm bảo **an toàn pháp lý** (chỉ thu văn bản công khai, không tư vấn y khoa hay chiến lược).
+- **Mở sang Bước 1 (`Slide 3`):** Từ 3 thách thức này, yêu cầu đặt ra cho thiết kế giải pháp là phải vừa tự động hóa trên kho tin đa ngôn ngữ, vừa dựng hàng rào chống ảo giác và bảo vệ tuân thủ ngay từ kiến trúc gốc.
 
 ---
 
-## Slide 3 — Giải pháp Tổng thể BC02
+## Slide 3 — Bước 1 · Giải pháp Tổng thể BC02
 - **Thông điệp chính (Key Takeaway):** Một nguồn sự thật duy nhất đã qua Publish Gate phục vụ đồng thời Dashboard, Báo cáo tuần và Chatbot.
 - **Gợi ý bố cục HTML:** Sơ đồ khối 3 tầng chiếm 65% phía trên · 4 thẻ nguyên tắc bất biến nằm ngang phía dưới.
 
@@ -100,7 +120,7 @@ flowchart LR
 
 ---
 
-## Slide 4 — Pipeline Hệ thống Tổng thể & Kiến trúc Công nghệ
+## Slide 4 — Bước 2 · Pipeline Hệ thống Tổng thể & Kiến trúc Công nghệ
 - **Thông điệp chính (Key Takeaway):** Tách biệt thu thập 2 giờ/lần với xử lý tuần có kiểm soát ngân sách, chạy trên Docker & PostgreSQL/pgvector.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ Mermaid E2E 4 pha · Dưới: 5 thẻ Stack công nghệ gọn.
 
@@ -131,7 +151,10 @@ flowchart LR
 
 ---
 
-## Slide 5 — Diễn giải Bước 1: Thu thập Dữ liệu & Cổng Chính sách An toàn
+# Chặng 2 — Nền móng Dữ liệu: Thu thập An toàn & Khám phá Thực tế (Slide 5–8)
+> **Mạch dẫn Chặng 2:** Có bản thiết kế 4 tầng ở Chặng 1, bước triển khai đầu tiên (**Bước 3**) là mở **Cổng 1** thu thập văn bản an toàn từ mạng công khai, sau đó dùng **Bước 4 (EDA)** đo đạc kho dữ liệu thô thực tế — chính các nút thắt nhiễu, độ dài CJK/Việt và phân tán nguồn ở đây quyết định toàn bộ thiết kế phễu lọc 7 cổng ở Chặng 3.
+
+## Slide 5 — Bước 3 · Thu thập Dữ liệu Đa luồng & Cổng Chính sách An toàn (Cổng 1)
 - **Thông điệp chính (Key Takeaway):** Thu thập đa luồng kiểm soát an toàn mạng bằng phòng chống SSRF 2 tầng, tuân thủ `robots.txt` đóng khi lỗi (*fail-closed*) và trích xuất văn bản công khai chuẩn hoá.
 - **Gợi ý bố cục HTML:** Trên (55%): Sơ đồ phương pháp Thu thập & Kiểm soát an toàn · Dưới (45%): Bảng 4 đầu nối nguồn & hướng giải quyết kỹ thuật.
 
@@ -159,7 +182,7 @@ flowchart TD
 
 ---
 
-## Slide 6 — EDA Dữ liệu (1/3): Phễu Dữ liệu, Chất lượng Metadata & Hiệu suất Nguồn
+## Slide 6 — Bước 4 · EDA Dữ liệu (1/3): Phễu Dữ liệu, Chất lượng Metadata & Hiệu suất Nguồn
 - **Thông điệp chính (Key Takeaway):** Phễu lọc loại 87% URL/văn bản nhiễu trước AI; Baby News Sitemap, Mamari QA và Bing News đóng góp sản lượng bài hợp lệ cao nhất.
 - **Gợi ý bố cục HTML:** 2 biểu đồ thực nghiệm xuất từ [bc02_eda_analysis.ipynb](bc02_eda_analysis.ipynb) đặt song song + 2 ý tóm tắt chất lượng metadata.
 
@@ -180,7 +203,7 @@ flowchart TD
 
 ---
 
-## Slide 7 — EDA Dữ liệu (2/3): Độ dài Đa ngôn ngữ & Phân bố Thị trường – Scope – Chiều
+## Slide 7 — Bước 4 · EDA Dữ liệu (2/3): Độ dài Đa ngôn ngữ & Phân bố Thị trường – Scope – Chiều
 - **Thông điệp chính (Key Takeaway):** Khác biệt độ dài CJK gấp 4–20 lần Latin đòi hỏi chia chunk riêng; snapshot hiện hành tập trung mạnh vào Nhật–Hàn (79,3%).
 - **Gợi ý bố cục HTML:** 2 biểu đồ EDA thực nghiệm đặt song song/trên dưới + 2 phát hiện hành động cốt lõi.
 
@@ -205,7 +228,7 @@ flowchart TD
 
 ---
 
-## Slide 8 — EDA Dữ liệu (3/3): Mức Bằng chứng, Nguồn Độc lập & Diễn biến 9 Tuần
+## Slide 8 — Bước 4 · EDA Dữ liệu (3/3): Mức Bằng chứng, Nguồn Độc lập & Diễn biến 9 Tuần
 - **Thông điệp chính (Key Takeaway):** `94,8%` tin chỉ có 1 nguồn độc lập; sản lượng tuần tăng mạnh theo đợt mở nguồn (`22 → 167`) là lý do phải đo xu hướng bằng tỷ trọng (`%`).
 - **Gợi ý bố cục HTML:** 2 biểu đồ EDA thực nghiệm đặt song song/trên dưới + 2 kết luận kỹ thuật trọng tâm.
 
@@ -225,7 +248,10 @@ flowchart TD
 
 ---
 
-## Slide 9 — Toàn cảnh Lọc Dữ liệu 7 Cổng & Phân vai Phương pháp (Quy tắc vs AI)
+# Chặng 3 — Sàng lọc Sơ cấp: Phễu Lọc Phân tầng & Chuẩn hóa Đầu vào AI (Slide 9–11)
+> **Mạch dẫn Chặng 3:** Dữ liệu thô sau Chặng 2 có tỷ lệ loại bỏ lớn, nhiều tin lặp từ nhiều báo và chênh lệch độ dài tới `~3×` giữa văn bản tiếng Việt và tiếng Trung/Nhật/Hàn. Chặng 3 xây **phễu lọc quy tắc `0 USD`** (**Bước 5–6**) và **bộ chuẩn hóa đoạn đầu vào công bằng** (**Bước 7**) trước khi đưa sang lõi AI ở Chặng 4.
+
+## Slide 9 — Bước 5 · Toàn cảnh Lọc Dữ liệu 7 Cổng & Phân vai Phương pháp (Quy tắc vs AI)
 - **Thông điệp chính (Key Takeaway):** Kết hợp phương pháp Quy tắc Tất định (chặn nhiễu, khóa cấu trúc, hậu kiểm) với AI (chỉ dùng ở bước hiểu ngữ nghĩa) giúp tối ưu chi phí và kiểm soát chặt chất lượng xuất bản.
 - **Gợi ý bố cục HTML:** Trái (52%): Sơ đồ dọc 7 cổng gắn nhãn `[Quy tắc]` / `[AI]` · Phải (48%): Bảng Phân vai Phương pháp kỹ thuật theo từng giai đoạn.
 
@@ -260,7 +286,7 @@ flowchart TD
 
 ---
 
-## Slide 10 — Chi tiết Cổng 2 & 3: Lọc Đồng đoạn Ngữ cảnh & Gộp Cụm Sự kiện
+## Slide 10 — Bước 6 · Cổng 2 & 3: Lọc Đồng đoạn Ngữ cảnh & Gộp Cụm Sự kiện Đa ngôn ngữ
 - **Thông điệp chính (Key Takeaway):** Áp dụng khớp đồng xuất hiện trong cùng một đoạn văn (*Same-Paragraph Co-occurrence*) không phá hủy dữ liệu, sau đó gộp sự kiện bằng Vector dày đặc + Shingle 5 ký tự.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ rẽ nhánh phương pháp lọc & gộp cụm · Dưới: Bảng 4 nhóm từ vựng tín hiệu thị trường.
 
@@ -299,7 +325,7 @@ flowchart TD
 
 ---
 
-## Slide 11 — Tiền xử lý Dữ liệu Thô & Đóng gói Đầu vào AI (Raw → Prompt)
+## Slide 11 — Bước 7 · Tiền xử lý Dữ liệu Thô & Đóng gói Đầu vào AI (Raw → Prompt)
 - **Thông điệp chính (Key Takeaway):** Không đưa bài thô trực tiếp vào LLM: mọi ứng viên đều qua **Content-Addressed Caching (`SHA-256`)**, lập lịch bảo toàn độ phủ luồng, chia ngân sách ngữ cảnh và phân đoạn định danh vị trí.
 - **Gợi ý bố cục HTML:** Trên (54%): Sơ đồ `flowchart LR` biến đổi từ Ứng viên thô → Đầu vào đóng kín cho AI · Dưới (46%): Bảng 4 phương pháp tiền xử lý dữ liệu trước LLM.
 
@@ -331,7 +357,10 @@ flowchart LR
 
 ---
 
-## Slide 12 — Đường đi Quyết định: Khi nào 1 Bản tin Qua Lọc & Được Chấm điểm Xếp hạng?
+# Chặng 4 — Lõi Trí tuệ AI: Chấm điểm, Trích xuất, Kiểm toán & Xuất bản (Slide 12–15)
+> **Mạch dẫn Chặng 4:** Sau khi dữ liệu thô được lọc sạch và chia đoạn công bằng ở Chặng 3, Chặng 4 giải thích trọn vẹn **lõi trí tuệ AI**: quy tắc quyết định bài nào được chấm điểm xếp hạng (**Bước 8**), đặc tả từng bước AI làm việc và kiểm toán 2 lớp (**Bước 9**), đến Cổng Xuất bản trước khi sang Trợ lý RAG (**Bước 10–10B**).
+
+## Slide 12 — Bước 8 · Đường đi Quyết định: Khi nào 1 Bản tin Qua Lọc & Được Chấm điểm Xếp hạng?
 - **Thông điệp chính (Key Takeaway):** Một bản tin phải qua 3 tầng gạn lọc liên tiếp (Lọc đồng đoạn → Sàng lọc sớm AI Triage → Kiểm toán 2 lớp & `Grade ≥ 1`) mới được tính điểm xếp hạng $D$, và cần `Grade ≥ 2` để vào Top 10.
 - **Gợi ý bố cục HTML:** Trên (54%): Sơ đồ cây quyết định `flowchart TD` 4 nấc cho 1 bản tin · Dưới (46%): Bảng thang điểm Rubric `0–3` và kết quả đầu ra ở từng mức.
 
@@ -368,9 +397,9 @@ flowchart TD
 
 ---
 
-## Slide 13 — Chi tiết Cổng 4 & 5: Phương pháp Trích xuất & Kiểm toán Bản tin 2 lớp
-- **Thông điệp chính (Key Takeaway):** Tách biệt tác nhân sinh nội dung (*Generator*) với tác nhân kiểm toán (*Independent Verifier*) và kẹp cả hai bằng hậu kiểm quy tắc tất định + Strict JSON Schema để triệt tiêu ảo giác.
-- **Gợi ý bố cục HTML:** Trên (52%): Sơ đồ vòng lặp Cổng 4 & 5 (`Triage → Extract → Kiểm toán Lớp 1 → Verifier Lớp 2 → Sửa ≤ 1 → Bản đồ truy vết SHA-256`) · Dưới (48%): Bảng 4 phương pháp kiểm soát AI.
+## Slide 13 — Bước 9 · Đặc tả Vận hành AI Trích xuất & Kiểm toán Bản tin 2 Lớp (Cổng 4 & 5)
+- **Thông điệp chính (Key Takeaway):** Quy định rõ từng bước AI làm việc (*Nhúng → Sàng lọc → Trích xuất ép Schema → Kiểm toán 2 lớp & Tự sửa*) với đầu vào cách ly, tắt công cụ ngoài và hợp đồng JSON chặt để triệt tiêu ảo giác.
+- **Gợi ý bố cục HTML:** Trên (44%): Sơ đồ vòng lặp Cổng 4 & 5 (`Triage → Extract → Kiểm toán Lớp 1 → Verifier Lớp 2 → Tự sửa ≤ 1 → Bản đồ SHA-256`) · Dưới (56%): Bảng Đặc tả Hợp đồng AI 4 bước (`Input Spec | AI làm gì & Quy tắc | Output Contract`).
 
 ### Nội dung hiển thị trên slide
 
@@ -388,23 +417,21 @@ flowchart LR
     R -->|"Vẫn lỗi"| HOLD["Giữ tin (Không xuất bản) · Lưu nhật ký lỗi"]
 ```
 
-| Lớp phương pháp AI & Kiểm toán | Hướng giải quyết & Cơ chế chống lỗi |
-| :--- | :--- |
-| **Cổng 4A · Sàng lọc ngữ nghĩa an toàn (*Fail-Safe Triage*)** | Đọc nhanh phần đầu theo Rubric `0–3`; phân vân `0/1` chọn `1`; lỗi kỹ thuật tự đẩy sang trích xuất đầy đủ để không sót tin. |
-| **Cổng 4B · Ép lược đồ JSON động (*Dynamic Constrained Schema*)** | Bọc nguồn web tách khỏi chỉ dẫn, vô hiệu hóa tool ngoài; tự động dựng danh sách giá trị hợp lệ (`enum`) cho lĩnh vực/chủ đề/URL & regex mã đoạn `sX.pY`. |
-| **Cổng 5A · Kiểm toán quy tắc tất định (*Deterministic Rule Audit*)** | Giải mã ID về nguyên văn, kiểm phủ `100%` câu tóm tắt bằng nhận định gốc, kiểm tỷ lệ chữ ngoại ngữ, kiểm mâu thuẫn `≥ 2` URL & **bắt lỗi dịch đơn vị Đông Á `만/万/억/亿`**. |
-| **Cổng 5B · Kiểm toán AI độc lập & Tự sửa giới hạn (*Independent Verifier*)** | Lượt gọi mô hình kiểm toán tách biệt chấm từng nhận định theo **7 nhãn lỗi** (*đạt, thực thể, số, ngày, nguồn gán, suy diễn, tư vấn*); kiểm ngược tính hợp lệ của Verifier & cho phép sửa tối đa `1` lần. |
+| Tầng / Lượt AI | Đầu vào (*Input Spec*) | AI đang làm gì & Quy tắc bắt buộc | Đầu ra Schema (*Output Contract*) & Cổng lỗi |
+| :--- | :--- | :--- | :--- |
+| **Bước AI 1 · Nhúng Ngữ nghĩa (`BAAI/bge-m3` tự host)** | Tối đa `8.000` ký tự văn bản ứng viên đã vượt qua lọc đồng đoạn (`0%` AI). | Chuyển văn bản `5` ngôn ngữ sang không gian vector chung để gộp các bài khác báo/khác ngôn ngữ nói cùng một sự kiện (`cosine` lớn nhất `≥ 0,88` trong `30` ngày) và phục vụ đa dạng hóa MMR. | Vector `1.024` chiều cố định; kiểm tra đúng số chiều, chạy hoàn toàn cục bộ trên CPU, không gửi toàn văn kho thô ra API ngoài. |
+| **Bước AI 2 · Sàng lọc Sớm (*AI Triage*, `gpt-5.4-mini`)** | `6.000` ký tự đầu của bài chính + tên lĩnh vực + thang chấm Rubric `0–3` (cách ly dữ liệu, tắt công cụ). | Đọc ngữ cảnh để chặn sớm bài dùng đúng từ khóa nhưng lạc chủ đề thị trường; chỉ chấm `0` khi chắc chắn không liên quan; phân vân `0/1` bắt buộc chọn `1` để tránh bỏ sót. | JSON `{điểm liên quan (0–3), lý do 1 câu}` (`≤ 300` token). Điểm `0` dừng sớm (`0` gọi trích xuất, không tính lỗi cổng); lỗi kỹ thuật đẩy sang trích xuất (*fail-safe*). |
+| **Bước AI 3 · Trích xuất Cấu trúc (*AI Extract*, `gpt-5.4-mini`)** | Cụm `≤ 3` bài (`s0` dài nhất + `s1, s2`) chia đều quỹ `24.000` ký tự thành bảng đoạn `240` ký tự mã `sX.pY` + Rubric + thuật ngữ chuẩn + nhắc tiếng Việt cuối khối. | Tóm tắt tiếng Việt `≤ 3` câu + tiêu đề chuẩn thuật ngữ; chọn `1` chiều chính, `0–3` chủ đề, quốc gia thị trường, chấm lại `0–3`; trích `7` loại số liệu, thông số, nổi bật khách hàng (ẩn danh); chỉ ra mâu thuẫn `≥ 2` nguồn; gắn cờ quảng cáo trá hình/kiêng cữ; tách tóm tắt thành nhận định nguyên tử, mỗi nhận định đúng `1` mã đoạn. | JSON Schema động khóa cứng danh mục (`enum` chiều/chủ đề/cờ/URL đầu vào/URL seeding) + regex mã đoạn (`≤ 2.500` token, tắt tool); thiếu dữ kiện ghi `[Chưa có thông tin]` + cờ kiểm tra. |
+| **Bước AI 4 · Kiểm toán Độc lập & Dịch Hiển thị (`Verifier` + `Gemini`)** | Verifier nhận toàn văn bảng đoạn gốc + bản nháp đã giải mã nguyên văn trích dẫn; mô hình dịch (`Gemini`) nhận lô `≤ 20` chuỗi ngoại ngữ còn sót + từ điển thuật ngữ. | **Verifier độc lập** đối chiếu tính nhất quán nguồn cho từng nhận định `0..N-1` theo **7 nhãn lỗi** (*đạt, thực thể, số, ngày, nguồn gán, suy diễn, tư vấn*). **Dịch hiển thị** chỉ chạy sau Cổng Xuất bản để chuyển chữ ngoại văn sang tiếng Việt mà không sửa Snapshot gốc. | Verifier xuất JSON `{đạt tổng thể, lý do, mã đoạn chứng cứ, bảng chấm từng nhận định}`; hệ thống kiểm ngược chứng cứ của Verifier, gom lỗi cho **tự sửa `≤ 1` lần**, trượt tiếp thì **giữ tin**. Bản dịch trượt hậu kiểm giữ nhãn chờ bản dịch. |
 
 ### Ghi chú diễn giả (Speaker Notes)
-- **Cách ly ngữ cảnh & Chống tiêm lệnh (*Prompt-Injection Isolation*):** Văn bản web được thoát ký tự thẻ đánh dấu, bọc riêng khỏi chỉ dẫn hệ thống, đồng thời chèn lời nhắc viết tiếng Việt ở cuối khối dữ liệu (khắc phục hiện tượng mô hình sao chép chữ Hàn/Nhật/Trung). Toàn bộ khâu xử lý tin tắt hoàn toàn quyền gọi công cụ ngoài và kiểm soát hạn mức chi phí theo byte trước mỗi lượt gọi.
-- **Kiến trúc Kiểm toán 2 lớp (*2-Stage Claim Verification*):**
-  1. **Lớp 1 (Quy tắc tất định):** Chặn nhanh lỗi cấu trúc, lỗi dịch sai bậc `10.000` (`만/万/萬` hay bị dịch nhầm thành `triệu`) và `100 triệu` (`억/亿/億` hay bị dịch nhầm thành `tỷ`), bắt buộc từng câu tóm tắt phải ánh xạ 1-1 tới nhận định (`claim`) có ID đoạn trích tồn tại.
-  2. **Lớp 2 (AI Kiểm toán độc lập — *Independent LLM Verifier*):** Cho phép cấu hình mô hình kiểm chứng riêng biệt, đánh giá từng nhận định từ `0` đến `N-1` theo 7 nhãn lỗi; ngay cả đầu ra của Verifier cũng bị hệ thống **kiểm tra ngược** xem đoạn trích có thực sự nằm trong bài gốc và đã chấm đủ mọi nhận định hay chưa.
-- **Tự sửa có giới hạn (*Bounded Self-Correction*) & Truy vết mã hóa (*Cryptographic Provenance*):** Mọi lỗi ở hai lớp được gom vào một lần phản hồi để AI viết lại tối đa `1` lần; trượt tiếp sẽ giữ lại tin để cộng vào ngưỡng `< 10%` của Cổng Xuất bản. Tin đạt chuẩn được lập **bản đồ vị trí byte + mã băm `SHA-256`** cho từng đoạn trích, đối chiếu từ điển thuật ngữ ở tiêu đề và kiểm soát số liệu thiếu chữ số gốc. *(Số liệu giảm lỗi thực tế từ v9 đến v16 xem tại Slide 20).*
+- **Vì sao tách AI Pipeline thành các bước độc lập (*Triage → Extract → Verifier*) và cách ly ngữ cảnh?** Một prompt gộp duy nhất dễ khiến mô hình vừa bịa dữ kiện vừa tự chấm "đạt". Do đó văn bản web luôn được thoát ký tự thẻ đánh dấu, bọc riêng khỏi chỉ dẫn hệ thống, tắt toàn bộ công cụ ngoài (`tools` rỗng), kiểm soát chi phí theo byte trước khi gọi và chèn lời nhắc tiếng Việt cuối khối dữ liệu để chống sót chữ CJK. Tách **Triage** (`≤ 300` token) loại rẻ tin lạc đề; tách **Extract** khóa chặt `enum` danh mục/URL ngay trong JSON Schema; tách **Verifier** giúp kiểm chéo khách quan từng nhận định nguyên tử.
+- **Quy chuẩn trích xuất `7` nhóm số liệu & `5` loại lý do kiểm tra:** Mô hình trích xuất phân loại số liệu vào `7` nhóm (*giá cả, công suất/quy mô, nhu cầu, gọi vốn, chính sách/trợ cấp, gói dịch vụ, công nghệ*), giữ riêng phần nổi bật ẩn danh của khách hàng và chỉ ghi mâu thuẫn khi có `≥ 2` URL đầu vào khác nhau. Đồng thời tách biệt nhóm nghi ngờ độ liên quan/loại bài (chỉ hạ điểm, không bật cờ giả `Cần kiểm tra`) khỏi nhóm *thiếu dữ kiện, mâu thuẫn liên nguồn, nguồn chưa đáng tin cậy, số liệu nguồn tự ghi chưa kiểm chứng*.
+- **Kiểm toán 2 lớp, Tự sửa `≤ 1` lần & Bản đồ truy vết `SHA-256`:** **Lớp 1 (Quy tắc tất định)** chặn nhanh lỗi cấu trúc và lỗi dịch sai bậc `10.000` (`만/万/萬` vs `triệu`) / `100 triệu` (`억/亿/億` vs `tỷ`), bắt buộc `100%` câu tóm tắt khớp nhận định gốc. **Lớp 2 (AI Kiểm toán độc lập)** chấm từng nhận định theo `7` nhãn lỗi và bị hệ thống kiểm ngược xem đoạn trích có nằm trong bài gốc hay không. Mọi lỗi được gom phản hồi cho AI sửa tối đa `1` lần; trượt tiếp thì giữ tin cộng vào ngưỡng `< 10%` của Cổng Xuất bản (`Slide 14`), đạt chuẩn thì gắn bản đồ vị trí byte + mã băm `SHA-256`. *(Số liệu giảm lỗi thực tế qua các phiên bản xem tại Slide 21).*
 
 ---
 
-## Slide 14 — Chi tiết Cổng 6 & 7: Chọn lọc Top 10, Cổng Xuất bản & Dịch Hậu kiểm
+## Slide 14 — Bước 10 · Cổng 6 & 7: Chọn lọc Top 10, Cổng Xuất bản & Dịch Hậu kiểm
 - **Thông điệp chính (Key Takeaway):** Cổng 6 tối ưu đa dạng tin bằng **Maximal Marginal Relevance (MMR)** (không gọi LLM); Cổng 7 khóa chất lượng cô lập từng lĩnh vực trước khi dịch hiển thị hậu kiểm và lập chỉ mục RAG.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ luồng Cổng 6 → Cổng 7 → Dịch hậu kiểm → Lập chỉ mục RAG → 3 Đầu ra · Dưới: Bảng 4 phương pháp kiểm soát đầu ra.
 
@@ -431,11 +458,12 @@ flowchart LR
 - **Phương pháp chọn lọc đa dạng hóa (*Maximal Marginal Relevance — MMR*):** Từ tập tin đã kiểm toán trong kỳ, hệ thống lọc bỏ tin chạm nhẹ (`Grade 1`), thiếu tiêu đề hoặc quá `14 ngày`, sau đó chạy thuật toán **MMR ($\lambda=0{,}7$)** trực tiếp trên vector BGE-M3 có sẵn kết hợp hạn mức tối đa `3 tin/chiều`, giúp vừa giữ điểm liên quan cao vừa tránh tin lặp góc nhìn chiếm hết Top 10.
 - **Cổng Xuất bản cô lập theo lĩnh vực (*Scoped Publish Gate* & Cửa sổ trượt `42 ngày`):** Cả 4 điều kiện tất định (có tin đạt, lỗi LLM `< 10%`, phủ tối thiểu `3/4` luồng nguồn tính trên cửa sổ trượt `42 ngày` để một tuần cộng đồng ít bài không chặn oan cả lĩnh vực, và `100%` tin có liên kết nguồn) được kiểm tra độc lập cho từng lĩnh vực trước khi dịch chuyển con trỏ xuất bản.
 - **Phương pháp Dịch tách lớp hiển thị có hậu kiểm (*Deterministic Translation Post-Audit*):** Để khắc phục việc mô hình dịch hay bỏ qua cụm ngoại ngữ ngắn xen trong câu tiếng Việt, hệ thống trích sẵn danh sách cụm ngoại ngữ cần dịch kèm từ điển thuật ngữ chuẩn. Mọi câu sau dịch đều qua bộ hậu kiểm định lượng đối chiếu tổng giá trị số sau quy đổi đơn vị, ngày tháng, đơn vị tiền tệ, URL và từ phủ định (`không bao gồm / 미포함 / 不含`); câu không đạt hiển thị nhãn chờ bản dịch tiếng Việt.
-- Mọi màn hình Báo cáo, Excel và Email đều mang dòng nhắc: *"Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."* *(Chi tiết kết quả thực nghiệm giảm lỗi và Publish Gate xem tại Slide 20).*
+- Mọi màn hình Báo cáo, Excel và Email đều mang dòng nhắc: *"Nội dung do AI tóm tắt, cần đối chiếu nguồn gốc; không phải tư vấn y khoa hay chiến lược."* *(Chi tiết kết quả thực nghiệm giảm lỗi và Publish Gate xem tại Slide 21).*
+- **Chuyển sang Bước 10B (`Slide 15`):** Tổng hợp lại toàn bộ tham số cấu hình điều phối phễu lọc, trần ngân sách và cách mở rộng đa lĩnh vực không cần sửa code lõi.
 
 ---
 
-## Slide 15 — Đặc tả Kỹ thuật Pipeline Lọc & Xử lý AI (Tech Spec)
+## Slide 15 — Bước 10B · Đặc tả Pipeline AI: Tham số Cấu hình, Ngân sách & Gói Lĩnh vực
 - **Thông điệp chính (Key Takeaway):** Toàn bộ tham số lọc, gom cụm, ngân sách gọi AI, kiểm toán 2 lớp và cổng xuất bản được cấu hình tập trung theo gói lĩnh vực (*Domain Pack*) và khóa ngân sách cứng.
 - **Gợi ý bố cục HTML:** 2 bảng đặc tả song song hoặc xếp tầng cân đối (chỉ gồm tham số thiết kế, mô hình chuẩn và ngưỡng quy tắc).
 
@@ -461,7 +489,10 @@ flowchart LR
 
 ---
 
-## Slide 16 — Kiến trúc Trợ lý Hỏi đáp RAG & Rào chắn An toàn
+# Chặng 5 — Phục vụ Người dùng Cuối: Trợ lý Hỏi đáp RAG & Cá nhân hóa (Slide 16–18)
+> **Mạch dẫn Chặng 5:** Kho Snapshot đã qua Cổng Xuất bản và chỉ mục vector `BGE-M3` ở Chặng 4 trở thành kho tri thức duy nhất để xây **Trợ lý Hỏi đáp RAG** (**Bước 11**), quy định chi tiết **4 lượt AI có kiểm toán từng câu** (**Bước 12**) và khóa chặt thông số vận hành thực tế (**Bước 12B**) trước khi bước vào kiểm chứng thực nghiệm ở Chặng 6.
+
+## Slide 16 — Bước 11 · Kiến trúc Trợ lý Hỏi đáp RAG & Rào chắn An toàn
 - **Thông điệp chính (Key Takeaway):** Chỉ truy vấn trên Snapshot đã xuất bản; kết hợp **Truy xuất lai đa ngôn ngữ (BGE-M3 + Okapi BM25 + RRF)**, rải đa quốc gia, bổ sung số liệu hạng sau và **Kiểm toán câu trả lời 2 lớp**.
 - **Gợi ý bố cục HTML:** Trên: Sơ đồ Mermaid ngang luồng xử lý & phương pháp 5 chặng · Dưới: Bảng phương pháp & rào chắn an toàn.
 
@@ -492,7 +523,27 @@ flowchart LR
 
 ---
 
-## Slide 17 — Đặc tả Kỹ thuật AI Chatbot Hiện tại (Tech Spec — 27/11/2026)
+## Slide 17 — Bước 12 · Đặc tả AI Chatbot: Từng Lượt AI Làm việc & Hợp đồng Đầu ra
+- **Thông điệp chính (Key Takeaway):** Tách rõ 4 bước hoạt động trong một lượt hỏi đáp (Định tuyến → Đóng gói ngữ cảnh `0 LLM` → Soạn câu trả lời theo bố cục → Kiểm toán từng câu & Tự sửa), khóa chặt mã nguồn trích dẫn bằng JSON Schema.
+- **Gợi ý bố cục HTML:** 1 bảng Đặc tả Hợp đồng AI Chatbot 4 chặng phủ ngang thoáng (`Chặng / Lượt AI` | `Đầu vào (Input Spec)` | `AI đang làm gì & Luật bắt buộc` | `Đầu ra (Output Contract) & Hậu kiểm`).
+
+### Nội dung hiển thị trên slide
+
+| Chặng / Lượt AI | Đầu vào (*Input Spec*) | AI đang làm gì & Luật bắt buộc | Đầu ra Schema (*Output Contract*) & Hậu kiểm |
+| :--- | :--- | :--- | :--- |
+| **Lượt AI 1 · Định tuyến Câu hỏi (*Router LLM*, `gpt-5.4-mini`)** | Câu hỏi đã che PII (`≤ 1.000` ký tự) + `6` lượt hội thoại phiên + hồ sơ người dùng + danh sách phạm vi, tuần xuất bản và quốc gia hợp lệ. | Phân loại vào `1` trong `8` ý định (*hỏi tin/nghiên cứu, tra số liệu, xu hướng tuần, so sánh kỳ, báo cáo, từ chối y khoa, từ chối chiến lược, ngoài phạm vi*); rút bộ lọc tường minh; viết lại truy vấn tiếng Việt độc lập (giải chiếu đại từ); rút sở thích bền vững (cấm y tế/PII). | JSON `{ý định, danh sách phạm vi, tuần, quốc gia, truy vấn tìm kiếm, sở thích}` (`≤ 400` token). Nhánh đếm thuần/xu hướng/báo cáo chuyển sang công thức tất định (`0 LLM` tự đếm). |
+| **Chặng Trung gian (`0 LLM`) · Truy xuất lai & Đóng gói Ngữ cảnh** | Bộ lọc + truy vấn độc lập từ Lượt 1, đọc duy nhất Snapshot đã qua Cổng Xuất bản. | Chạy **BGE-M3 + Okapi BM25 → RRF** lấy Top `20` tin & Top `8` đoạn (rải đại diện các nước trong `40` tin đầu nếu hỏi đa quốc gia); dựng **Thẻ tin** (tuần, nước, ngày đăng, chiều, số nguồn độc lập, cờ, tóm tắt, số liệu), đoạn trích (`≤ 240` ký tự) và **bổ sung `≤ 12` số liệu tin hạng `9–20`** kèm biến động tuần. | Tập mục ngữ cảnh gán mã ngắn (`s1, c1, f1...`) trong trần `16.000 + 3.000` ký tự, dùng làm danh sách `enum` khóa cứng đầu ra cho Lượt 2. |
+| **Lượt AI 2 · Soạn Đáp án theo Bố cục (*Writer LLM*, `gpt-5.4-mini`)** | Câu hỏi + lịch sử + hồ sơ + tập ngữ cảnh gán mã + từ điển thuật ngữ (bọc trong khối dữ liệu không tin cậy, tắt tool). | Trả lời thẳng từ ngữ cảnh, gắn `≥ 1` mã nguồn cho mọi câu; phân biệt **giờ phục vụ vs giờ đặt**, **ngày đăng vs ngày ra mắt**, **giá gốc vs phụ phí**; giữ điều kiện áp dụng cùng câu với số; so sánh đúng cùng đơn vị/đối tượng; chia **`5` vai trò bố cục** (*Mở đầu, Điểm chủ thể, Chi tiết, Nhận định dữ liệu, Khoảng trống*); cấm suy đoán/tư vấn. | JSON Schema khóa cứng `enum` mã nguồn cho mảng từng câu `{nội dung câu, mã trích dẫn, vai trò, tiêu đề mục, nhãn chủ thể}` + `{cờ thiếu thông tin, mâu thuẫn}` (`≤ 1.500` token). |
+| **Lượt AI 3–4 · Kiểm toán từng câu (*Verifier LLM*) & Tự sửa / Dự phòng** | Bản nháp từng câu kèm đúng các mục ngữ cảnh được trích dẫn. | **Lớp quy tắc** bù nguồn thiếu số (`≤ 2` mục), kiểm khớp con số (kể cả `만/억`), ngoại ngữ `≤ 20%`, từ cấm tư vấn; tiếp đến **AI Verifier** kiểm từng câu theo **`5` nhãn lỗi** (*đạt, thiếu căn cứ, sai số, tư vấn y khoa, chiến lược*), kèm luật riêng cho *Nhận định chéo nguồn* và *Khoảng trống*. | JSON bảng kiểm từng câu `{chỉ số câu, đạt/bác, loại lỗi}`. Sai cho phép **tự sửa `≤ 1` lần** (giữ câu đã đạt); vẫn trượt thì **cắt bỏ riêng câu lỗi**, rỗng mới dùng **mẫu dự phòng có cấu trúc** (`≤ 3` tin theo ngày). |
+
+### Ghi chú diễn giả (Speaker Notes)
+- **Phân công trách nhiệm 4 bước rõ rệt trong Chatbot:** Thay vì để một lần gọi LLM tự tìm, tự đếm và tự viết, BC02 tách thành **Router** (chọn đúng đường và giải chiếu câu hỏi nối tiếp) → **Ứng dụng (`0 LLM`)** (truy xuất lai RRF, rải đều các nước, tính số đếm/xu hướng bằng code và dựng tập `enum` mã trích dẫn hợp lệ) → **Writer** (soạn từng câu bám mã trích dẫn và chia đúng `5` vai trò bố cục) → **Verifier** (đối chiếu từng câu theo `5` nhãn lỗi).
+- **Cơ chế giữ lại câu đúng & dự phòng an toàn:** Sau tối đa `1` lần sửa phản hồi, nếu vẫn còn `1–2` câu vi phạm (ví dụ thiếu căn cứ hoặc sót ngoại ngữ), hệ thống chỉ **loại bỏ riêng những câu lỗi đó** và giữ nguyên phần câu đã qua kiểm toán; chỉ khi không còn câu hợp lệ nào mới kích hoạt **câu trả lời dự phòng có cấu trúc** (chép tối đa `3` câu tóm tắt đã xác minh theo ngày đăng từ Snapshot).
+- **Nguyên tắc chống lạm quyền:** Trong chế độ mặc định, mọi lượt LLM của Chatbot đều chạy với `tools` rỗng (`0` công cụ ngoài) và dữ liệu trích xuất đặt trong khối dữ liệu cách ly để chống tiêm lệnh gián tiếp từ bài báo thu thập trên web.
+
+---
+
+## Slide 18 — Bước 12B · Thông số Runtime, Hạn mức & Ma trận Tính năng Chatbot (27/11/2026)
 - **Thông điệp chính (Key Takeaway):** Chatbot vận hành theo mô hình định tuyến ép lược đồ chặt, truy xuất lai 2 tầng trên CPU và tách bạch tính năng đã nghiệm thu khỏi các cờ thử nghiệm còn tắt.
 - **Gợi ý bố cục HTML:** 2 cột 54/46 · Trái: Bảng Thông số Runtime, Phân đoạn, Truy xuất & Ngân sách · Phải: Ma trận Tính năng (Đang BẬT vs Đang TẮT) & Bộ 12 Công cụ chỉ đọc dự phòng.
 
@@ -514,10 +565,14 @@ flowchart LR
 ### Ghi chú diễn giả (Speaker Notes)
 - **Kiến trúc Tác tử chỉ đọc dự phòng (`12` công cụ thuần đọc trên Snapshot):** Dù hiện tắt mặc định để giữ độ trễ và độ ổn định an toàn, hệ thống đã hoàn thiện bộ `12` công cụ chỉ đọc có kiểm tra tham số chặt (không cào web, không gọi mạng ngoài, không ghi CSDL): *(1)* Tìm tin theo từ khóa, *(2)* Lấy chi tiết 1 tin, *(3)* Tổng hợp báo cáo kỳ, *(4)* Kiểm chứng nhận định, *(5)* Tóm tắt danh sách tin, *(6)* Tra cứu số liệu cấu trúc, *(7)* Theo dõi biến động số liệu theo kỳ, *(8)* So sánh thực thể/quốc gia, *(9)* Dòng thời gian chủ đề, *(10)* Luồng lan truyền nguồn, *(11)* Đếm xu hướng tuần, và *(12)* Câu hỏi mở / dữ liệu còn thiếu.
 - **Lý do cấu hình lai hiện tại:** Việc kết hợp **Router kiểm soát chặt** + **Rải đa quốc gia** + **Bổ sung số liệu hạng `9–20`** + **Bố cục phân mục** giải quyết được yêu cầu tổng hợp đa nước và phân tích của Khối Kinh doanh mà vẫn giữ chi phí thấp (`~0,003–0,017 USD/câu`) và không dính rủi ro lọt ca nhạy cảm như chế độ tác tử tự do.
+- **Chuyển sang Chặng 6 (`Slide 19–24`):** Khi toàn bộ khối thu thập, lọc AI và Chatbot đã lắp ghép xong từ Chặng 1–5, Chặng 6 chuyển sang **kiểm chứng định lượng bằng thực nghiệm và dữ liệu chạy thật** để quyết định từng tham số.
 
 ---
 
-## Slide 18 — Công thức Xếp hạng & Đa dạng hóa (Ranking & MMR)
+# Chặng 6 — Kiểm chứng & Tối ưu: Thực nghiệm Xếp hạng, Độ đo & Quyết định A/B (Slide 19–24)
+> **Mạch dẫn Chặng 6:** Mọi thiết kế ở Chặng 1–5 đều phải trả lời bằng con số: từ công thức và thực nghiệm chọn trọng số xếp hạng (**Bước 13–14**), chứng thực độ toàn vẹn pipeline (**Bước 15**), đo chất lượng Chatbot trên Golden & kho thật (**Bước 16**), quyết định bật/tắt bằng A/B (**Bước 17**) đến tháo nút thắt độ trễ tối ưu sang Chặng 7 (**Bước 18**).
+
+## Slide 19 — Bước 13 · Công thức Xếp hạng & Đa dạng hóa (Ranking & MMR)
 - **Thông điệp chính (Key Takeaway):** Trọng số `0,70 R + 0,15 F + 0,15 S − P` đảm bảo tin đúng nhu cầu đứng đầu và tin mới/nhiều nguồn phá đồng hạng.
 - **Gợi ý bố cục HTML:** 2 cột 52/48 · Trái: Khối công thức toán học lớn rõ ràng · Phải: Biểu đồ biên độ tác động lên điểm $D$ (`xychart-beta`).
 
@@ -546,7 +601,7 @@ xychart-beta
 
 ---
 
-## Slide 19 — Thực nghiệm Xếp hạng E5 (Ranking Evaluation)
+## Slide 20 — Bước 14 · Thực nghiệm Xếp hạng E5 (Ranking Evaluation)
 - **Thông điệp chính (Key Takeaway):** Cấu hình `0,70/0,15/0,15` đạt NDCG@10 cao nhất (0,855), bỏ xa công thức gốc BRD (0,723) và nằm trong chuẩn ổn định 1 SE.
 - **Gợi ý bố cục HTML:** 2 biểu đồ đặt song song (Trái: `NDCG@10` & `P@5` · Phải: `Max Regret (SE)` — càng thấp càng tốt) + dải 4 KPI dưới.
 
@@ -583,7 +638,7 @@ xychart-beta
 
 ---
 
-## Slide 20 — Độ đo Chứng thực Hệ thống & Pipeline (Cập nhật 27/11/2026)
+## Slide 21 — Bước 15 · Độ đo Chứng thực Hệ thống & Pipeline (Cập nhật 27/11/2026)
 - **Thông điệp chính (Key Takeaway):** Toàn vẹn trích dẫn URL và đoạn nguồn đạt 100%, độ phủ dịch đạt 96,97%, và 1.149/1.151 ca kiểm thử đạt sau triển khai 27/11.
 - **Gợi ý bố cục HTML:** Trái/Trên: Biểu đồ cột các chỉ số chứng thực (%) · Phải/Dưới: Sơ đồ Publish Gate thực tế lượt `4d749cac` & Langfuse audit.
 
@@ -617,7 +672,7 @@ flowchart LR
 
 ---
 
-## Slide 21 — Độ đo Chất lượng Chatbot: Golden 32 câu & Dữ liệu thật 30 câu (Cập nhật 27/11/2026)
+## Slide 22 — Bước 16 · Độ đo Chất lượng Chatbot: Golden 32 câu & Dữ liệu thật 30 câu (Cập nhật 27/11/2026)
 - **Thông điệp chính (Key Takeaway):** Đạt 100% Faithfulness/Groundedness và 98,44% độ đủ ý trên Golden; trên dữ liệu thật đạt 78,3%–85% độ đủ ý, `90,9%` độ phủ số liệu và tăng gấp `2,7×` nguồn cho câu đa quốc gia nhờ `facts-v1`.
 - **Gợi ý bố cục HTML:** 2 biểu đồ cột/đường đặt song song (Trái: Golden 32 câu `chat-v23` · Phải: Tiến hóa 30 câu thật `chat-v15`) + 1 dải KPI Retrieval, Fact Coverage & Nâng cấp 27/11 bên dưới.
 
@@ -652,7 +707,7 @@ xychart-beta
 
 ---
 
-## Slide 22 — Độ đo Trợ lý Cá nhân, Guardrails & Quyết định A/B (27/11/2026)
+## Slide 23 — Bước 17 · Độ đo Trợ lý Cá nhân, Guardrails & Quyết định A/B (27/11/2026)
 - **Thông điệp chính (Key Takeaway):** Đã triển khai `chat-v23+facts-v1+sections-v2` (27/11); kiên quyết giữ tắt 5 nhánh thử nghiệm chưa đạt ngưỡng A/B (`behavior_enabled`, `agent`, `focused_retrieval`, `gpt-5.5`, suy luận `low`).
 - **Gợi ý bố cục HTML:** Trái: Biểu đồ Trước (đường) → Sau (cột) các nâng cấp Trợ lý · Phải: Sơ đồ quyết định Bật/Tắt dựa trên bằng chứng A/B 26–27/11.
 
@@ -681,7 +736,7 @@ flowchart LR
 
 ---
 
-## Slide 23 — Độ trễ (Latency), Tối ưu Dashboard, RAM & Chi phí AI (27/11/2026)
+## Slide 24 — Bước 18 · Độ trễ (Latency), Tối ưu Dashboard, RAM & Chi phí AI (27/11/2026)
 - **Thông điệp chính (Key Takeaway):** Tối ưu tối 26/11 xóa bỏ hoàn toàn `7–8s` đọc/dịch lại Snapshot mỗi câu hỏi và giảm cache key xuống `~0,25s`; nút thắt còn lại là `5,7–14,8s` gọi LLM nhiều vòng.
 - **Gợi ý bố cục HTML:** 2 biểu đồ song song (Trái: Latency p50 cột vs p95 đường · Phải: RAM Docker MiB) + Dải KPI Tối ưu & Chi phí AI bên dưới.
 
@@ -711,10 +766,14 @@ xychart-beta
 - **Phân rã độ trễ & Đột phá tối ưu đêm 26/11:** *Là gì:* Thời gian p50/p95 từng công đoạn và tác động của việc tái sử dụng cache dashboard. *Làm được gì:* Xác định đúng nút thắt ở tầng host hay tầng LLM. *Điểm này nói gì:* Thành phần nội bộ rất nhanh (`Health 44 ms`, `BGE-M3 warm 85 ms / p95 354 ms` — cold `4,28s`, `Snapshot PG 190 / 461 ms`, `Excel 3,98s`); Golden `chat-v23` đạt `3,61s / 11,26s`. Trên kho thật `3.811` bản, trước tối ưu mỗi câu phải tốn `~2,2s` băm cache + `7–8s` đọc & dịch lại toàn bộ Snapshot khiến `Live 5.4` mất `19,37s / 28,09s`; sau tối ưu tối 26/11, phần đọc/dịch lại giảm về **`0s`**, thời gian xử lý chỉ còn ở các vòng gọi OpenAI (`5,7–14,8s`). Ngoài ra 1 lượt crawl thật `70` nguồn mất `p50 = 462,4s` (`7,7 phút`), `p95 = 512,7s` (`8,5 phút`).
 - **RAM Docker (`~2,4 GiB` idle; BGE-M3 peak tải `3,79 GiB`):** *Là gì:* Bộ nhớ thực tế 4 container tiêu thụ lúc vận hành. *Làm được gì:* Đánh giá khả năng triển khai trên PC/server nội bộ. *Điểm này nói gì:* Chạy ổn định trong giới hạn CPU 6 GB RAM của container BGE-M3, không cần GPU rời.
 - **Chi phí thực tế & Đơn giá API (26–27/11):** *Là gì:* Tổng chi vận hành trong DB (`60,21 USD`) cộng toàn bộ đợt thí nghiệm 26–27/11 (`A/B behavior 0,454`, `p2 0,127`, `p3–p8 0,231`, `focus 0,719`, `gpt-5.5 0,62`, `sections/facts/reasoning 0,570 USD`). *Làm được gì:* Dự toán ngân sách pilot. *Điểm này nói gì:* Vận hành tuần chỉ tốn `1,1–3,3 USD/lượt` (trần `10 USD`), dịch bù Gemini `0,038 USD`, và `gpt-5.4-mini` rẻ hơn `4–10×` so với `gpt-5.5` (`0,0029 USD` Golden, `~0,010–0,017 USD` kho thật).
+- **Chuyển sang Chặng 7 (`Slide 25–27`):** Với hiệu năng, chất lượng và ngân sách đã được kiểm chứng, Chặng 7 tổng kết hình hài sản phẩm hoàn chỉnh trên màn hình người dùng và các bước nghiệm thu cuối để Go-Live.
 
 ---
 
-## Slide 24 — Sơ đồ Chức năng Chính của Hệ thống
+# Chặng 7 — Về Đích: Sản phẩm Hoàn thiện, Demo Thực tế & Lộ trình Go-Live (Slide 25–27)
+> **Mạch dẫn Chặng 7:** Khép lại hành trình **22 bước (`Bước 0 → Bước 21`)** từ nỗi đau thủ công đến hệ thống vận hành hoàn chỉnh: nhìn toàn cảnh 4 phân hệ người dùng (**Bước 19**), kiểm chứng bằng ảnh chụp màn hình thật (**Bước 20**) và chốt 4 việc cần phối hợp để vận hành chính thức (**Bước 21**).
+
+## Slide 25 — Bước 19 · Sơ đồ Chức năng Chính của Hệ thống Hoàn thiện
 - **Thông điệp chính (Key Takeaway):** Bốn phân hệ khép kín từ đọc xu hướng, hỏi đáp cá nhân hóa đến xuất báo cáo và giám sát vận hành.
 - **Gợi ý bố cục HTML:** 1 sơ đồ Mermaid duy nhất phủ toàn slide (4 nhánh cân đối, phông chữ to rõ, không bảng phụ rườm rà).
 
@@ -736,7 +795,7 @@ flowchart TB
 
 ---
 
-## Slide 25 — Demo Thực tế Giao diện Desktop (Live System Screenshots)
+## Slide 26 — Bước 20 · Demo Thực tế Giao diện Desktop (Live System Screenshots)
 - **Thông điệp chính (Key Takeaway):** Giao diện vận hành thực tế trên dữ liệu thật 26/11/2026: minh bạch nguồn gốc, mức bằng chứng và cổng xuất bản.
 - **Gợi ý bố cục HTML:** Lưới trưng bày 3×2 có modal lightbox click phóng to khi trình chiếu (hạn chế chữ mô tả dưới ảnh, tối đa 1 dòng/ảnh).
 
@@ -760,7 +819,7 @@ flowchart TB
 
 ---
 
-## Slide 26 — Khoảng trống Hiện tại & Lộ trình Tiếp theo
+## Slide 27 — Bước 21 · Khoảng trống Hiện tại & Lộ trình Go-Live Tiếp theo
 - **Thông điệp chính (Key Takeaway):** Đã triển khai Chatbot `chat-v23+facts-v1+sections-v2` (27/11) và xóa bỏ `7–8s` đọc lại Snapshot; lộ trình tiếp theo tập trung rà giao diện mới, sửa dữ liệu lịch sử Jinju, giảm p95 model và chốt nhãn người.
 - **Gợi ý bố cục HTML:** 1 sơ đồ Mermaid lộ trình 4 bước từ trái sang phải + 1 dải tóm tắt nền tảng đã đạt.
 

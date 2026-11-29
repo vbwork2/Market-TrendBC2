@@ -139,6 +139,10 @@
   --radius-control: 8px;
   --radius-panel: 14px;
   --radius-composer: 24px;
+  --personal-panel-radius: 20px;
+  --personal-control-height: 42px;
+  --personal-primary: light-dark(#0B695D, #8CE4CB);
+  --personal-on-primary: light-dark(#FFFFFF, #102D2A);
   --border-width: 1px;
   --container-page: 1280px;
   /* Keep CSS media queries in sync with these breakpoint values. */

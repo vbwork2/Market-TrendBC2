@@ -46,7 +46,9 @@ Kết quả AI ghi rõ `origin: ai`; chưa có nhãn người thì chưa có pre
 Lệnh, ngân sách, đầu ra và giới hạn ở [triển khai A1–A3](docs/archive/05_a1_a3_execution.md).
 
 A4/A5 đã có truy vết claim về URL/đoạn nguồn, kiểm chứng theo claim, tái xử lý bài lỗi/hoãn
-và cache kết quả verified của kỳ bị giữ. CLI/web/scheduler dùng chung khóa DB cho xử lý và
+và cache kết quả verified của kỳ bị giữ. Nếu bản ghi bằng chứng từ snapshot nhập chỉ có
+dữ liệu phục vụ hiển thị, lượt xử lý sẽ kiểm chứng lại bài trong ngân sách hiện hành và dùng
+embedding đã lưu. CLI/web/scheduler dùng chung khóa DB cho xử lý và
 delivery. Migration **0007** thêm trạng thái ledger trước khi gửi: `pending`, `sent`,
 `uncertain`; trạng thái chưa rõ không tự gửi lại trong tuần. CLI tự migrate trước job;
 DB cũ dùng trực tiếp qua API cần `make migrate` trước khi xử lý/báo cáo.
@@ -346,7 +348,12 @@ dữ liệu của dashboard.
 
 URL gốc mở trang giới thiệu khi chưa đăng nhập. Chọn **Vào workspace** hoặc mở
 `?view=login` để đăng nhập. Liên kết `?page=...` mở thẳng form đăng nhập và giữ
-trang đích để workspace kiểm tra quyền sau khi xác thực.
+trang đích để workspace kiểm tra quyền sau khi xác thực. Nếu nhập sai mật khẩu,
+form giữ tài khoản đã chọn và xóa ô mật khẩu để thử lại.
+
+Giao diện mặc định là **Sáng**. Vào **Tôi → Thông tin cá nhân → Giao diện** để
+chọn **Sáng**, **Tự động** hoặc **Tối**. Lựa chọn có hiệu lực ngay trong phiên
+đăng nhập.
 
 Muốn chuyển giữa `admin` và `demo`, mở **Hồ sơ → Thông tin cá nhân** rồi đăng xuất.
 Từ trang giới thiệu, mở lại form đăng nhập và chọn tài khoản. Khu vực vận hành và

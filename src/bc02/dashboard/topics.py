@@ -404,6 +404,13 @@ def render_updates(
         or "bạn"
     ).strip()
     with st.container(key="section-updates-hero"):
+        profile_actions = (
+            st.container(
+                key="updates-profile-actions", horizontal=True, horizontal_alignment="right"
+            )
+            if manage is not None and profile is not None
+            else None
+        )
         st.html(
             updates_hero_html(
                 profile=profile,
@@ -421,7 +428,7 @@ def render_updates(
         if assistant is not None and profile is None:
             render_setup(navigate)
         elif assistant is not None and profile is not None:
-            st.button(
+            (profile_actions or st).button(
                 "Quản lý hồ sơ",
                 key="updates-manage-profile",
                 on_click=navigate,

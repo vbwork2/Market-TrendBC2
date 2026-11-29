@@ -264,7 +264,8 @@ llm:
   # v16: review_reasons carry a kind and relevance or post-type doubts never flag; 만/万/萬
   # equal 10,000 and are checked against triệu; Korean names in Revised Romanization; the
   # glossary also applies to titles (run 81b1bdd7, approved 11/11/2026).
-  prompt_version: source-review-v16
+  # v17: the verifier receives resolved quotes, source data and the rubric separately.
+  prompt_version: source-review-v17
   # Run b0dd9c93: 23/90 summaries stayed in Korean, Japanese or Chinese. 0,2 still allows an
   # original term in parentheses inside a Vietnamese sentence.
   max_foreign_script_ratio: 0.2
