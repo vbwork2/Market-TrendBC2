@@ -3,7 +3,7 @@
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from itertools import product
@@ -169,7 +169,7 @@ def waiting_counts(engine: Engine, now: datetime | None = None) -> list[Row]:
     """Return only aggregate scope, country and fact-kind combinations."""
     counts: Counter[tuple[str, str, str]] = Counter()
     with Session(engine) as session:
-        contexts = session.scalars(
+        contexts: Iterable[Row] = session.scalars(
             select(WatchedQuestion.context).where(
                 WatchedQuestion.status == "waiting",
                 WatchedQuestion.expires_at > (now or utcnow()),

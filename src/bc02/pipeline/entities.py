@@ -2,6 +2,7 @@
 
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import date, timedelta
 from functools import cached_property
 from typing import Literal
@@ -249,7 +250,7 @@ def save_suggestions(
 
 def latest_suggestions(engine: Engine) -> list[Row]:
     with Session(engine) as session:
-        records = session.scalars(
+        records: Iterable[Row] = session.scalars(
             select(CrawlRun.metrics)
             .where(
                 CrawlRun.fixture.is_(False),

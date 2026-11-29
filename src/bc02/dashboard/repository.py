@@ -1,7 +1,8 @@
 """Expose only published summaries; never select raw article text."""
 
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -27,19 +28,32 @@ from bc02.pipeline.translation import apply_translations
 from bc02.pipeline.trends import week_start
 
 PublicationRevision = tuple[int, str | None, datetime | None]
+# These projections keep row unpacking typed across SQLAlchemy 2.0 and 2.1.
+PublishedWeekRow = tuple[datetime, dict[str, bool] | None, str | None]
+PublishedStoryRow = tuple[
+    StoryDomain,
+    datetime,
+    dict[str, bool] | None,
+    str | None,
+    str | None,
+    str | None,
+    *tuple[Any, ...],
+]
+StoryTrailRow = tuple[str, datetime | None, str, str, str, str, str, dict[str, Any] | None]
 
 
 def publication_revision(engine: Engine, demo: bool = False) -> PublicationRevision:
     """Read a small cache key that changes when processing or translation adds results."""
     translations = select(func.max(Translation.created_at)).scalar_subquery()
     with Session(engine) as session:
-        count, published_at, translated_at = session.execute(
+        row = session.execute(
             select(
                 func.count(CrawlRun.id),
                 func.max(CrawlRun.metrics["published_at"].as_string()),
                 translations,
             ).where(CrawlRun.fixture == demo, CrawlRun.status.in_(("published", "held")))
         ).one()
+        count, published_at, translated_at = cast(PublicationRevision, row)
     return count, published_at, translated_at
 
 
@@ -57,7 +71,7 @@ def published_weeks(
                 CrawlRun.metrics["published_at"].as_string(),
             ).where(CrawlRun.fixture == demo, CrawlRun.status.in_(("published", "held")))
         )
-        for started, publication, published_at in runs:
+        for started, publication, published_at in cast(Iterable[PublishedWeekRow], runs):
             if as_of is not None and (
                 not published_at or datetime.fromisoformat(published_at) > as_of
             ):
@@ -138,6 +152,7 @@ def published_rows(
             "selected",
         )
         result = []
+        rows = cast(Iterable[PublishedStoryRow], session.execute(query))
         for (
             row,
             started,
@@ -146,7 +161,7 @@ def published_rows(
             published_at,
             current,
             *details,
-        ) in session.execute(query):
+        ) in rows:
             if not (publication or {}).get(row.domain_id, False):
                 continue
             if as_of is not None and (
@@ -218,7 +233,9 @@ def story_trails(engine: Engine, rows: list[dict[str, Any]]) -> dict[str, list[d
             .where(Article.story_id.in_(story_ids))
         ).all()
     by_url: dict[str, dict[str, Any]] = {}
-    for story_id, published, language, url, source_id, name, stream, settings in found:
+    for story_id, published, language, url, source_id, name, stream, settings in cast(
+        Iterable[StoryTrailRow], found
+    ):
         group = str((settings or {}).get("group", ""))
         if published is not None and published.tzinfo is None:
             published = published.replace(tzinfo=UTC)
