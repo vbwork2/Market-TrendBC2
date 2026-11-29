@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from sqlalchemy import Engine
@@ -474,7 +475,11 @@ def run_experiments(
         ],
     }
     directory = settings.output_dir / "runs" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    directory.mkdir(parents=True, exist_ok=False)
+    try:
+        directory.mkdir(parents=True)
+    except FileExistsError:
+        directory = directory.with_name(f"{directory.name}-{uuid4().hex}")
+        directory.mkdir()
     (directory / "results.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in reports), encoding="utf-8"
     )
