@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "bc02"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.64,<2", "pandas>=1.5.3,<4", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4", "lxml>=5,<7"]
+dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "SQLAlchemy>=2.0,<3", "alembic>=1.14,<2", "psycopg[binary]>=3.2,<4", "pgvector>=0.3,<1", "httpx>=0.28,<1", "feedparser>=6,<7", "trafilatura>=2,<3", "readability-lxml>=0.8,<1", "streamlit>=1.64,<2", "pandas>=1.5.3,<4", "numpy>=1.26,<3", "APScheduler>=3.11,<4", "openpyxl>=3.1,<4", "lxml>=5,<7", "langfuse>=5.2.0,<6"]
 
 [project.optional-dependencies]
 # Chromium is installed separately: python -m playwright install chromium
@@ -18,6 +18,13 @@ bc02 = "bc02.cli:main"
 
 [tool.hatch.build.targets.wheel.force-include]
 "design-system/brand-mark.svg" = "bc02/dashboard/design_system/brand-mark.svg"
+"design-system/logo.svg" = "bc02/dashboard/design_system/logo.svg"
+"design-system/assistant-mark.svg" = "bc02/dashboard/design_system/assistant-mark.svg"
+"design-system/artifact-workspace.html" = "bc02/dashboard/design_system/artifact-workspace.html"
+"design-system/artifact-workspace.css" = "bc02/dashboard/design_system/artifact-workspace.css"
+"design-system/artifact-workspace.js" = "bc02/dashboard/design_system/artifact-workspace.js"
+"design-system/landing.html" = "bc02/dashboard/design_system/landing.html"
+"design-system/entry-media" = "bc02/dashboard/design_system/entry-media"
 "design-system/tokens.css" = "bc02/dashboard/design_system/tokens.css"
 "design-system/dashboard.css" = "bc02/dashboard/design_system/dashboard.css"
 "design-system/fonts.css" = "bc02/dashboard/design_system/fonts.css"

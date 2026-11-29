@@ -1,11 +1,10 @@
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
+from dashboard_helpers import choose_page, native_app
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
-from streamlit.testing.v1 import AppTest
 from test_process import TEXT, VerifiedLLM, process, seed
 
 from bc02.adapters.clients import FakeLLMClient
@@ -48,8 +47,8 @@ def test_flow_data_reports_each_stage(engine) -> None:
     assert data.raw_inventory().eligible == 0
     run_filtering(engine, load_config())
     inventory = data.raw_inventory()
-    assert (inventory.total, inventory.unprocessed, inventory.eligible) == (3, 3, 3)
-    assert inventory.by_scope == {"o_cu": 3, "cham_soc_sau_sinh": 3}
+    assert (inventory.total, inventory.unprocessed, inventory.eligible) == (4, 4, 4)
+    assert inventory.by_scope == {pack.domain_id: 4 for pack in load_config().domains}
     assert data.latest_processing() is None
     run_id = process(engine, llm=VerifiedLLM())
     processing = data.latest_processing()
@@ -74,6 +73,68 @@ def test_held_scope_explains_failed_checks(engine) -> None:
     assert (streams.value, streams.passed) == (1, False)
 
 
+def test_publication_filter_shows_checks_and_effective_period_for_selected_run(
+    engine, monkeypatch
+) -> None:
+    with Session(engine) as session:
+        for run_id, day, streams, fixture, executed_hour in [
+            ("earliest", 2, 3, False, 5),
+            ("held", 3, 1, False, 5),
+            ("latest-first", 4, 3, False, 5),
+            ("latest", 4, 4, False, 6),
+            ("fixture", 5, 4, True, 5),
+        ]:
+            passed = streams >= 3
+            started = datetime(2026, 11, day, 5, tzinfo=UTC)
+            check = {
+                "id": "source_streams",
+                "label": "Số luồng nguồn",
+                "value": streams,
+                "threshold": ">= 3",
+                "passed": passed,
+            }
+            session.add(
+                CrawlRun(
+                    id=run_id,
+                    started_at=started,
+                    status="published" if passed else "held",
+                    fixture=fixture,
+                    metrics={
+                        "executed_at": started.replace(hour=executed_hour).isoformat(),
+                        "gate": {"o_cu": [check]},
+                        "publication": {"o_cu": passed},
+                    },
+                )
+            )
+        session.commit()
+
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    app = native_app().run()
+    choose_page(app, "Kiểm tra xuất bản")
+    picker = app.selectbox(key="publication_period")
+    assert picker.options == [
+        "Kỳ 04/11/2026 12:00:00 · Bản 2",
+        "Kỳ 04/11/2026 12:00:00 · Bản 1",
+        "Kỳ 03/11/2026 12:00:00",
+        "Kỳ 02/11/2026 12:00:00",
+    ]
+    assert picker.value == "latest"
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["4"]
+    assert any("Kỳ 04/11/2026 12:00:00 · Bản 2" in item.value for item in app.markdown)
+
+    picker.set_value("held").run()
+    assert not app.exception
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["1"]
+    assert any("giữ kỳ cũ" in item.value for item in app.markdown)
+    assert any("Kỳ 02/11/2026 12:00:00" in item.value for item in app.markdown)
+    assert all("Kỳ 04/11/2026 12:00:00" not in item.value for item in app.markdown)
+
+    app.selectbox(key="publication_period").set_value("earliest").run()
+    assert not app.exception
+    assert app.dataframe[0].value["Giá trị"].tolist() == ["3"]
+    assert any("· xuất bản" in item.value for item in app.markdown)
+
+
 def test_fixture_runs_do_not_count_as_live_publication(engine) -> None:
     run_fixture(engine, load_config())
     seed(engine)
@@ -93,14 +154,18 @@ def test_readiness_reports_secret_presence_only(engine, monkeypatch) -> None:
     assert all("secret-key-value" not in item.detail for item in readiness.values())
 
 
-def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch) -> None:
+def test_flow_page_shows_collected_metadata_without_raw_text(
+    engine,
+    monkeypatch,
+    legacy_dashboard,
+) -> None:
     seed_collection(engine)
     process(engine, llm=FakeLLMClient())
     with Session(engine) as session:
         session.get(CrawlRun, "collect-1").started_at = datetime(2026, 11, 9, 0, 22, 8, tzinfo=UTC)
         for raw, published in zip(
             session.scalars(select(RawDocument).order_by(RawDocument.id)),
-            ["2026-10-31", "2026-11-08T19:46:00+00:00", "[Chưa có thông tin]"],
+            ["2026-10-31", "2026-11-08T19:46:00+00:00", "[Chưa có thông tin]", "2026-10-20"],
             strict=True,
         ):
             raw.details = {**raw.details, "published": published}
@@ -108,10 +173,14 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
         session.commit()
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
     monkeypatch.setenv("DEMO_MODE", "true")
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
+    app = native_app()
+    app.query_params["page"] = "Giới thiệu"
+    app.run()
     assert not app.exception
     assert app.header[0].value == "Giới thiệu"
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    choose_page(app, "Kho bài đã cào")
+    app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
+    app.selectbox(key="hub_sort").set_value("published").run()
     assert not app.exception
     texts = [
         str(element.value)
@@ -128,6 +197,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     assert labels["Ngày đăng"].tolist() == [
         "09/11/2026 02:46:00",
         "31/10/2026",
+        "20/10/2026",
         "[Chưa có thông tin]",
     ]
     columns = json.loads(table.proto.columns)
@@ -137,7 +207,7 @@ def test_flow_page_shows_collected_metadata_without_raw_text(engine, monkeypatch
     ]:
         assert row[column].strftime("%d/%m/%Y %H:%M:%S") == expected
         assert columns[column]["type_config"]["format"] == "DD/MM/YYYY HH:mm:ss"
-    app.sidebar.radio[0].set_value("Kiểm tra xuất bản").run()
+    choose_page(app, "Kiểm tra xuất bản")
     rendered = "\n".join(str(element.value) for element in app.markdown)
     assert "giữ kỳ cũ" in rendered
 
@@ -152,7 +222,7 @@ def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) ->
         newest_id = data.collected_documents(preview=False)[-1].id
         newest = session.get(RawDocument, newest_id)
         assert newest is not None
-        newest.details = {**newest.details, "published": "2026-11-09"}
+        newest.details = {**newest.details, "published": datetime.now(UTC).isoformat()}
         session.commit()
     statements = []
 
@@ -164,6 +234,19 @@ def test_collected_preview_excludes_fixtures_and_does_not_select_text(engine) ->
     assert all(doc.id != newest_id for doc in docs)
     assert data.collected_documents(newest_published=True)[0].id == newest_id
     inventory = data.raw_inventory()
-    assert len(docs) == 2 and inventory.total == 3
+    assert len(docs) == 2 and inventory.total == 4
     assert all(doc.title == "Tin thật" and not doc.processed for doc in docs)
     assert not any("raw_documents.text" in statement for statement in statements)
+
+
+def test_processing_page_lists_held_reasons_without_changing_gate(engine, monkeypatch) -> None:
+    seed_collection(engine)
+    process(engine, llm=FakeLLMClient())
+    monkeypatch.setenv("DATABASE_URL", str(engine.url))
+    monkeypatch.setenv("DEMO_MODE", "true")
+    app = native_app().run()
+    choose_page(app, "Xử lý AI")
+    assert not app.exception
+    tables = [element.value.to_string() for element in app.dataframe]
+    assert any("Kiểm tra cục bộ" in table for table in tables)
+    assert any("Gate vẫn tính mọi tin bị giữ" in str(item.value) for item in app.caption)

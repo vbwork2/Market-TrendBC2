@@ -24,6 +24,8 @@ class QueryPlan:
     max_sitemaps: int = 1
     child_paths: tuple[str, ...] = ()
     community: CommunitySettings | None = None
+    term: str = ""
+    since: datetime | None = None
 
 
 @dataclass(frozen=True)

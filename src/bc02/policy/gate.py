@@ -9,9 +9,10 @@ import logging
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -140,7 +141,14 @@ class PolicyClient:
                 )
             self.last_request[host] = self.clock()
 
-    def request(self, url: str, source_id: str) -> httpx.Response:
+    def request(
+        self,
+        url: str,
+        source_id: str,
+        *,
+        payload: Mapping[str, Any] | None = None,
+        authorization: str = "",
+    ) -> httpx.Response:
         check_url(url)
         if source_id in self.stopped_sources:
             raise PolicyDenied("Source stopped")
@@ -148,9 +156,14 @@ class PolicyClient:
         for retry in range(self.settings.max_429_retries + 1):
             self.wait_turn(host)
             try:
-                response = self.client.get(
-                    url, headers={"User-Agent": self.user_agent}, follow_redirects=False
-                )
+                headers = {"User-Agent": self.user_agent}
+                if payload is None:
+                    response = self.client.get(url, headers=headers, follow_redirects=False)
+                else:
+                    headers["Authorization"] = authorization
+                    response = self.client.post(
+                        url, json=payload, headers=headers, follow_redirects=False
+                    )
             except httpx.HTTPError as exc:
                 raise PolicyDenied("Source unreachable") from exc
             if response.status_code == 403:
@@ -173,6 +186,21 @@ class PolicyClient:
                     seconds = self.settings.min_seconds_between_requests_per_domain
             self.sleep(max(0, seconds))
         raise PolicyDenied("Retry limit")
+
+    def post_json(
+        self, url: str, source_id: str, payload: Mapping[str, Any], authorization: str
+    ) -> httpx.Response:
+        check_url(url)
+        self.check_robots(url, source_id)
+        response = self.request(url, source_id, payload=payload, authorization=authorization)
+        # Never forward a credential or payload to a redirect target.
+        if response.is_redirect:
+            raise PolicyDenied("Authenticated API redirect denied")
+        response.raise_for_status()
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type != "application/json":
+            raise PolicyDenied("Expected a JSON API response")
+        return response
 
     def check_robots(self, url: str, source_id: str) -> None:
         parsed = urlsplit(url)

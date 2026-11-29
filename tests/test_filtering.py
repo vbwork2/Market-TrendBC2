@@ -4,12 +4,11 @@ import json
 import re
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
+from dashboard_helpers import choose_page, native_app
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from streamlit.testing.v1 import AppTest
 from test_process import VerifiedLLM, seed
 
 from bc02.config import load_config
@@ -85,6 +84,36 @@ def test_signal_in_unrelated_paragraph_does_not_qualify_scope():
     assert result.status == "review" and not result.eligible_scopes
 
 
+def test_community_post_needs_only_scope_term():
+    body = "Mẹ nào đã ở cữ tại trung tâm cho mình hỏi kinh nghiệm với ạ?" + PADDING
+    config = load_config()
+    community = screen_document("", body, None, config, stream="social_community")
+    assert community.status == "candidate"
+    assert set(community.eligible_scopes) == {"o_cu", "cham_soc_sau_sinh"}
+    assert community.scopes["o_cu"].reason == "community_candidate"
+    # The same text from a news stream still needs a market signal in the paragraph.
+    news = screen_document("", body, None, config, stream="newsletter_website")
+    assert news.status == "review" and not news.eligible_scopes
+
+
+@pytest.mark.parametrize(
+    ("body", "published", "reason"),
+    [
+        ("Cả nhà cho mình hỏi cách chọn xe đẩy cho bé." + PADDING, None, "outside_scope"),
+        (
+            "Mẹ nào đã ở cữ tại trung tâm cho mình hỏi kinh nghiệm với ạ?" + PADDING,
+            (utcnow() - timedelta(days=400)).isoformat(),
+            "too_old",
+        ),
+        ("Mẹ nào đã ở cữ tại trung tâm cho mình hỏi?", None, "too_short"),
+    ],
+)
+def test_community_rule_keeps_scope_age_and_length_limits(body, published, reason):
+    result = screen_document("", body, published, load_config(), stream="social_community")
+    assert result.status == "excluded" and not result.eligible_scopes
+    assert reason in result.reasons
+
+
 def test_ambiguous_phrase_is_masked_without_erasing_other_scope_mentions():
     config = load_config()
     assert scope_hints("Mở rộng kinh doanh sau sinh nhật", config) == []
@@ -116,12 +145,12 @@ def test_refilter_is_reversible_idempotent_and_excludes_fixtures(engine):
         raw.details = {"legacy": True}
         session.commit()
     result = run_filtering(engine, load_config(), preview=True)
-    assert result["total"] == 3 and result["changed"] == 3
+    assert result["total"] == 4 and result["changed"] == 4
     with Session(engine) as session:
         assert all(
             "relevance_filter" not in r.details for r in session.scalars(select(RawDocument))
         )
-    assert run_filtering(engine, load_config())["counts"] == {"candidate": 3}
+    assert run_filtering(engine, load_config())["counts"] == {"candidate": 4}
     assert run_filtering(engine, load_config())["changed"] == 0
     with Session(engine) as session:
         for raw in session.scalars(select(RawDocument)):
@@ -156,7 +185,7 @@ def test_processing_ignores_forged_hints_and_does_not_call_models(engine, body):
     run_id = run_processing(engine, load_config(), llm=NoModel(), embedding=NoModel())
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(Article)) == 0
-        assert session.get(CrawlRun, run_id).metrics["filtered_out"] == 3
+        assert session.get(CrawlRun, run_id).metrics["filtered_out"] == 4
         assert session.get(CrawlRun, run_id).metrics["llm_attempts"] == 0
 
 
@@ -178,8 +207,11 @@ def test_merged_story_uses_only_documents_eligible_for_each_scope(engine):
         def complete(self, prompt, domain, source_url):
             if domain.domain_id == "o_cu":
                 assert source_url == urls[0] and urls[1] not in prompt
-            else:
+            elif domain.domain_id == "cham_soc_sau_sinh":
                 assert source_url == urls[1] and urls[0] not in prompt
+            else:
+                # Scopes added 11/11/2026 match only the untouched fourth fixture document.
+                assert source_url == urls[3] and urls[0] not in prompt and urls[1] not in prompt
             assert urls[2] not in prompt
             return super().complete(prompt, domain, source_url)
 
@@ -194,12 +226,27 @@ def test_non_public_stored_url_is_excluded_before_processing(engine):
         for raw in session.scalars(select(RawDocument)):
             raw.canonical_url = "http://10.0.0.7/" + raw.id
         session.commit()
-    assert run_filtering(engine, load_config())["counts"] == {"excluded": 3}
+    assert run_filtering(engine, load_config())["counts"] == {"excluded": 4}
     with Session(engine) as session:
         assert all(
             r.details["relevance_filter"]["reasons"] == ["invalid_url"]
             for r in session.scalars(select(RawDocument))
         )
+
+
+def test_tag_and_search_pages_are_excluded_before_processing(engine):
+    # Audit 12/11/2026: a news tag page mixing unrelated snippets was published as a story.
+    seed(engine)
+    with Session(engine) as session:
+        listing, *_ = session.scalars(select(RawDocument).order_by(RawDocument.id))
+        listing.canonical_url = "https://news.example.invalid/search/tags/%E8%A9%A6%E7%AE%A1/"
+        session.commit()
+        listing_id = listing.id
+    run_filtering(engine, load_config())
+    with Session(engine) as session:
+        for raw in session.scalars(select(RawDocument)):
+            reasons = raw.details["relevance_filter"]["reasons"]
+            assert (reasons == ["listing_page"]) == (raw.id == listing_id)
 
 
 def test_scope_filter_and_limit_apply_after_screening_and_stale_rules_are_hidden(engine):
@@ -213,18 +260,21 @@ def test_scope_filter_and_limit_apply_after_screening_and_stale_rules_are_hidden
     config.pipeline.market_signals["new_category"] = ["never matches"]
     assert not data.collected_documents("candidate")
     assert data.raw_inventory().eligible == 0
-    assert data.raw_inventory().by_filter == {"unassessed": 3}
+    assert data.raw_inventory().by_filter == {"unassessed": 4}
 
 
 def test_filter_button_runs_offline_and_default_view_shows_only_candidates(engine, monkeypatch):
     seed(engine)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30).run()
-    app.sidebar.radio[0].set_value("Thu thập dữ liệu").run()
+    app = native_app().run()
+    choose_page(app, "Thu thập dữ liệu")
     app.button(key="filter_collected").click().run()
     assert not app.exception
-    assert any("Đã lọc 3 bài" in item.value for item in app.success)
-    assert app.selectbox(key="raw_filter_status").value == "candidate"
+    assert any("Đã lọc 4 bài" in item.value for item in app.success)
+    choose_page(app, "Kho bài đã cào")
+    app.multiselect(key="hub_statuses").set_value(["candidate"]).run()
+    app.radio(key="hub_view").set_value("Bảng dữ liệu").run()
+    assert not app.exception
     assert any("Ứng viên thị trường" in item.value.to_string() for item in app.dataframe)
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(CrawlRun)) == 1

@@ -1,0 +1,41 @@
+version: pv03-codebook-v1
+frames:
+  access: Chi phí và khả năng tiếp cận
+  experience: Tiện nghi và trải nghiệm
+  safety: An toàn và chất lượng
+  family: Vai trò và trách nhiệm gia đình
+  workforce: Điều kiện làm việc và nhân sự
+  regulation: Quản lý dịch vụ và chính sách
+  other: Khung khác
+  unclear: Chưa xác định
+source_roles:
+  official: Cơ quan công quyền
+  provider: Đơn vị cung cấp dịch vụ
+  reporting: Báo chí và nguồn đưa tin
+  research: Nghiên cứu và báo cáo thị trường
+  peer_reviewed: Nghiên cứu đã qua phản biện
+  community: Bài cộng đồng công khai
+  unclear: Chưa xác định
+# Source role used by the information-flow view. Assumption of 15/11/2026, pending review by
+# the business owner: the group gives the default and source_role_overrides fixes mixed groups.
+source_role_defaults:
+  global_health: reporting
+  femtech_newsletters: reporting
+  asia_news: reporting
+  search_apis: reporting
+  market_reports: provider
+  o_cu_vendors: provider
+  postpartum_services: provider
+  parent_communities: community
+source_role_overrides:
+  cdc_newsroom: official
+  kr_mohw_press: official
+  jp_cfa_maternal_health: official
+  tw_hpa_postpartum: official
+  us_nichd_maternal_health: official
+  govuk_postnatal_policy: official
+  fiercehealthcare: reporting
+  sciencedaily_pregnancy: research
+  iimedia_articles: research
+  tamanh_cam_nang: provider
+  concung_cam_nang: provider

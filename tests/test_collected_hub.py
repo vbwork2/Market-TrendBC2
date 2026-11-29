@@ -2,12 +2,12 @@
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from pathlib import Path
+from zoneinfo import ZoneInfo
 
+from dashboard_helpers import active_view, native_app
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from streamlit.dataframe_util import convert_arrow_bytes_to_pandas_df
-from streamlit.testing.v1 import AppTest
 from test_process import TEXT, seed
 
 from bc02.config import load_config
@@ -35,8 +35,13 @@ def test_hub_reads_beyond_preview_and_excludes_fixture_text(engine):
     data = DatabaseFlowData(engine, config)
     assert len(data.collected_documents()) == 1
     docs = data.collected_documents(preview=False)
-    assert len(docs) == 3
-    assert {doc.source_id for doc in docs} == {"live_news", "live_web", "live_search"}
+    assert len(docs) == 4
+    assert {doc.source_id for doc in docs} == {
+        "live_news",
+        "live_web",
+        "live_search",
+        "live_community",
+    }
     assert not any("raw_documents.text" in sql for sql in statements)
 
 
@@ -90,7 +95,7 @@ def test_hub_combines_filters_and_uses_local_dates():
 
 def open_hub(engine, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    app = AppTest.from_file(Path("src/bc02/dashboard/app.py").resolve(), default_timeout=30)
+    app = native_app()
     app.query_params["page"] = "Kho bài đã cào"
     return app.run()
 
@@ -98,20 +103,22 @@ def open_hub(engine, monkeypatch):
 def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     import bc02.config as configuration
 
+    config = load_config()
     seed(engine)
+    # Date-only values are interpreted in the dashboard timezone.
+    today = datetime.now(ZoneInfo(config.pipeline.timezone)).date()
     with Session(engine) as session:
         newest = session.scalar(select(RawDocument).order_by(RawDocument.id.desc()))
         assert newest is not None
-        newest.details = {**newest.details, "published": "2026-11-09"}
+        newest.details = {**newest.details, "published": today.isoformat()}
         session.commit()
-    config = load_config()
     config.pipeline.dashboard.stories_per_page = 1
     config.pipeline.dashboard.collected_preview_rows = 2
     monkeypatch.setattr(configuration, "load_config", lambda: config)
     app = open_hub(engine, monkeypatch)
     assert not app.exception
-    assert app.header[0].value == "Kho bài đã cào"
-    assert app.metric[0].value == "3"
+    assert active_view(app) == "Kho bài đã cào"
+    assert app.metric[0].value == "4"
     assert app.multiselect(key="hub_statuses").value == []
     assert any(
         "Hello Bacsi" in option and "0 bài" in option
@@ -121,7 +128,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     app.selectbox(key="hub_page").set_value(3).run()
     app.multiselect(key="hub_sources").set_value(["live_news"]).run()
     assert not app.exception and app.selectbox(key="hub_page").value == 1
-    assert app.subheader[-1].value == "1 bài khớp / 3 bài trong kho"
+    assert app.subheader[-1].value == "1 bài khớp / 4 bài trong kho"
     app.text_input(key="hub_query").set_value("no matches").run()
     assert not app.exception and not app.get("link_button")
     app.button(key="reset_hub_filters").click().run()
@@ -134,7 +141,7 @@ def test_hub_pagination_filters_reset_and_never_runs_jobs(engine, monkeypatch):
     labels = convert_arrow_bytes_to_pandas_df(
         app.dataframe[0].proto.arrow_data.styler.display_values
     )
-    assert labels["Ngày đăng"].tolist() == ["09/11/2026"]
+    assert labels["Ngày đăng"].tolist() == [today.strftime("%d/%m/%Y")]
     rendered = "\n".join(table.value.to_string() for table in app.dataframe)
     assert TEXT.split("\n")[0] not in rendered
     with Session(engine) as session:

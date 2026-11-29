@@ -4,8 +4,10 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+from zoneinfo import ZoneInfo
 
 from lxml import etree, html
 
@@ -57,6 +59,16 @@ def selected_text(tree: Any, xpath: str) -> str:
     )
 
 
+def parse_post_date(value: str, settings: CommunitySettings) -> datetime | None:
+    if not settings.date_format:
+        return iso_date(value)
+    try:
+        parsed = datetime.strptime(" ".join(value.split()), settings.date_format)
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=ZoneInfo(settings.date_timezone))
+
+
 class CommunityConnector(FixtureConnector):
     def __init__(self, client: PolicyClient) -> None:
         super().__init__(client)
@@ -67,15 +79,31 @@ class CommunityConnector(FixtureConnector):
     def allowed(self, url: str) -> bool:
         assert self.settings is not None
         parsed = urlsplit(url)
+        query_ok = (
+            bool(re.fullmatch(self.settings.article_query_pattern, parsed.query))
+            if self.settings.article_query_keys
+            else not parsed.query
+        )
         allowed = (
             parsed.hostname in self.hosts
             and bool(re.fullmatch(self.settings.article_path_pattern, parsed.path))
-            and not parsed.query
+            and query_ok
             and not parsed.fragment
         )
         if allowed:
             check_url(url)
         return allowed
+
+    def article_url(self, url: str) -> str:
+        """Drop list state such as page or search terms; keep only the post's own keys."""
+        assert self.settings is not None
+        keys = self.settings.article_query_keys
+        parsed = urlsplit(url)
+        params = dict(parse_qsl(parsed.query))
+        if not keys or any(key not in params for key in keys):
+            return url
+        query = urlencode([(key, params[key]) for key in keys])
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, ""))
 
     def discover(self, plan: QueryPlan) -> Iterable[Candidate]:
         if plan.community is None:
@@ -90,7 +118,7 @@ class CommunityConnector(FixtureConnector):
         for node in tree.xpath(self.settings.links_xpath):
             if not isinstance(node, etree._Element):
                 raise SourceError("Community link selector must return elements")
-            url = urljoin(str(response.url), node.get("href", ""))
+            url = self.article_url(urljoin(str(response.url), node.get("href", "")))
             if not self.allowed(url):
                 continue
             # List anchors contain only the question excerpt, never the surrounding user row.
@@ -158,9 +186,16 @@ class CommunityConnector(FixtureConnector):
         if not self.allowed(str(response.url)):
             raise SourceError("Community redirect is outside the configured article paths")
         tree = html.fromstring(response.text)
+        # Read the date and title first: on some boards they sit in the author line, which is
+        # removed below together with replies so no identity reaches the stored text.
+        raw_date = selected_text(tree, self.settings.date_xpath)
         title = selected_text(tree, self.settings.title_xpath)
+        for xpath in self.settings.exclude_xpaths:
+            for element in tree.xpath(xpath):
+                if isinstance(element, etree._Element):
+                    element.drop_tree()
         body = selected_text(tree, self.settings.body_xpath)
-        published = iso_date(selected_text(tree, self.settings.date_xpath))
+        published = parse_post_date(raw_date, self.settings)
         updated = replace(
             candidate,
             title=title or "[Chưa có thông tin]",

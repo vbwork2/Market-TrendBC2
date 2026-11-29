@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" fill="none" role="img" aria-label="Market Trends - Maternity and Care Insights">
+  <defs>
+    <linearGradient id="mt-full-warm" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#FDA481"/>
+    </linearGradient>
+    <linearGradient id="mt-full-cool" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path d="M 37.7 10.75 A 22 22 0 1 0 47.55 47.55" stroke="url(#mt-full-warm)" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="23" cy="22.5" r="3.8" fill="url(#mt-full-warm)"/>
+    <path d="M 20 40 L 29 31 L 35 37 L 51 21" stroke="url(#mt-full-cool)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 44 21 L 51 21 L 51 28" stroke="#0D9488" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 52 6.5 Q 52 11 56.5 11 Q 52 11 52 15.5 Q 52 11 47.5 11 Q 52 11 52 6.5 Z" fill="#0D9488"/>
+  </g>
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+    <text x="76" y="34" font-size="22" font-weight="700" letter-spacing="1.4" fill="#0F172A">MARKET <tspan fill="#0D9488">TRENDS</tspan></text>
+    <text x="77" y="50" font-size="9.5" font-weight="500" letter-spacing="2.1" fill="#64748B">MATERNITY &amp; CARE INSIGHTS</text>
+  </g>
+</svg>

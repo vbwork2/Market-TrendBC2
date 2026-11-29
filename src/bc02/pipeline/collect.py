@@ -26,6 +26,7 @@ import httpx
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
+from bc02.adapters.tavily import TAVILY_ENDPOINT, SearchBudgetReached, TavilySearch
 from bc02.config import Configuration, Source
 from bc02.connectors.base import Candidate, QueryPlan, SourceConnector, SourceError
 from bc02.connectors.browser import (
@@ -36,6 +37,11 @@ from bc02.connectors.browser import (
 )
 from bc02.connectors.community import CommunityConnector
 from bc02.connectors.implementations import RssConnector, SitemapConnector, WebListConnector
+from bc02.connectors.research import (
+    RESEARCH_ENDPOINTS,
+    ClinicalTrialsConnector,
+    PubMedConnector,
+)
 from bc02.db.locks import job_lock
 from bc02.db.models import CrawlRun, CrawlUrl, RawDocument, SourceRow, utcnow
 from bc02.pipeline.filtering import screen_document
@@ -47,19 +53,23 @@ from bc02.policy.gate import PolicyClient, PolicyDenied, check_url
 
 logger = logging.getLogger(__name__)
 
-# Naver and web search stay disabled until their providers are approved.
+# The API sources also require explicit source approval.
 LIVE_CONNECTORS: dict[str, Callable[[PolicyClient], SourceConnector]] = {
     "rss": RssConnector,
     "web_list": WebListConnector,
     "sitemap": SitemapConnector,
     "community": CommunityConnector,
 }
+RESEARCH_CONNECTORS: dict[str, Callable[[PolicyClient], SourceConnector]] = {
+    "pubmed": PubMedConnector,
+    "clinicaltrials": ClinicalTrialsConnector,
+}
 
 # These states are picked up again by later polls even when the feed no longer lists the link.
 RETRY_STATES = {"budget", "failed"}
 DISCOVERY_MISS = ("off_topic", "discovery")
 # Dates the publisher states as the publication time, rather than a modification time.
-PUBLISHED_SOURCES = {"feed_published", "sitemap_news", "community_published"}
+PUBLISHED_SOURCES = {"feed_published", "sitemap_news", "community_published", "api_published"}
 DISCOVERY_VERSION = "frontier-v2"
 
 
@@ -76,6 +86,7 @@ def query_terms(source: Source, config: Configuration) -> list[str]:
             for pack in config.domains
             if pack.status == "active" and source.group in pack.source_groups
             for language in source.languages
+            if source.connector != "web_search" or language != "ko"
             for term in pack.queries.get(language, [])
         )
     )
@@ -85,8 +96,20 @@ def query_plans(source: Source, config: Configuration) -> Iterable[tuple[QueryPl
     """Yield each plan and whether it is a keyword feed, starting with the keyword feeds."""
     assert source.url is not None
     crawler = config.pipeline.crawler
+    if source.connector in {"api", "web_search"}:
+        days = (
+            config.pipeline.web_search.lookback_days
+            if source.connector == "web_search"
+            else config.pipeline.prefilter["max_age_days"]
+        )
+        since = datetime.now(UTC) - timedelta(days=days)
+        for term in query_terms(source, config):
+            yield QueryPlan(source.id, source.url, term=term, since=since), True
+        return
     # Only list pages use these: their links include menus and footers, not just articles.
-    keywords = discovery_keywords(config, source)
+    # A source that sets discovery_filter: none lists a content search already scoped by its
+    # URL, where titles often lack the scope term (82cook, 10/11/2026).
+    keywords = () if source.discovery_filter == "none" else discovery_keywords(config, source)
 
     def plan(url: str) -> QueryPlan:
         return QueryPlan(
@@ -138,7 +161,10 @@ class Frontier:
             return True
 
 
-def load_frontier(session: Session, max_attempts: int) -> Frontier:
+def load_frontier(
+    session: Session, max_attempts: int, reopen_since: datetime | None = None
+) -> Frontier:
+    """`reopen_since` (backfill only) retries too_old links published on or after that time."""
     frontier = Frontier()
     rows = session.execute(
         select(
@@ -156,9 +182,15 @@ def load_frontier(session: Session, max_attempts: int) -> Frontier:
         frontier.attempts[url] = attempts
         if (status, reason) == DISCOVERY_MISS:
             continue
-        if status in RETRY_STATES and attempts < max_attempts:
-            if published is not None and published.tzinfo is None:
-                published = published.replace(tzinfo=UTC)
+        if published is not None and published.tzinfo is None:
+            published = published.replace(tzinfo=UTC)
+        reopened = (
+            status == "too_old"
+            and reopen_since is not None
+            and published is not None
+            and published >= reopen_since
+        )
+        if (status in RETRY_STATES or reopened) and attempts < max_attempts:
             frontier.retry.setdefault(source_id, []).append(
                 Candidate(source_id, url, title, published, "", date_source)
             )
@@ -243,6 +275,9 @@ def scan_source(
         emit("discovering", stats)
         try:
             found = list(connector.discover(plan))
+        except SearchBudgetReached:
+            stats["query_budget_exhausted"] = True
+            break
         except (PolicyDenied, SourceError, httpx.HTTPError) as exc:
             stats["feeds_failed"] += 1
             stats["error"] = str(exc)
@@ -322,7 +357,10 @@ def scan_source(
         if stats["fetch_attempts"] >= crawler.max_items_per_source:
             link(url, candidate, "budget")
             continue
-        scoped = replace(candidate, source_id=policy_scope(source, url))
+        scoped = replace(
+            candidate,
+            source_id=source.id if source.connector == "api" else policy_scope(source, url),
+        )
         if source.id in client.stopped_sources or scoped.source_id in client.stopped_sources:
             link(url, candidate, "budget", "source stopped")
             continue
@@ -382,8 +420,11 @@ def fetch_one(
     candidate = document.candidate
     language = source.languages[0]
     try:
-        text = extract(document.content, document.content_type, language, config)
         metadata = page_metadata(document.content) if "html" in document.content_type else {}
+        if source.connector == "web_search" and len(source.languages) > 1:
+            declared = metadata.get("language")
+            language = declared if declared in source.languages else "und"
+        text = extract(document.content, document.content_type, language, config)
         page_date = metadata.get("published")
     except Exception as exc:  # A parser bug on one page must not end the batch.
         stats["failed"] += 1
@@ -435,7 +476,9 @@ def fetch_one(
     # Feeds sometimes carry timestamps ahead of the clock; keep the value and flag it.
     if published is not None and published > now + timedelta(days=1):
         details["date_flag"] = "future"
-    assessment = screen_document(candidate.title, text, details["published"], config, source.group)
+    assessment = screen_document(
+        candidate.title, text, details["published"], config, source.group, stream=source.stream
+    )
     details["relevance_filter"] = assessment.model_dump()
     statuses = stats["filter_statuses"]
     statuses[assessment.status] = statuses.get(assessment.status, 0) + 1
@@ -469,7 +512,20 @@ def fetch_one(
     link(url, candidate, "stored", attempted=True, published=published, raw_id=raw_id)
 
 
-def skip_reason(source: Source, renderer: Renderer | None) -> str:
+def skip_reason(source: Source, renderer: Renderer | None, search: TavilySearch | None) -> str:
+    if source.connector in {"api", "web_search"}:
+        if source.terms_status != "approved":
+            return "Source terms not approved"
+        endpoint = (
+            TAVILY_ENDPOINT
+            if source.connector == "web_search"
+            else RESEARCH_ENDPOINTS.get(source.api or "")
+        )
+        if source.url != endpoint:
+            return "Invalid API endpoint"
+        if source.connector == "web_search" and search is None:
+            return "Tavily provider or API key is missing"
+        return ""
     if source.connector not in LIVE_CONNECTORS or not source.url:
         return "Not supported"
     if source.render_js and renderer is None:
@@ -486,8 +542,28 @@ def run_collection(
     sleep: Callable[[float], None] = time.sleep,
     on_progress: ProgressCallback | None = None,
     renderer: Renderer | None = None,
+    backfill_days: int | None = None,
 ) -> str:
-    """One poll over every enabled source; the lock keeps polls from overlapping."""
+    """One poll over every enabled source; the lock keeps polls from overlapping.
+
+    `backfill_days` widens the age window for this run only and retries links an earlier poll
+    skipped as too old. Every other policy check (robots, rate limit, 403/429) still applies.
+    The weekly processing keeps its own prefilter.max_age_days window.
+    """
+    reopen_since = None
+    if backfill_days is not None:
+        if backfill_days <= config.pipeline.prefilter["max_age_days"]:
+            raise ValueError("backfill_days must exceed prefilter.max_age_days")
+        config = config.model_copy(deep=True)
+        config.pipeline.prefilter["max_age_days"] = backfill_days
+        reopen_since = datetime.now(UTC) - timedelta(days=backfill_days)
+        # Deeper list pages for this run only; the copy above leaves regular polls unchanged.
+        config.sources.sources = [
+            source.model_copy(update={"max_pages": source.backfill_max_pages})
+            if source.backfill_max_pages
+            else source
+            for source in config.sources.sources
+        ]
     crawler = config.pipeline.crawler
     client = PolicyClient(http, crawler, os.getenv("CONTACT_EMAIL", ""), sleep=sleep)
     sources = [source for source in config.sources.sources if source.enabled]
@@ -501,7 +577,7 @@ def run_collection(
             renderer = PlaywrightRenderer(config.pipeline.browser)
         try:
             return collect_sources(
-                engine, config, client, sources, output_dir, on_progress, renderer
+                engine, config, client, sources, output_dir, on_progress, renderer, reopen_since
             )
         finally:
             if renderer is not None:
@@ -597,6 +673,7 @@ def collect_sources(
     output_dir: Path,
     on_progress: ProgressCallback | None,
     renderer: Renderer | None,
+    reopen_since: datetime | None = None,
 ) -> str:
     run_id = str(uuid4())
     crawler = config.pipeline.crawler
@@ -606,6 +683,23 @@ def collect_sources(
     completed = 0
     output_dir.mkdir(parents=True, exist_ok=True)
     config_hash = hashlib.sha256(config.model_dump_json().encode("utf-8")).hexdigest()
+    search = None
+    api_key = os.getenv("TAVILY_API_KEY", "").strip()
+    if os.getenv("WEB_SEARCH_PROVIDER") == "tavily" and api_key:
+        search = TavilySearch(
+            client,
+            api_key,
+            config.pipeline.web_search,
+            config.pipeline.alerts["api_quota_warning_rate"],
+        )
+
+    def connector_for(source: Source) -> SourceConnector:
+        if source.connector == "web_search":
+            assert search is not None
+            return search
+        if source.api:
+            return RESEARCH_CONNECTORS[source.api](client)
+        return LIVE_CONNECTORS[source.connector](client)
 
     def emitter(source_id: str) -> Callable[[str, dict[str, Any]], None]:
         def emit(phase: str, stats: dict[str, Any]) -> None:
@@ -648,10 +742,10 @@ def collect_sources(
         session.add(run)
         session.commit()
         try:
-            frontier = load_frontier(session, crawler.max_fetch_attempts)
+            frontier = load_frontier(session, crawler.max_fetch_attempts, reopen_since)
             runnable: list[Source] = []
             for source in sources:
-                reason = skip_reason(source, renderer)
+                reason = skip_reason(source, renderer, search)
                 if reason:
                     source_metrics[source.id] = {"stream": source.stream, "error": reason}
                     logger.warning("Source %s skipped: %s", source.id, reason)
@@ -705,7 +799,7 @@ def collect_sources(
                     pool.submit(
                         scan_source,
                         source,
-                        LIVE_CONNECTORS[source.connector](client),
+                        connector_for(source),
                         client,
                         config,
                         frontier,
@@ -744,9 +838,8 @@ def collect_sources(
                     file.write(json.dumps(record, ensure_ascii=False) + "\n")
         except BaseException as exc:
             session.rollback()
-            run.status = (
-                "interrupted" if isinstance(exc, (KeyboardInterrupt, SystemExit)) else "failed"
-            )
+            # Control-flow signals (Ctrl+C, exit, a dashboard script stop) are not crawl errors.
+            run.status = "failed" if isinstance(exc, Exception) else "interrupted"
             run.metrics = {
                 **collection_metrics(source_metrics, sources),
                 "failure_type": type(exc).__name__,

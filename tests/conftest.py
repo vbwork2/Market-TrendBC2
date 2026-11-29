@@ -13,7 +13,30 @@ from bc02.db.session import migrate
 
 
 @pytest.fixture(autouse=True)
+def dashboard_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    if request.module.__name__ != "test_dashboard_auth":
+        from bc02.dashboard import auth
+
+        monkeypatch.setattr(auth, "authenticated_user", lambda: "admin")
+
+
+@pytest.fixture
+def legacy_dashboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from bc02 import config
+
+    original = config.load_config
+
+    def legacy(*args: Any, **kwargs: Any) -> config.Configuration:
+        result = original(*args, **kwargs)
+        result.pipeline.dashboard.topic_workspace = False
+        return result
+
+    monkeypatch.setattr(config, "load_config", legacy)
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "false")
     original_connect = socket.socket.connect
     original_socketpair = socket.socketpair
     internal = threading.local()

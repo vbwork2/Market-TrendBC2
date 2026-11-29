@@ -22,6 +22,9 @@ discovery_terms:
   ko: ["산후조리", "산후 조리"]
   ja: ["産後ケア施設", "産後ホテル", "産後ケアホテル"]
 # Chủ đề cho trang Xu hướng. LLM chỉ được chọn trong danh sách này. Khối Kinh doanh rà soát.
+topic_aliases:
+  gia_goi_dich_vu: [chi phí, bảng giá]
+  mo_hinh_moi: [mô hình lưu trú, ở cữ tại nhà]
 topics:
   gia_goi_dich_vu: Giá và gói dịch vụ
   mo_hinh_moi: Mô hình ở cữ mới (khách sạn, tại nhà, ngắn ngày)
@@ -30,6 +33,18 @@ topics:
   nhu_cau_trai_nghiem: Nhu cầu và trải nghiệm khách hàng
   nhan_su_chuyen_mon: Nhân sự và chuyên môn chăm sóc
   an_toan_chat_luong: An toàn, chất lượng, sự cố
+# Cách dịch thống nhất thuật ngữ nguồn sang tiếng Việt. Khối Kinh doanh rà soát.
+glossary:
+  산후조리원: trung tâm ở cữ
+  공공산후조리원: trung tâm ở cữ công lập
+  산모·신생아 건강관리사: nhân viên chăm sóc mẹ và bé tại nhà
+  月子中心: trung tâm ở cữ
+  產後護理之家: trung tâm ở cữ
+  产后护理中心: trung tâm ở cữ
+  坐月子: ở cữ
+  産後ケア施設: cơ sở chăm sóc sau sinh
+  産後ケア: chăm sóc sau sinh
+  doula: doula (người hỗ trợ mẹ trước và sau sinh)
 relevance_rubric: rubrics/o_cu_v1.md
 filter_terms:
   vi: ["ở cữ", "trung tâm hậu sản"]
@@ -37,10 +52,11 @@ filter_terms:
   zh: ["月子", "產後護理之家", "产后护理中心"]
   ko: ["산후조리", "산후 조리"]
   ja: ["産後ケア施設", "産後ホテル", "産後ケアホテル"]
-# Giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm E5.
+# Đề xuất E5 (docs/ranking_rationale.md mục 6.2), người dùng duyệt ngày 10/11/2026.
+# Nhãn E5 là llm_proxy; đo lại khi có nhãn của Khối Kinh doanh.
 ranking:
-  relevance: 0.4
-  freshness: 0.3
-  sources: 0.3
+  relevance: 0.7
+  freshness: 0.15
+  sources: 0.15
   half_life_days: 14
 schedule: "0 1 * * 1"

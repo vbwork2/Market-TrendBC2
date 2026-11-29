@@ -43,6 +43,21 @@ def test_migration_has_business_and_frontier_tables(engine) -> None:
         "report_deliveries",
         "crawl_urls",
         "job_locks",
+        "translations",
+        "rag_story_docs",
+        "rag_chunks",
+        "chat_sessions",
+        "chat_messages",
+        "chat_memories",
+        "user_profiles",
+        "user_events",
+        "user_visits",
+        "watched_questions",
+        "topic_summaries",
+        "summary_reads",
+        "market_summaries",
+        "approved_entities",
+        "dashboard_accounts",
     }
 
 
@@ -51,13 +66,19 @@ def test_rerun_idempotency_and_shared_story(engine) -> None:
     run_fixture(engine, config)
     before = counts(engine)
     run = run_fixture(engine, config)
-    assert before == counts(engine) == [4, 4, 1]
+    # Five fixture articles: four identical texts merge; the community post is its own story.
+    assert before == counts(engine) == [5, 5, 2]
     with Session(engine) as session:
         rows = list(session.scalars(select(StoryDomain).where(StoryDomain.run_id == run)))
-        assert len(rows) == 2
-        assert rows[0].story_id == rows[1].story_id
-        assert rows[0].score != rows[1].score
-        assert {row.domain_id for row in rows} == {"o_cu", "cham_soc_sau_sinh"}
+        scopes = {pack.domain_id for pack in load_config().domains}
+        assert len(rows) == 2 * len(scopes)
+        by_story: dict[str, list[StoryDomain]] = {}
+        for row in rows:
+            by_story.setdefault(row.story_id, []).append(row)
+        for shared in by_story.values():
+            assert {row.domain_id for row in shared} == scopes
+            # Relevance differs by scope, so one story has more than one score.
+            assert len({row.score for row in shared}) > 1
         assert all(domain.published_run_id == run for domain in session.scalars(select(Domain)))
 
 
@@ -82,7 +103,7 @@ def test_gate_failure_preserves_previous_period(engine) -> None:
             session,
             domain,
             new,
-            {"search_engine"},
+            {"search_engine", "web_crawl"},
             0,
             1,
             config,
@@ -109,15 +130,20 @@ def test_publish_gate_rejects_bad_snapshots(engine, tmp_path: Path, reason: str)
             )
             row.links = []
             session.flush()
+        checks = []
         assert not publish_scope(
             session,
             domain,
             new,
-            {"a", "b", "c"},
+            {"newsletter_website", "web_crawl", "search_engine"},
             1 if reason == "llm" else 0,
             10,
             config,
+            checks,
         )
+        assert [check["id"] for check in checks if not check["passed"]] == [
+            "link_coverage" if reason == "links" else "llm_error_rate"
+        ]
         assert domain.published_run_id == old
 
 
@@ -135,7 +161,7 @@ def test_sample_domain_requires_no_core_changes(engine, tmp_path: Path) -> None:
 def test_dashboard_projection_and_feedback(engine) -> None:
     run_fixture(engine, load_config())
     rows = published_rows(engine, demo=True)
-    assert len(rows) == 2
+    assert len(rows) == 2 * len(load_config().domains)
     assert not {"text", "content", "embedding"} & rows[0].keys()
     assert published_rows(engine, demo=False) == []
     save_feedback(engine, rows[0], "useful", "developer")
@@ -161,7 +187,7 @@ def test_only_published_history_is_visible(engine) -> None:
     second = run_fixture(engine, config)
     history = published_rows(engine, demo=True, include_history=True)
     assert {row["run_id"] for row in history} == {first, second}
-    assert len(published_rows(engine, demo=True)) == 2
+    assert len(published_rows(engine, demo=True)) == 2 * len(load_config().domains)
     save_feedback(
         engine, next(row for row in history if row["run_id"] == first), "selected", "developer"
     )

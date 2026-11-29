@@ -1,0 +1,20 @@
+{"id":"U01","question":"Theo dõi hộ em tin về Bộ Y tế Việt Nam nhé","expected":{"intent":"track_request","target":"Bộ Y tế Việt Nam"}}
+{"id":"U02","question":"Cho mình theo dõi Villa Mom với","expected":{"intent":"track_request","target":"Villa Mom"}}
+{"id":"U03","question":"Mình quan tâm chuyện trợ cấp IVF Đài Loan, có gì mới thì báo mình","expected":{"intent":"track_request","target":"ho_tro_sinh_san/chinh_sach_bao_hiem"}}
+{"id":"U04","question":"Thêm Saint Bella vào danh sách theo dõi","expected":{"intent":"track_request","target":"Saint Bella"}}
+{"id":"U05","question":"Từ giờ để ý giúp mình giá ở cữ","expected":{"intent":"track_request","target":"o_cu/gia_goi_dich_vu"}}
+{"id":"U06","question":"Tôi muốn nhận cập nhật về an toàn chất lượng ở cữ","expected":{"intent":"track_request","target":"o_cu/an_toan_chat_luong"}}
+{"id":"U07","question":"Bạn có thể theo dõi giúp mình chính sách ở cữ được không?","expected":{"intent":"track_request","target":"o_cu/chinh_sach_quy_dinh"}}
+{"id":"U08","question":"Xem giúp mình đang theo dõi những mục nào","expected":{"intent":"track_status"}}
+{"id":"U09","question":"Những gì mình theo dõi tuần này có biến động gì?","expected":{"intent":"track_updates"}}
+{"id":"U10","question":"Hủy theo dõi Villa Mom","expected":{"intent":"track_remove","target":"Villa Mom"}}
+{"id":"U11","question":"Xóa Saint Bella khỏi danh sách theo dõi","expected":{"intent":"track_remove","target":"Saint Bella"}}
+{"id":"U12","question":"Trong danh mục có những công ty nào ở Trung Quốc?","expected":{"intent":"entity_list"}}
+{"id":"U13","question":"Bác sĩ theo dõi giúp thai phụ phát hiện sớm biến chứng nào?","expected":null}
+{"id":"U14","question":"Chương trình nào theo dõi sức khỏe mẹ sau sinh ở Hàn Quốc?","expected":null}
+{"id":"U15","question":"Tin này theo dõi cho thấy giá tăng bao nhiêu?","expected":null}
+{"id":"U16","question":"Có ứng dụng nào giúp mình theo dõi cử động thai không?","expected":null}
+{"id":"U17","question":"Danh sách trung tâm ở cữ ở Seoul có giá bao nhiêu?","expected":null}
+{"id":"U18","question":"Liệt kê các tin theo dõi diễn biến trợ cấp sinh con ở Nhật","expected":null}
+{"id":"U19","question":"Chính quyền Seoul cho biết sẽ theo dõi giá ở cữ ra sao","expected":null}
+{"id":"U20","question":"Cập nhật mới nhất về IVF ở Hàn Quốc là gì?","expected":null}

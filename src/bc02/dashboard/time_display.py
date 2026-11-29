@@ -1,5 +1,6 @@
 """Display dates and timestamps in the configured dashboard timezone."""
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
@@ -27,11 +28,27 @@ def _parse_time(value: str) -> date | datetime | None:
             return None
 
 
-def display_time(value: datetime | str, timezone: str) -> str:
+def display_time(value: date | datetime | str, timezone: str) -> str:
     parsed = _parse_time(value) if isinstance(value, str) else value
     if isinstance(parsed, datetime):
         return local_time(parsed, timezone).strftime(_DATETIME_FORMAT)
     return parsed.strftime(_DATE_FORMAT) if parsed is not None else str(value)
+
+
+def period_label(value: datetime | str, timezone: str) -> str:
+    return f"Kỳ {display_time(value, timezone)}"
+
+
+def period_labels(periods: Mapping[str, datetime | str], timezone: str) -> dict[str, str]:
+    """Label periods in chronological order, numbering repeated display timestamps."""
+    labels = {run_id: period_label(value, timezone) for run_id, value in periods.items()}
+    counts = Counter(labels.values())
+    editions: Counter[str] = Counter()
+    for run_id, label in labels.items():
+        if counts[label] > 1:
+            editions[label] += 1
+            labels[run_id] = f"{label} · Bản {editions[label]}"
+    return labels
 
 
 def _publication_time(value: date | datetime | None, timezone: str) -> datetime | None:

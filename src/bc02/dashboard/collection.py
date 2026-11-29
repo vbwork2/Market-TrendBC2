@@ -18,6 +18,7 @@ from bc02.adapters.clients import live_clients
 from bc02.config import Configuration
 from bc02.dashboard.reports import ReportBundle, published_report
 from bc02.dashboard.repository import published_rows
+from bc02.dashboard.time_display import display_time, period_label
 from bc02.db.locks import LockBusy
 from bc02.db.models import CrawlRun
 from bc02.pipeline.collect import run_collection
@@ -153,7 +154,6 @@ def run_dashboard_processing(
 
 
 def render_workflow_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Một lượt chạy, từ nguồn đến báo cáo")
     st.caption(
         "Thu thập nguồn đã duyệt → gộp tin và kiểm chứng AI → publish gate → Excel. "
         "Báo cáo dùng kỳ đã xuất bản của từng scope. Email tải xuống là bản xem trước."
@@ -255,7 +255,6 @@ def render_embedding_setup(config: Configuration) -> None:
 
 
 def render_collection_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Chạy thu thập")
     st.caption(
         "Thu thập thật từ các nguồn đang bật, không dùng dữ liệu mẫu. "
         "Danh sách bài đã lấy hiện bên dưới; tóm tắt được xuất bản sau xử lý AI và publish gate."
@@ -310,7 +309,8 @@ def render_collection_controls(engine: Engine, config: Configuration) -> None:
         with Session(engine) as session:
             run = session.get(CrawlRun, previous_run_id)
             if run is not None and not run.fixture:
-                st.success(f"Đã hoàn tất lượt thu thập: {run.id}")
+                started = display_time(run.started_at, config.pipeline.timezone)
+                st.success(f"Đã hoàn tất lượt thu thập lúc {started} (giờ Việt Nam).")
                 if run.status == "held":
                     st.warning("Kỳ chưa đạt publish gate. Dashboard giữ kỳ đã đạt trước đó.")
                 stats = run.metrics.get("sources", {})
@@ -332,7 +332,6 @@ def render_collection_controls(engine: Engine, config: Configuration) -> None:
 
 
 def render_filter_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Lọc dữ liệu đã cào")
     st.caption(
         "Đối chiếu nội dung đã lưu với scope và tín hiệu thị trường, không cần gọi mạng. "
         "Bài gốc được giữ để rà soát. Ứng viên vẫn cần AI kiểm chứng trước khi xuất bản."
@@ -360,7 +359,6 @@ def render_filter_controls(engine: Engine, config: Configuration) -> None:
 
 
 def render_processing_controls(engine: Engine, config: Configuration) -> None:
-    st.subheader("Chạy xử lý AI")
     reason = processing_blocker(config)
     busy = collection_lock(engine.url.render_as_string(hide_password=False)).locked()
     if st.button(
@@ -387,7 +385,8 @@ def render_processing_controls(engine: Engine, config: Configuration) -> None:
             if processed is not None and not processed.fixture:
                 publication = processed.metrics.get("publication", {})
                 count = sum(bool(value) for value in publication.values())
-                st.success(f"Đã hoàn tất kỳ xử lý: {previous}.")
+                label = period_label(processed.started_at, config.pipeline.timezone)
+                st.success(f"Đã xử lý xong {label} (giờ Việt Nam).")
                 if count:
                     st.info(f"{count}/{len(publication)} scope được xuất bản. Xem trang Báo cáo.")
                 else:

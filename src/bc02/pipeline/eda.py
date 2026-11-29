@@ -28,7 +28,7 @@ DISCLAIMER = (
 MISSING = "[Chưa có thông tin]"
 
 
-def readonly_engine(url: str) -> Engine:
+def readonly_engine(url: str, *, connect_timeout: int | None = None) -> Engine:
     """Open existing SQLite files without creating or migrating them."""
     parsed = make_url(url)
     if parsed.get_backend_name() == "sqlite":
@@ -39,6 +39,8 @@ def readonly_engine(url: str) -> Engine:
         return create_engine("sqlite://", creator=lambda: sqlite3.connect(uri, uri=True))
     if parsed.get_backend_name() != "postgresql":
         raise ValueError("EDA supports SQLite and PostgreSQL only")
+    if connect_timeout is not None:
+        parsed = parsed.update_query_dict({"connect_timeout": str(connect_timeout)})
     return create_engine(parsed)
 
 
@@ -184,7 +186,15 @@ def review_samples(
             status = scope.get("status", "unassessed")
             # Global age/length/date restrictions override a lexical match in one scope.
             if assessment.get("reasons") and any(
-                reason in {"too_old", "too_short", "invalid_url", "blocked_url", "invalid_date"}
+                reason
+                in {
+                    "too_old",
+                    "too_short",
+                    "invalid_url",
+                    "listing_page",
+                    "blocked_url",
+                    "invalid_date",
+                }
                 for reason in assessment["reasons"]
             ):
                 status = assessment.get("status", "unassessed")

@@ -20,7 +20,7 @@ def input_signature(
 ) -> str:
     value = {
         "documents": sorted((doc.id, doc.content_hash, doc.canonical_url) for doc in documents),
-        "scope": pack.model_dump(mode="json"),
+        "scope": pack.model_dump(mode="json", exclude={"topic_aliases", "topic_descriptions"}),
         "rubric": config.rubrics[pack.domain_id].text,
         # Scheduling and remaining budgets do not change an already verified output.
         "llm_settings": config.pipeline.llm.model_dump(
@@ -30,6 +30,9 @@ def input_signature(
                 "max_calls_per_run",
                 "max_cost_usd_per_run",
                 "max_stories_per_scope",
+                "max_repair_attempts",
+                "triage_input_chars",
+                "triage_max_output_tokens",
                 "timeout_seconds",
                 "check_max_output_tokens",
                 "check_prompt",
@@ -38,6 +41,7 @@ def input_signature(
             },
         ),
         "model": getattr(llm, "model", type(llm).__name__),
+        "verifier_model": getattr(llm, "verifier_model", None),
     }
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -61,6 +65,23 @@ def cached_enrichment(
         if row.result.get("input_signature") == signature:
             return row
     return None
+
+
+def triaged_out(session: Session, story_id: str, scope: str, signature: str) -> bool:
+    """A story whose same input the short triage call already graded as unrelated."""
+    rows = session.scalars(
+        select(EnrichmentRun).where(
+            EnrichmentRun.story_id == story_id,
+            EnrichmentRun.domain_id == scope,
+            EnrichmentRun.valid.is_(False),
+        )
+    )
+    return any(
+        row.result.get("stage") == "triage"
+        and row.result.get("input_signature") == signature
+        and row.result.get("triage", {}).get("relevance") == 0
+        for row in rows
+    )
 
 
 def cached_output(row: EnrichmentRun) -> Enrichment:

@@ -1,0 +1,33 @@
+version: entities-v1
+exclude: [Người đăng, Người hỏi, Bài viết, Cơ sở này, Hàn Quốc, IVF, Trung tâm ở cữ]
+entities:
+  - {id: seoul_safe_postpartum_center, name: Trung tâm ở cữ an tâm kiểu Seoul, kind: program, country: Hàn Quốc, aliases: [서울형 안심 산후조리원, Chương trình trung tâm ở cữ an tâm kiểu Seoul]}
+  - {id: korea_public_postpartum_centers, name: Trung tâm ở cữ công lập Hàn Quốc, kind: public_facility, country: Hàn Quốc, aliases: [공공산후조리원, 전국 공공산후조리원, Trung tâm ở cữ công lập tại Hàn Quốc, Trung tâm ở cữ công lập ở Hàn Quốc, Trung tâm ở cữ công lập trên toàn Hàn Quốc]}
+  - {id: seoul_public_postpartum_centers, name: Trung tâm ở cữ công lập Seoul, kind: public_facility, country: Hàn Quốc, aliases: [서울 공공산후조리원, Trung tâm ở cữ công lập tại Seoul, Trung tâm ở cữ công lập ở Seoul]}
+  - {id: taebaek_public_postpartum_center, name: Trung tâm ở cữ công lập Taebaek, kind: public_facility, country: Hàn Quốc, aliases: [태백 공공산후조리원]}
+  - {id: multicultural_postpartum_priority, name: Trung tâm ở cữ công lập cho gia đình đa văn hóa, kind: policy, country: Hàn Quốc, aliases: [Chính sách ưu tiên trung tâm ở cữ công lập cho gia đình đa văn hóa]}
+  - {id: seoul_private_postpartum_centers, name: Trung tâm ở cữ tư nhân Seoul, kind: private_group, country: Hàn Quốc, aliases: [서울 민간 산후조리원, 산후조리원 tư nhân ở Seoul]}
+  - {id: korea_private_postpartum_centers, name: Trung tâm ở cữ tư nhân Hàn Quốc (toàn quốc), kind: private_group, country: Hàn Quốc, aliases: [Trung tâm ở cữ tư nhân trên toàn quốc, 산후조리원 일반실 전국 평균]}
+  - {id: gwangju_private_postpartum_centers, name: Trung tâm ở cữ tư nhân Gwangju, kind: private_group, country: Hàn Quốc}
+  - {id: korea_maternal_newborn_health, name: Chương trình hỗ trợ sức khỏe mẹ và trẻ sơ sinh, kind: program, country: Hàn Quốc, aliases: [산모·신생아 건강관리 지원사업, 산모·신생아 건강관리 지원, Chương trình hỗ trợ quản lý sức khỏe mẹ và bé]}
+  - {id: first_meeting_voucher, name: 'Phiếu "Lần gặp đầu tiên"', kind: subsidy, country: Hàn Quốc, aliases: [첫만남이용권]}
+  - {id: korea_child_welcome_subsidy, name: Trợ cấp đón con, kind: subsidy, country: Hàn Quốc, aliases: [아이맞이지원금]}
+  - {id: gyeonggi_postpartum_subsidy, name: Chương trình hỗ trợ chi phí ở cữ Gyeonggi, kind: subsidy, country: Hàn Quốc}
+  - {id: korea_maternal_health_decree, name: Nghị định thi hành Luật Sức khỏe bà mẹ trẻ em, kind: law, country: Hàn Quốc, aliases: [모자보건법 시행령, 모자보건법 시행령 별표 기준]}
+  - {id: korea_mohw, name: Bộ Y tế và Phúc lợi Hàn Quốc, kind: agency, country: Hàn Quốc, aliases: [Bộ Y tế Hàn Quốc, 보건복지부]}
+  - {id: seoul_government, name: Chính quyền thành phố Seoul, kind: agency, country: Hàn Quốc, aliases: [서울시]}
+  - {id: gyeonggi_government, name: Chính quyền tỉnh Gyeonggi, kind: agency, country: Hàn Quốc, aliases: [Gyeonggi]}
+  - {id: merck_korea, name: Merck Hàn Quốc, kind: company, country: Hàn Quốc}
+  - {id: taiwan_hpa, name: Cục Y tế Quốc dân Đài Loan, kind: agency, country: Đài Loan, aliases: [國健署, Cơ quan y tế Đài Loan]}
+  - {id: renwu_postpartum_center, name: 'Trung tâm ở cữ quận Nhân Vũ, Cao Hùng', kind: facility, country: Đài Loan, aliases: [Nhân Võ, 'Renwu, Kaohsiung']}
+  - {id: saint_bella, name: Saint Bella, kind: private_group, country: Trung Quốc, aliases: [圣贝拉集团]}
+  - {id: japan_postpartum_facilities, name: Cơ sở chăm sóc sau sinh Nhật Bản, kind: facility, country: Nhật Bản, aliases: [産後ケア施設]}
+  - {id: villa_mom, name: Villa Mom, kind: facility, country: Nhật Bản}
+  - {id: japan_mhlw, name: 'Bộ Y tế, Lao động và Phúc lợi Nhật Bản', kind: agency, country: Nhật Bản, aliases: [厚生労働省]}
+  - {id: japan_childbirth_allowance, name: Trợ cấp sinh con Nhật Bản, kind: subsidy, country: Nhật Bản, aliases: [Trợ cấp sinh con, 出産育児一時金]}
+  - {id: postpartum_medicaid, name: Medicaid hậu sản, kind: policy, country: Mỹ}
+  - {id: zomee, name: Zomee, kind: brand, country: Mỹ, aliases: [The Zomee Mom Line, Perfect Fit Promise]}
+  - {id: vietnam_moh, name: Bộ Y tế Việt Nam, kind: agency, country: Việt Nam, aliases: [Bộ Y tế]}
+  - {id: vietnam_health_insurance, name: Bảo hiểm y tế Việt Nam, kind: policy, country: Việt Nam, aliases: [BHYT]}
+  - {id: my_duc_hospital, name: Bệnh viện Mỹ Đức, kind: facility, country: Việt Nam}
+  - {id: hong_ngoc_yen_ninh_ivf, name: Trung tâm IVF Hồng Ngọc Yên Ninh, kind: facility, country: Việt Nam}

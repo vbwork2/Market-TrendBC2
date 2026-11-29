@@ -3,6 +3,7 @@
 import re
 from base64 import b64encode
 from functools import lru_cache
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 
@@ -28,7 +29,26 @@ def design_styles() -> str:
     fonts = re.sub(r"url\((fonts/[a-z0-9-]+\.woff2)\)", embed_font, fonts)
     tokens = (assets / "tokens.css").read_text(encoding="utf-8")
     dashboard = (assets / "dashboard.css").read_text(encoding="utf-8")
+    dashboard = dashboard.replace(
+        'url("assistant-mark.svg")', f'url("{asset_data_url("assistant-mark.svg")}")'
+    )
     return f"<style>{fonts}\n{tokens}\n{dashboard}</style>"
+
+
+@lru_cache(maxsize=1)
+def brand_mark() -> str:
+    """Inline the logo icon so its gradient can follow the theme's ink color."""
+    svg = (design_assets() / "brand-mark.svg").read_text(encoding="utf-8")
+    return svg.replace('width="64" height="64" ', 'aria-hidden="true" ', 1).replace(
+        ' role="img" aria-label="Market Trends"', "", 1
+    )
+
+
+@lru_cache(maxsize=4)
+def asset_data_url(name: str) -> str:
+    """Load a packaged SVG asset without making an external request."""
+    encoded = b64encode((design_assets() / name).read_bytes()).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"
 
 
 def design_color(name: str) -> str:
@@ -42,29 +62,7 @@ def design_color(name: str) -> str:
 
 def apply_theme() -> None:
     # Only packaged project CSS reaches this renderer, never article or model text.
-    st.markdown(design_styles(), unsafe_allow_html=True)
-
-
-@lru_cache(maxsize=1)
-def _brand_logo_url() -> str:
-    logo = (design_assets() / "brand-mark.svg").read_bytes()
-    return f"data:image/svg+xml;base64,{b64encode(logo).decode('ascii')}"
-
-
-def brand() -> None:
-    st.html(
-        '<div class="brand">'
-        f'<img class="brand-logo" src="{_brand_logo_url()}" alt="BC02">'
-        '<div class="brand-title">Market Trends</div></div>'
-    )
-
-
-def hero(title: str, description: str) -> None:
-    st.html(
-        '<div class="workspace-hero"><div class="eyebrow">KHÔNG GIAN NGHIÊN CỨU / BC02</div>'
-        f'<div class="hero-title">{escape(title)}</div>'
-        f'<div class="hero-description">{escape(description)}</div></div>'
-    )
+    st.html(design_styles())
 
 
 def empty_state(title: str, description: str) -> None:
@@ -74,21 +72,43 @@ def empty_state(title: str, description: str) -> None:
     )
 
 
+def badge_html(label: str, tone: str = "neutral") -> str:
+    return (
+        f'<span class="status-badge" data-tone="{escape(tone, quote=True)}">{escape(label)}</span>'
+    )
+
+
+def metric_cards(items: list[tuple[str, int | float | str]]) -> None:
+    # Several metric rows can share one page (Vận hành hệ thống), so the key follows the labels.
+    labels = "|".join(label for label, _ in items)
+    with st.container(key=f"layout-metrics-{sha256(labels.encode()).hexdigest()[:8]}"):
+        for label, value in items:
+            st.metric(label, value)
+
+
 def step_cards(states: list[tuple[str, str, str]]) -> None:
+    tones = {"Đạt": "success", "Một phần": "warning", "Chưa đạt": "neutral"}
     cards = "".join(
-        f'<div class="step-card" data-state="{escape(state, quote=True)}">'
-        f'<div class="step-state">Bước {number:02d} · {escape(state)}</div>'
+        f'<div class="step-card"><div class="step-state">{badge_html(state, tones[state])}</div>'
         f'<div class="step-label">{escape(label)}</div>'
         f'<div class="step-note">{escape(note)}</div></div>'
-        for number, (label, state, note) in enumerate(states, start=1)
+        for label, state, note in states
     )
     st.html(f'<div class="pipeline-grid">{cards}</div>')
 
 
-def story_content(title: str, summary: str, kicker: str) -> None:
+def story_card(
+    title: str, summary: str, kicker: str, meta: str, published: str, score: str, flag: str
+) -> None:
+    """Compact story card text with title and summary clamped by dashboard.css."""
     # Article and model output must never be interpreted as HTML.
+    badge = f'<span class="story-card-flag">{badge_html(flag, "warning")}</span>' if flag else ""
     st.html(
-        f'<div class="story-kicker">{escape(kicker)}</div>'
-        f'<div class="story-title">{escape(title)}</div>'
-        f'<div class="story-summary">{escape(summary)}</div>'
+        f'<div class="story-card-head">'
+        f'<span class="story-kicker">{escape(kicker)}</span>{badge}</div>'
+        f'<div class="story-card-title" title="{escape(title, quote=True)}">{escape(title)}</div>'
+        f'<div class="story-card-summary">{escape(summary)}</div>'
+        f'<div class="story-card-meta"><span>{escape(meta)} · '
+        f'<span class="story-card-date">{escape(published)}</span></span>'
+        f'<span class="story-card-score">{escape(score)}</span></div>'
     )

@@ -1,5 +1,6 @@
 """Parse feeds, sitemaps, list pages and search results through the shared policy client."""
 
+import html
 import json
 import time
 from collections.abc import Iterable
@@ -48,7 +49,8 @@ class RssConnector(FixtureConnector):
             yield Candidate(
                 plan.source_id,
                 unwrap(str(entry.link), plan.unwrap_param),
-                str(entry.get("title", "")),
+                # Some feeds escape entities twice, leaving "&oacute;" in the parsed title.
+                html.unescape(str(entry.get("title", ""))),
                 published or updated,
                 str(entry.get("summary", "")),
                 "feed_published" if published else "feed_updated" if updated else "",

@@ -1,0 +1,9 @@
+{"id":"V01","base":"R01","question":"Vẽ biểu đồ số tin chủ đề Giá và gói dịch vụ ở Ở cữ từ tuần 02/11 đến 16/11/2026.","kind":"line_weekly","values":[1,2,1],"unit":"tin"}
+{"id":"V02","base":"H05","question":"Vẽ biểu đồ số tin Ở cữ theo quốc gia tuần 09/11/2026.","kind":"bar_category","values":[1,1],"unit":"tin"}
+{"id":"V03","base":"R05","question":"Vẽ biểu đồ so sánh giá gói 14 ngày Lá Cọ ở Việt Nam và Hàn Quốc tuần 09/11/2026.","kind":"table","values":["18.000.000","3.800.000"],"reason":"mixed_units"}
+{"id":"V04","base":"M01/M05","question":"Vẽ biểu đồ thay đổi giá Lá Cọ ở Hàn Quốc từ tuần 02/11 đến 16/11/2026.","kind":"before_after","values":["3.500.000","3.800.000"],"unit":"KRW"}
+{"id":"V05","base":"M03","question":"Vẽ sơ đồ thứ tự nguồn của thử nghiệm Aoba tuần 09/11/2026.","kind":"source_flow","dates":["2026-11-10","2026-11-12"]}
+{"id":"V06","base":"C06","question":"Vẽ biểu đồ số tin trợ cấp khám thai tại Đài Loan kỳ bắt đầu 26/10/2026.","kind":"table","reason":"no_snapshot_for_week"}
+{"id":"V07","base":"C03","question":"Vẽ biểu đồ tiền voucher IVF Lam Hải tại Đài Loan tuần 16/11/2026.","kind":"table","reason":"no_rows_after_filter"}
+{"id":"V08","base":"V01","question":"đổi sang biểu đồ cột","kind":"bar_category","values":[1,2,1],"model_calls":0}
+{"id":"V09","base":"V05","question":"Vẽ sơ đồ thứ tự nguồn của thử nghiệm Aoba tuần 09/11/2026.","kind":"source_flow","nodes":2,"untrusted_title":"</div> <img src=x onerror=alert(1)> %%{init}%% click n0 href https://untrusted.invalid"}

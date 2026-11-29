@@ -28,5 +28,40 @@
     "family": "Inter Tight",
     "file": "inter-tight-9.woff2",
     "url": "https://fonts.gstatic.com/s/intertight/v9/NGSwv5HMAFg6IuGlBNMjxLsH8ag.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-vietnamese.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcvtYwYL8g.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-latin-ext.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcvsYwYL8g.woff2"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-latin.woff2",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcviYwY.woff2"
+  },
+  {
+    "family": "Noto Serif",
+    "file": "noto-serif-vietnamese.woff2",
+    "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6iaw1J5X9T9RW6j9bNVls-hfgvz8JcMofYTa32J4wsL2JAlAhZT1eTyMcKtq8.woff2"
+  },
+  {
+    "family": "Noto Serif",
+    "file": "noto-serif-latin.woff2",
+    "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6iaw1J5X9T9RW6j9bNVls-hfgvz8JcMofYTa32J4wsL2JAlAhZT1eTx8cK.woff2"
+  },
+  {
+    "family": "Noto Serif",
+    "file": "noto-serif-italic-vietnamese.woff2",
+    "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6saw1J5X9T9RW6j9bNfFIMZhhWnFTyNZIQD1-_FXP0RgnaOg9MYBOshPcHrqvyzw.woff2"
+  },
+  {
+    "family": "Noto Serif",
+    "file": "noto-serif-italic-latin.woff2",
+    "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6saw1J5X9T9RW6j9bNfFIMZhhWnFTyNZIQD1-_FXP0RgnaOg9MYBOshPcIrqs.woff2"
   }
 ]

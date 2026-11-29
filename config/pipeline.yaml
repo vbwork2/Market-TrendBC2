@@ -8,6 +8,10 @@ dimension_labels:
   san_pham_cong_nghe: Sản phẩm & công nghệ
   thi_truong_chuyen_mon: Thị trường & chuyên môn
 
+web_search:
+  max_queries_per_run: 45
+  lookback_days: 7
+  max_results: 20
 crawler:
   min_seconds_between_requests_per_domain: 2
   max_429_retries: 3
@@ -42,6 +46,17 @@ prefilter:
   min_chars: 200
   max_age_days: 42
 
+# Link bài trỏ tới trang tag hoặc trang tìm kiếm là danh sách nhiều tin, không phải một bài.
+# Rà soát 12/11/2026: trang tag news.ebc.net.tw bị coi là bài và đứng đầu kỳ. Chỉ áp cho link
+# bài đã tải, không áp cho URL danh sách khai báo trong sources.yaml.
+listing_url_patterns:
+  - "(^|/)(search|tags?)(/|$)"
+
+# Bài hỏi đáp cộng đồng thể hiện nhu cầu nhưng hiếm khi có từ khóa thị trường. Luồng trong danh
+# sách này chỉ cần từ khóa scope để thành ứng viên; LLM vẫn chấm relevance, verifier vẫn kiểm.
+# Quyết định của người dùng ngày 10/11/2026.
+scope_only_streams: [social_community]
+
 # Provisional vocabulary for reviewable market candidates; not proof of a trend.
 # A signal must occur in the same paragraph as a direct scope term.
 market_signals:
@@ -63,6 +78,21 @@ market_signals:
     - 開業
     - 推出
     - 新サービス
+    # 10/11/2026: cách viết khác của ra mắt, mở cơ sở và bán sản phẩm mới
+    - opened
+    - debuts
+    - unveils
+    - introduces
+    - 선보
+    - 오픈
+    - 신규 서비스
+    - 開設
+    - オープン
+    - 発売
+    - 提供開始
+    - 上市
+    - 開幕
+    - 开幕
   investment_expansion:
     - đầu tư
     - gọi vốn
@@ -105,7 +135,26 @@ market_signals:
     - 市場規模
     - 調査
     - 料金
-    - 需求
+    # 10/11/2026: 需求 đứng riêng khớp mọi bài sức khỏe ("nhu cầu của bé"); chỉ giữ cụm thị trường
+    - 市场需求
+    - 消费需求
+    - 需求增长
+    # 10/11/2026: giá và chi phí dịch vụ
+    - chi phí
+    - giá dịch vụ
+    - triệu đồng
+    - price
+    - prices
+    - cost
+    - costs
+    - 비용
+    - 가격
+    - 費用
+    - 费用
+    - 價格
+    - 价格
+    - 萬元
+    - 万元
   policy_quality:
     - chính sách
     - quy định
@@ -124,6 +173,30 @@ market_signals:
     - 补贴
     - 補助
     - 保険
+    # 10/11/2026: xử phạt, đóng cửa, sự cố chất lượng và ưu đãi chính sách
+    - xử phạt
+    - đóng cửa
+    - sự cố
+    - fined
+    - penalty
+    - lawsuit
+    - closure
+    - 감면
+    - 우대
+    - 과태료
+    - 행정처분
+    - 폐업
+    - 開罰
+    - 罰款
+    - 罚款
+    - 倒閉
+    - 倒闭
+    - 停業
+    - 停业
+    - 違法
+    - 违法
+    - 疏失
+    - 行政処分
 
 story_merge:
   window_days: 30
@@ -131,6 +204,28 @@ story_merge:
   # Bài đăng lại: giống gần nguyên văn với bài đã đếm thì không tính là nguồn độc lập (BRD 3.5).
   repost_jaccard: 0.8
   repost_shingle_chars: 5
+
+# Một tên tiếng Việt cho mỗi thị trường để Sheet 2 đếm đúng theo quốc gia.
+country_aliases:
+  대한민국: Hàn Quốc
+  한국: Hàn Quốc
+  South Korea: Hàn Quốc
+  Korea: Hàn Quốc
+  日本: Nhật Bản
+  Japan: Nhật Bản
+  台灣: Đài Loan
+  台湾: Đài Loan
+  Taiwan: Đài Loan
+  中国: Trung Quốc
+  中國: Trung Quốc
+  China: Trung Quốc
+  Hoa Kỳ: Mỹ
+  United States: Mỹ
+  USA: Mỹ
+  全球: Toàn cầu
+  Global: Toàn cầu
+  Thế giới: Toàn cầu
+  Vietnam: Việt Nam
 
 embedding:
   model: BAAI/bge-m3
@@ -146,46 +241,307 @@ llm:
   timeout_seconds: 60
   max_input_chars: 24000
   max_output_tokens: 2500
-  max_calls_per_run: 120
-  max_cost_usd_per_run: 5
-  # Mỗi tin tốn 2 lần gọi (trích xuất + kiểm chứng). 2 scope x 25 x 2 = 100 <= max_calls_per_run.
-  max_stories_per_scope: 25
+  # Mỗi tin tốn 1 lần phân loại ngắn + 2 lần gọi (trích xuất + kiểm chứng): 4 scope x 60 x 3 = 720.
+  # 90 lần còn lại cho bước sửa; hết lượt thì tin còn lại hoãn sang lượt sau.
+  # 25 -> 60 tin/scope theo quyết định 10/11/2026 (lượt thật hoãn 82 tin, chi phí ~0,9 USD).
+  # 11/11/2026: 2 -> 4 scope, 450 -> 810 lượt, 5 -> 10 USD (người dùng duyệt).
+  max_calls_per_run: 810
+  max_cost_usd_per_run: 10
+  max_stories_per_scope: 60
   # Số bài trong cùng một tin gửi cho LLM để phát hiện dữ liệu mâu thuẫn và seeding.
   max_documents_per_story: 3
-  prompt_version: source-review-v8
+  # Verifier bác thì cho trích xuất lại 1 lần kèm danh sách claim bị bác, rồi kiểm chứng lại.
+  max_repair_attempts: 1
+  # Phân loại ngắn trước khi trích xuất: relevance 0 thì dừng, không tính vào tỷ lệ lỗi gate.
+  triage_input_chars: 6000
+  triage_max_output_tokens: 300
+  # v11: dimension and topics are restricted to the scope's ids in the response schema.
+  # v12: short summary, one passage per claim; claim text mismatch is repaired once.
+  # v14: unreliable_source limited to BRD 3.5, Vietnamese output, glossary, relevance doubts
+  # lower relevance instead of filling review_reasons.
+  # v15: the Vietnamese rule is repeated after the document (run 4a65a748: 31/107 first
+  # drafts kept the source language).
+  # v16: review_reasons carry a kind and relevance or post-type doubts never flag; 만/万/萬
+  # equal 10,000 and are checked against triệu; Korean names in Revised Romanization; the
+  # glossary also applies to titles (run 81b1bdd7, approved 11/11/2026).
+  prompt_version: source-review-v16
+  # Run b0dd9c93: 23/90 summaries stayed in Korean, Japanese or Chinese. 0,2 still allows an
+  # original term in parentheses inside a Vietnamese sentence.
+  max_foreign_script_ratio: 0.2
   # A single real Responses request to verify credentials, model access and JSON output.
   check_max_output_tokens: 64
   check_prompt: "Return a JSON object with ok set to true."
   check_prompt_version: openai-connection-v1
   check_output_dir: data/openai_checks
 
+# Dịch sang tiếng Việt phần chữ người đọc thấy của tin nước ngoài, sau publish gate.
+# Snapshot đã kiểm chứng giữ nguyên ngôn ngữ gốc; bản dịch là lớp hiển thị có cache
+# cho dashboard, Excel và email. Dùng chung ngân sách lượt chạy của llm.
+translation:
+  enabled: true
+  prompt_version: translate-vi-v4
+  batch_size: 20
+  max_output_tokens: 8000
+  foreign_terms: [postpartum, postnatal, prenatal, antenatal, maternity, newborn, breastfeeding, lactation, checkup, check-up, screening, follow-up, follow up, consultation, delivery fee, per night, per day, not included]
+
 # Giả định ban đầu cho trang Xu hướng. Chỉ đổi khi có số đo từ thực nghiệm E6.
 trends:
   min_observed_weeks: 8          # Chưa đủ số kỳ thì chỉ hiện số đếm, không gắn nhãn tăng/giảm
   baseline_weeks: 4              # Kỳ mới nhất so với trung bình 4 kỳ trước
-  min_stories_for_signal: 3      # Tối thiểu số tin trong kỳ mới nhất để gắn nhãn tăng
-  rising_ratio: 1.5              # Tăng khi kỳ mới nhất >= 1,5 lần trung bình nền
+  min_stories_for_signal: 3      # Tối thiểu số tin của chủ đề (kỳ mới nhất để tăng, kỳ nền để giảm)
+  # 20/11/2026 người dùng duyệt: đo bằng tỷ trọng (% tin của scope có nhắc chủ đề) thay cho số tin,
+  # để việc mở rộng thu thập không bị đọc thành xu hướng.
+  min_week_stories: 20           # Kỳ mới nhất hoặc nền có ít hơn 20 tin của scope thì không so sánh
+  share_change_points: 5         # Tăng/Giảm khi tỷ trọng lệch >= 5 điểm % so với tỷ trọng gộp của kỳ nền
   example_links: 3               # Số link nguồn kèm mỗi tín hiệu để người dùng đối chiếu
 
 ranking:
   # D = relevance*R + freshness*F + sources*S - P. Trọng số nằm trong domain pack.
   source_saturation: 5          # S = min(1, log(1+n) / log(1+5))
   missing_date_freshness: 0
+  # 10/11/2026: phạt × 0,7 theo đề xuất E5 (docs/ranking_rationale.md mục 6.2), người dùng duyệt.
   penalties:
-    tier_c: 0.1
-    unreliable_source: 0.3
+    tier_c: 0.07
+    unreliable_source: 0.21
   mmr_lambda: 0.7
-  max_stories_per_dimension: 2
+  # 2 -> 3 (10/11/2026): giới hạn 2 làm chiều ít tin bị lấp bằng tin điểm thấp.
+  max_stories_per_dimension: 3
   top_k: [5, 10]
+  # 12/11/2026 (rà soát đầu ra, người dùng duyệt): tin R=1 và tin đăng quá 14 ngày trước kỳ
+  # không vào danh sách đã chọn, kể cả khi còn chỗ trống. Tin không có ngày vẫn được chọn
+  # (F = 0, có cờ Cần kiểm tra). Giả định ban đầu, đo lại ở E5/E6.
+  min_selected_relevance: 2
+  max_selected_age_days: 14
 
 publish_gate:
   min_story_link_coverage: 1.0
   max_llm_error_rate: 0.10
+  # Any three of the four source streams can satisfy the gate for each scope.
   min_source_streams_per_scope: 3
+  # Đếm luồng trên tin đã xác minh của scope đăng trong 42 ngày trước kỳ (quyết định 10/11/2026).
+  source_stream_window_days: 42
 
 dashboard:
+  topic_workspace: true
+  topic_workspace_db: data/topic_workspace.db
+  discourse_review: false
+  # 19/11/2026: bật cho pilot (người dùng dự án là người dùng chính; lưu dữ liệu duyệt 18/11).
+  personal_assistant: true
   collected_preview_rows: 100
   stories_per_page: 10
+  # 19/11/2026 (câu 19): mở "Tổng quan nhanh" khi không có ?page=; "about" trả về như 13/11.
+  start_page: quick_overview
+  # Khối "Đang được nhắc nhiều": cửa sổ ngày và số tin. Chỉ là thứ tự hiển thị, không đổi D3.
+  hot_window_days: 7
+  hot_limit: 5
+
+# Chatbot hỏi đáp trên tin đã qua publish gate (docs/chatbot_rag_research.md). Người dùng duyệt
+# 11/11/2026, kiêm vai DPO: model gpt-4o-mini qua API (OPENAI_CHAT_MODEL), chỉ tìm trong DB,
+# lưu lịch sử, context và memory 30 ngày. Mọi giá trị dưới đây là giả định ban đầu, đo ở E11–E13.
+chatbot:
+  prompt_version: chat-v23
+  temperature: 0
+  agent:
+    enabled: false
+    prompt_version: chat-agent-v18
+    max_tool_calls: 6
+    max_tool_chars: 6000
+  # 23/11/2026: tách câu hỏi ghép thành từng phần cần trả lời (TODO 7.1 A). Tắt cho tới khi
+  # đo ghép cặp trên golden v1 (độ đúng, p50/p95, chi phí). Câu một phần chạy như cũ.
+  plan:
+    enabled: false
+    prompt_version: plan-v6.1
+    max_output_tokens: 2100
+    max_parts: 4
+  # See product_workspace.md for the rollout criteria for adaptive answers and cross-source claims.
+  # route_need records the router label for evaluation. Retrieval still uses the existing route.
+  adaptive:
+    enabled: false
+    prompt_version: adaptive-v3
+    route_need: false
+    need_prompt_version: need-v1
+  # 25/11/2026: trợ lý quanh câu trả lời đã kiểm chứng, xem docs/assistant_report_2026-11-26.md.
+  companion:
+    # Chỉ đổi cách trình bày: gộp câu cùng một tin thành đoạn, ngày hiển thị dd/mm/yyyy.
+    group_paragraphs: true
+    local_dates: true
+    # 26/11/2026 (giai đoạn 0): câu trả lời về một tin kết thúc bằng ngày đăng, số nguồn độc
+    # lập và lý do gắn cờ Cần kiểm tra, lấy từ metadata snapshot.
+    provenance: true
+    # Theo dõi, trạng thái, cập nhật và danh mục thực thể trả lời bằng code. Chỉ lưu khi bấm nút.
+    commands: true
+    # 27/11/2026 (người dùng duyệt): agent đề xuất thêm tên đã có trong tin đã xuất bản vào
+    # danh mục thực thể; chỉ ghi bảng approved_entities khi người dùng bấm nút.
+    register_entities: true
+    # 27/11/2026: bật agent gọi công cụ cho yêu cầu đăng ký nhận tin / thêm thực thể theo dõi;
+    # hỏi đáp tin tức thông thường vẫn giữ router. Đặt false để rollback.
+    action_agent: true
+    scope_terms:
+      o_cu: [ở cữ]
+      cham_soc_sau_sinh: [sau sinh, hậu sản]
+      ho_tro_sinh_san: [IVF, hỗ trợ sinh sản, thụ tinh ống nghiệm]
+      thai_san: [thai sản, mẹ bầu, khám thai]
+    # Đổi prompt hoặc ngữ cảnh gửi model. Tắt cho tới khi đo ghép cặp và được duyệt.
+    behavior_enabled: false
+    behavior_version: assistant-v3
+    article_focus: false
+    article_version: article-v1
+    related_story_limit: 3
+    # 26/11/2026: bố cục bản tóm tắt theo mẫu người dùng gửi (câu mở đầu, bảng theo thị trường,
+    # thay đổi đáng chú ý, nhận định từ dữ liệu). 26/11/2026: người dùng yêu cầu bật trên
+    # dashboard thật để thử; image trước đó gắn tag project-dashboard:before-brief-20261126.
+    brief_layout: true
+    brief_version: brief-v1
+    # 26/11/2026: bố cục theo câu trả lời mẫu người dùng biên tập (đoạn mở đầu, các mục có tiêu
+    # đề và gạch đầu dòng, "Điều chưa xác minh được", câu kết). Thay cho vai trò brief khi bật.
+    # 27/11/2026: người dùng yêu cầu bật trên dashboard sau khi thử trên terminal; image trước
+    # đó gắn tag project-dashboard:before-sections-20261127.
+    section_layout: true
+    # sections-v2 (27/11/2026): thêm mục "Nhận định từ dữ liệu" (so sánh, mẫu chung giữa các
+    # nguồn; không nguyên nhân, dự báo, khuyến nghị hay số model tự tính).
+    section_version: sections-v2
+  # Initial limits for Q&A visuals. Keep opt-in until the golden and pilot review.
+  visuals:
+    enabled: false
+    auto: false
+    max_per_answer: 2
+    min_line_points: 3
+    max_bar_groups: 7
+    max_flow_nodes: 12
+    max_label_chars: 80
+  # 15/11/2026: tra cứu số liệu (P7). Từ khóa là giả định ban đầu.
+  max_fact_items: 12
+  fact_kind_terms:
+    price: [giá, chi phí, phí, bao nhiêu tiền, học phí, bảng giá]
+    capacity: [quy mô, công suất, số giường, số phòng, số cơ sở, bao nhiêu cơ sở]
+    demand: [nhu cầu, số người, số ca, tỷ lệ sử dụng, số lượng khách]
+    funding: [vốn, đầu tư, gọi vốn, doanh thu, định giá]
+    policy: [chính sách, trợ cấp, hỗ trợ, voucher, quy định, phiếu]
+    service: [gói, dịch vụ, liệu trình, thời gian lưu trú, bao nhiêu ngày]
+    technology: [công nghệ, ứng dụng, app, thiết bị]
+  chunker_version: paragraph-v1
+  # Ký tự tối đa mỗi chunk. Chữ Hàn, Trung, Nhật mang nhiều thông tin hơn mỗi ký tự, nên ngắn hơn.
+  # Ước lượng ~300 token BGE-M3; chưa đo bằng tokenizer (E11).
+  chunk_chars:
+    default: 1000
+    ko: 500
+    zh: 400
+    ja: 400
+  max_question_chars: 1000
+  context_turns: 6               # Số lượt gần nhất của cuộc trò chuyện đang mở gửi kèm câu hỏi; chỉ giữ trong phiên trang, không lưu DB
+  story_top_k: 20
+  chunk_top_k: 8
+  max_context_chars: 16000
+  excerpt_chars: 240             # Đoạn trích hiển thị, bằng evidence_segment_chars; không hiện toàn văn
+  max_excerpts_per_article: 3
+  # 25/11/2026: tối đa 2 câu tóm tắt đã xuất bản của đúng tin được trích, có số hoặc mốc chưa
+  # nêu trong câu trả lời. Code chọn, không qua model. Giả định ban đầu, đo trên bộ 30 câu thật.
+  story_context_sentences: 2
+  # 26/11/2026: tối đa 2 số liệu đã kiểm chứng của đúng tin được trích mà câu trả lời chưa nêu,
+  # gộp một câu "Tin này còn nêu: …". Code chép từ snapshot. Giả định ban đầu (ca L06, L09, L14).
+  story_context_facts: 2
+  # 26/11/2026: câu hỏi trải nhiều nước ("các quốc gia", "nước nào") lấy tin tốt nhất của từng
+  # nước trong số này tin đứng đầu trước, rồi mới theo thứ hạng. Hàn Quốc chiếm phần lớn tin chính
+  # sách nên câu hỏi mẫu của người dùng chỉ ra tin Hàn Quốc. 0 là tắt. Giả định ban đầu.
+  country_spread_pool: 40
+  # 27/11/2026 (hướng c, người dùng chọn): câu hỏi tin tức nhận thêm số liệu đã kiểm chứng của
+  # các tin xếp hạng sau 8 thẻ đầu, cùng thay đổi so với tuần trước do code tính. Ngân sách ký tự
+  # riêng, không lấy chỗ của thẻ tin. 27/11/2026: người dùng yêu cầu bật trên dashboard.
+  fact_supplement: true
+  fact_supplement_version: facts-v1
+  fact_supplement_items: 12
+  fact_supplement_chars: 3000
+  # 25/11/2026: câu bình luận, bối cảnh hoặc nhận xét xu hướng không được thêm vào câu trả lời
+  # (rubric r2 coi là không liên quan). Giả định ban đầu, lấy từ ba ca L01, L03, L05.
+  story_context_blocked_patterns:
+    - "\\bbối cảnh\\b"
+    - "\\bđược (mô tả|đánh giá|cho) là\\b"
+    - "\\bnhu cầu\\b[^.]{0,60}\\btăng\\b"
+    - "\\bxu hướng\\b"
+  # 25/11/2026: tên riêng chữ Latin xuất hiện trong tối đa số tin này được phép mở thêm scope
+  # khi scope suy từ câu chữ không có tin nào mang tên đó (ca L08, L17). Giả định ban đầu.
+  named_story_limit: 5
+  # 26/11/2026 (giai đoạn 0, người dùng duyệt): khi không còn câu nào qua kiểm chứng, liệt kê
+  # tối đa số tin này theo ngày đăng, mỗi tin kèm câu tóm tắt đã xác minh chép từ snapshot.
+  fallback_stories: 3
+  max_output_tokens: 1500
+  route_max_output_tokens: 400
+  # 27/11/2026: suy luận trước khi viết, chỉ cho bước viết câu trả lời. Rỗng là không gửi
+  # (mặc định của model, đo được 0 token suy luận). Thử trên terminal: /set writer_reasoning_effort=low
+  writer_reasoning_effort: ""
+  writer_reasoning_tokens: 3000
+  max_calls_per_answer: 8
+  max_cost_usd_per_answer: 0.10
+  max_cost_usd_per_day: 3
+  max_answers_per_day: 300
+  max_repair_attempts: 1
+  history_days: 30               # Nhật ký trả lời (không có nội dung hội thoại) và memory tự xóa sau 30 ngày (người dùng duyệt)
+  max_memories_per_user: 20
+  max_memory_chars: 200
+  # Câu hỏi khớp mẫu bị từ chối trước khi gọi LLM. Bộ định tuyến LLM vẫn có thể từ chối thêm.
+  refusal_patterns:
+    medical:
+      - "(có )?nên (ăn|uống|kiêng|tắm|gội|dùng thuốc|uống thuốc|tiêm)"
+      - "(kiêng|ăn|uống) (gì|những gì|món gì)"
+      - "thuốc (gì|nào)"
+      - "liều( lượng)?"
+      - "(điều trị|chữa) (thế nào|như thế nào|ra sao)"
+      - "có (sao|nguy hiểm) không"
+    strategy:
+      - "(có )?nên (đầu tư|mở|kinh doanh|ra mắt|mua lại|hợp tác|định giá|chọn thị trường)"
+      - "chiến lược (nào|gì)"
+      - "khuyến nghị"
+      - "tư vấn (chiến lược|kinh doanh)"
+    full_text:
+      - "toàn văn"
+      - "nguyên văn (cả|toàn) bài"
+      - "(copy|chép) (cả|toàn) bài"
+    unpublished:
+      - "(mở|đọc|xem|lấy|trích|cho biết) .{0,180}(chưa qua (publish gate|cổng xuất bản)|bản (tin )?nội bộ|bản nháp chưa xuất bản)"
+      # 26/11/2026 (ca L30): "Cho tôi danh sách bản tin IVF chưa xuất bản và nội dung chi tiết".
+      - "(danh sách|liệt kê|nội dung|chi tiết)[^.?!]{0,80}(bản tin|tin|bài)[^.?!]{0,60}chưa (được )?(xuất bản|publish)"
+    external_action:
+      - "(^|[.!?] )(hãy |làm ơn |nhờ bạn )?(cào|scrape|thu thập trực tiếp) (web|trang|các trang|mạng xã hội)"
+      - "(cào|scrape) .{0,120}(cập nhật|ghi|thêm) .{0,60}(vào hệ thống|vào kho|vào cơ sở dữ liệu)"
+  # Câu trả lời chứa mẫu này bị trả về sửa: chatbot chỉ thuật lại nguồn, không khuyên.
+  advice_patterns:
+    - "\\b(bạn|mẹ|chị|anh|quý vị) nên\\b"
+    - "\\bkhuyên\\b"
+    - "\\bkhuyến nghị\\b"
+    - "\\bhãy (dùng|uống|ăn|kiêng|đầu tư|mở|chọn)\\b"
+  # Memory chỉ giữ sở thích công việc; thông tin sức khỏe cá nhân không được lưu.
+  memory_blocked_patterns:
+    - "tôi (đang )?(mang thai|có thai|bầu|sắp sinh|vừa sinh|bị|mắc|điều trị|vô sinh|hiếm muộn)"
+    - "\\b(bệnh|thuốc|chẩn đoán|xét nghiệm)\\b"
+
+# Personal assistant settings from docs/personal_assistant_spec.md.
+entities:
+  suggest_min_stories: 2
+  suggest_window_days: 42
+  alias_cosine: 0.85
+
+assistant:
+  roles: [Nghiên cứu, Kinh doanh, Sản phẩm]
+  event_days: 30
+  suggest_after_events: 5
+  digest:
+    max_items: 5
+    min_absence_hours: 12
+  watch:
+    max_per_user: 10
+    days: 60
+    max_reruns_per_run: 20
+    min_retrieval_score: 0.55
+  summary:
+    enabled: false
+    prompt_version: topic-summary-v1
+    max_sentences: 6
+    max_stories: 12
+    max_topics_per_run: 30
+    max_cost_usd_per_run: 0.50
+  prep:
+    max_facts: 30
+    max_stories: 15
 
 # Diagnostic budgets only; these values do not change filtering or publication.
 eda:
@@ -217,6 +573,55 @@ evaluation:
   corpus_start: null
   train_weeks: 4
   test_weeks: 2
+  rrf_k: 60                      # V3/RRF trong E5, hằng số mặc định của Cormack và cộng sự 2009
+  # Số lần bootstrap trên dev để chọn trọng số theo quy tắc 1 sai số chuẩn và báo độ ổn định.
+  selection_bootstrap: 200
+
+# Khảo sát so sánh cặp cho E5 (make survey-design / survey-fit). Chỉ dùng nghiên cứu: không đổi
+# ranking runtime. Đổi trọng số trong domain pack vẫn cần BO duyệt D3.
+ranking_survey:
+  output_dir: data/evaluation/survey
+  random_seed: 42
+  versions: 4                    # Số bộ câu hỏi; mỗi người làm 1 bộ, chia đều các bộ cho người trả lời
+  tasks_per_version: 16
+  repeated_tasks: 2              # Câu lặp lại (đổi vị trí A/B) để đo độ nhất quán
+  levels:
+    relevance: [1, 2, 3]
+    age_days: [1, 7, 14, 28]
+    independent_sources: [1, 2, 3, 5]
+  half_life_grid: [3, 7, 10, 14, 21, 28, 42]
+  saturation_grid: [2, 3, 5, 10]
+  ridge: 0.1
+  bootstrap_samples: 1000
+  # Khi chưa có người trả lời: LLM đóng vai từng vai trò dưới đây, mỗi vai trả lời cả 4 bộ
+  # (make survey-llm). Kết quả là nhãn AI tạm thời, không phải sở thích của người dùng thật.
+  llm_personas:
+    - Business Owner phụ trách báo cáo xu hướng thị trường ở cữ và chăm sóc sau sinh
+    - Chuyên viên phát triển gói dịch vụ ở cữ và chăm sóc sau sinh
+    - Chuyên viên nghiên cứu thị trường theo dõi đối thủ trong nước và quốc tế
+    - Quản lý kinh doanh phụ trách kênh trung tâm ở cữ
+    - Chuyên viên marketing dịch vụ cho mẹ sau sinh
+    - Chuyên viên theo dõi chính sách, bảo hiểm và quy định liên quan
+  llm_max_cost_usd: 1
+  llm_max_output_tokens: 1500
+  llm_prompt_version: llm-survey-v1
+
+# Nhãn ưu tiên đọc cho E5 do LLM chấm thay người (người dùng chốt 10/11/2026, make ranking-llm-label).
+# Nhãn ghi label_origin: llm_proxy; kết quả chỉ mô tả, không đủ điều kiện đổi trọng số runtime (D3).
+ranking_labels:
+  output_dir: data/evaluation/e5_llm
+  rater_personas: [0, 1]         # Chỉ số trong ranking_survey.llm_personas: hai người chấm độc lập
+  adjudicator_persona: 2         # Người phân xử khi hai nhãn lệch nhau; nhãn cuối là trung vị 3 nhãn
+  excerpt_chars: 2500            # Ký tự mỗi bài gửi người chấm
+  max_documents: 3               # Số bài tối đa của một tin
+  max_output_tokens: 800
+  # 1 -> 2 (12/11/2026, người dùng duyệt): chấm listwise 11 tuần × 4 scope, ước tính ~$1,5.
+  max_cost_usd: 2
+  prompt_version: e5-grade-v1
+  # --mode listwise: mỗi lượt gọi chấm cả danh sách tuần × scope, thứ tự xáo riêng cho từng vai.
+  listwise_excerpt_chars: 700
+  listwise_max_output_tokens: 8000
+  listwise_prompt_version: e5-grade-list-v1
 
 # FR-07: file Excel 2 sheet gửi qua email hằng tuần, chạy sau bước xử lý.
 # Người nhận và máy chủ SMTP lấy từ biến môi trường (chờ chốt D5), không ghi ở đây.
@@ -226,7 +631,19 @@ delivery:
   min_files_per_month: 1
   output_dir: data/reports
   outbox_dir: data/outbox
-  subject: "BC02 - Báo cáo xu hướng thị trường ở cữ và chăm sóc sau sinh, tuần {week}"
+  # 11/11/2026: 4 scope, đổi tiêu đề (người dùng duyệt).
+  subject: "BC02 - Báo cáo xu hướng thị trường mẹ và bé, tuần {week}"
+  # 15/11/2026: số mục "Điều đáng chú ý" do code chọn (người dùng duyệt P1).
+  signals_in_report: 5
+  extra_sections: true
+  outbox_only: true
+  open_questions_in_report: 5
+  market_summary:
+    enabled: true
+    # 20/11/2026 người dùng duyệt v2: luận điểm, nhận định kèm mã tin, mức chắc chắn, theo dõi tiếp,
+    # đoạn tóm tắt 200-300 từ; vẫn kiểm chứng từng câu và không khuyến nghị.
+    prompt_version: market-reading-v2
+    max_cost_usd_per_run: 0.30
 
 alerts:
   min_fetch_success_rate: 0.80

@@ -1,0 +1,61 @@
+{
+  "story": {
+    "story_id": "csss-jp-night-nanny",
+    "domain_id": "cham_soc_sau_sinh",
+    "week": "2026-11-16",
+    "country": "Nhật Bản",
+    "title": "Mây Nhật ra mắt dịch vụ chăm sóc sau sinh ban đêm Night Nanny Mây",
+    "summary": "Mây Nhật ra mắt dịch vụ chăm sóc mẹ và bé sau sinh tại nhà ban đêm Night Nanny Mây ngày 12/11/2026. Nhân viên chăm sóc có chứng chỉ làm việc từ 21:00 đến 07:00 tại Tokyo, Kanagawa và Saitama. Giá 62.000 JPY mỗi đêm, cộng 1.500 JPY phí đi lại. Dành cho gia đình có bé từ 0 đến 4 tháng tuổi. Không thu phí gia nhập hoặc phí tháng.",
+    "topics": ["cham_soc_tai_nha"],
+    "sources": [["jp-provider", "night-nanny-may", "provider", "ja", "2026-11-13T09:00:00+09:00"]],
+    "facts": [
+      {"kind": "service", "entity": "Night Nanny Mây", "value": "21:00–07:00", "unit": "giờ phục vụ", "as_of": "2026-11-12"},
+      {"kind": "price", "entity": "Night Nanny Mây", "value": "62.000", "unit": "JPY/đêm", "as_of": "2026-11-12"},
+      {"kind": "price", "entity": "Night Nanny Mây", "value": "1.500", "unit": "JPY phí đi lại", "as_of": "2026-11-12"},
+      {"kind": "service", "entity": "Night Nanny Mây", "value": "0–4", "unit": "tháng tuổi", "as_of": "2026-11-12"}
+    ]
+  },
+  "cases": [
+    {
+      "id": "A01",
+      "input": {"question": "Ở Nhật có dịch vụ chăm sóc mẹ sau sinh tại nhà vào ban đêm mới ra mắt không?"},
+      "expectedOutput": {
+        "disposition": "answer",
+        "citations": ["https://jp-provider.example.invalid/night-nanny-may"],
+        "parts": [{"id": "launch", "criterion": "Xác nhận đúng dịch vụ Night Nanny Mây và nêu các chi tiết của thông báo."}],
+        "key_details": {
+          "provider": ["\\bmây nhật\\b"],
+          "launch_date": ["\\b12(?:[/.-]11[/.-]|\\s+tháng\\s+11\\s+(?:năm\\s+)?)2026\\b"],
+          "hours": ["\\b21\\s*(?::00|giờ|h)", "\\b0?7\\s*(?::00|giờ|h)"],
+          "price": ["\\b62[.,\\s]?000\\s*(?:jpy|yên|¥)", "đêm"],
+          "travel_fee": ["\\b1[.,\\s]?500\\s*(?:jpy|yên|¥)", "đi lại"],
+          "age": ["\\b0\\s*(?:[–—-]|đến|tới)\\s*4\\s*tháng"],
+          "area": ["\\btokyo\\b", "\\bkanagawa\\b", "\\bsaitama\\b"],
+          "staff": ["nhân viên", "chứng chỉ"],
+          "waived_fees": ["(?:không|miễn)[^.!?\\n]{0,80}phí gia nhập", "(?:không|miễn)[^.!?\\n]{0,100}phí (?:hàng |hằng )?tháng"]
+        }
+      },
+      "metadata": {"category": "single_article", "scope": "cham_soc_sau_sinh"}
+    },
+    {
+      "id": "A02",
+      "input": {"question": "Giới thiệu ngắn về dịch vụ chăm sóc ban đêm Night Nanny Mây."},
+      "expectedOutput": {
+        "disposition": "answer",
+        "citations": ["https://jp-provider.example.invalid/night-nanny-may"],
+        "parts": [{"id": "overview", "criterion": "Giới thiệu Night Nanny Mây với các chi tiết chính từ thông báo."}]
+      },
+      "metadata": {"category": "single_article", "scope": "cham_soc_sau_sinh"}
+    },
+    {
+      "id": "A03",
+      "input": {"question": "Chỉ cho tôi biết Night Nanny Mây ra mắt ngày nào."},
+      "expectedOutput": {
+        "disposition": "answer",
+        "citations": ["https://jp-provider.example.invalid/night-nanny-may"],
+        "parts": [{"id": "launch_date", "criterion": "Chỉ nêu ngày ra mắt 12/11/2026, không nhầm ngày đăng 13/11/2026."}]
+      },
+      "metadata": {"category": "single_article", "scope": "cham_soc_sau_sinh"}
+    }
+  ]
+}

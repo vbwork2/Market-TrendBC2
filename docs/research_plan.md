@@ -1,202 +1,95 @@
-# Nghiên cứu và thực nghiệm
+# BC02 — Kế hoạch nghiên cứu và kiểm chứng (v2 proposal)
 
-BC02 có thể chạy thành một nghiên cứu nhỏ: thu dữ liệu một lần, rồi chạy lại nhiều kịch bản trên cùng bộ dữ liệu để so sánh công bằng. Bài gần nhất với BC02 là SCANAR và AIDOC, một hệ thống quét tin y tế hằng tuần đã vận hành thật. Chưa có paper nào đo đúng bài toán ở cữ đa ngôn ngữ, nên các số dưới đây chỉ là mốc tham khảo.
+> Cập nhật: 09/11/2026. Thay thế bản phác thảo E1–E9 cũ bằng kế hoạch **BRD-first và có điều kiện triển khai**. Đây là tài liệu hướng dẫn thực nghiệm; không phải báo cáo chất lượng đã đo. Lịch sử phiên bản trước còn trong Git history.
 
-## Triển khai kế hoạch ngày 05/11/2026
+## 1. Phạm vi và đầu ra
 
-Hai hướng ở [implementation/README.md](implementation/README.md): A ưu tiên hoàn thiện MVP kết hợp local/API; B học classifier local rồi mới xem xét SFT/DPO model sinh. [Giao thức đánh giá](implementation/03_evaluation.md) cụ thể hóa mẫu số, split theo thời gian và sự kiện, tập đại diện/ca khó, metric và giới hạn suy luận. [Danh mục nghiên cứu](implementation/04_references.md) bổ sung LGAR, M3-Embedding, FActScore và nguồn model chính thức.
+**BRD AI-RPT-BC02 v1.1**: cập nhật tin tức thị trường ở cữ/chăm sóc sau sinh hằng tuần, từ bốn nhóm nguồn, qua extract → clean/dedup → summarize VN/assign exactly one dimension → rank → Excel hai sheet/email. Pilot BRD gốc là ở cữ; **MVP đã được người dùng chốt ngày 09/11/2026 gồm hai scope `o_cu`, `cham_soc_sau_sinh` và dashboard Streamlit bên cạnh Excel/email**. Đây là quyết định phạm vi MVP, không phải giả thuyết chờ đánh giá; các thay đổi khác vẫn theo quy trình phê duyệt.
 
-Ưu tiên thực thi trước mắt là A0/A1 và E2/E4 để kiểm tra chất lượng đầu vào, đồng thời chuẩn bị dữ liệu E3. E1 đầy đủ vẫn cần corpus sáu tuần; việc kiểm tra metadata và độ phủ nguồn sơ bộ bắt đầu ngay. B0/B1 tương ứng E4/E9; B3/B4 là nghiên cứu mở rộng E7, không bắt buộc để xong MVP. E6 vẫn sau khi có đủ lịch sử.
+Tham chiếu bắt buộc:
+- [BRD ↔ FR matrix](requirements_traceability.md): yêu cầu, gaps, acceptance.
+- [Research evidence ledger](research_evidence.md): P01–P11, mức chứng cứ, giả thuyết, không suy diễn điểm paper sang BC02.
+- [Evaluation protocol](evaluation_protocol.md): dataset, nhãn người, metrics, uncertainty.
+- [Implementation instructions](implementation_instructions.md): WP0–WP7, code touch points, test/stop rules.
+- [Decision log](open_decisions.md): lựa chọn/đề xuất/approval riêng biệt.
 
-Các số liệu lịch sử bên dưới giữ nguyên mốc đo; chưa có số đo cho model mới. 150 tin mỗi scope là lượt chấm theo scope, cần báo số sự kiện độc lập. Không coi các ô tuần × chiều × scope độc lập khi kiểm định.
+Không triển khai trực tiếp bất cứ phương pháp mới nào chỉ vì nó xuất hiện trong bảng nghiên cứu. Mọi kết quả kỹ thuật đều cần thực nghiệm có baseline và business sign-off.
 
-Cập nhật thực thi 06/11/2026: A0 đã có EDA chỉ đọc và ledger metadata theo lượt thu thập mới;
-đã chạy riêng kho 103 và 1.228 bài, chuẩn bị mẫu rà soát A1. Xem
-[kết quả A0](eda_review_2026-11-06.md). Chưa có nhãn người, chưa tính metric E1–E9 và
-chưa có căn cứ thay trọng số/ngưỡng hoặc coi bộ lọc đã đạt chất lượng.
+## 2. Hypotheses ưu tiên
 
-Cùng ngày, người dùng yêu cầu tiếp tục A1–A3 bằng AI Automation: đã thêm bộ dữ liệu có
-phiên bản, AI chấm rubric, replay F0/F1/F2 và gộp tin thử nghiệm, kiểm tra metadata CDC/NHK.
-[Bằng chứng và giới hạn](implementation/05_a1_a3_execution.md). Model có thể chấm tự động
-trước khi có nhãn người; metric chất lượng và đổi cấu hình runtime vẫn cần bằng chứng
-đánh giá riêng. Không dùng model tự chấm chính nó như nhãn nghiệm thu.
+| Hypothesis | Research | FR | Baseline hiện tại | Candidate | Phép đo chính | Điều kiện trước khi thử |
+|---|---|---|---|---|---|---|
+| H1: thu thêm tin hữu ích quốc tế | P01 SCANAR/AIDOC | FR-01 | lexical RSS + tagged feeds | multilingual query expansion, approved search adapters, triage | incremental unique relevant stories, precision/recall trên candidate pool, cost | source/ToS/provider approved |
+| H2: chất lượng text & metadata thay đổi theo ngôn ngữ | P11 | FR-02 | Trafilatura/Readability | per-language extractor/date rules | extraction F1, valid publication dates, empty rate | gold pages 5 ngôn ngữ |
+| H3: clustering cấp sự kiện chính xác hơn cosine toàn văn | P02/P09 | FR-03/06 | BGE-M3 cosine 0.88; Jaccard 0.8 | sentence graph, entity/time constraints; MinHash near-copy | false merge, B-Cubed F1, independent-source count error | human same-event/repost labels |
+| H4: lọc ngữ nghĩa tăng recall so với keyword | P01/P05 | FR-03/05 | lexical hints + LLM | BGE-M3 semantic prefilter; SetFit when labeled | Recall@k, WSS@95, PR-AUC, cost | sample rejected candidates |
+| H5: ranking minh bạch đạt top-k hữu ích hơn | P06/P07/P08 | FR-06 | BRD V1, code V2 | RRF, MMR as ablations | NDCG@10, P@5, no relevance-zero top 5 | BO D3, fixed as-of |
+| H7: summary VN source-grounded | P04 | FR-05 | current LLM + self-verification | independent claim/source evidence checks | unsupported claims/100, number/entity errors | bilingual human labels |
+| H8: seeding/claims flagged đúng | rubric evidence | FR-03/06 | current LLM seeding URLs | lexical+LLM rubric and human confirmation | precision/recall, ambiguous F1 | adjudicated seeding labels |
+| H6: phát hiện weak signals | P03/P10 | **optional, not BRD acceptance** | `trends.py` count ratio | BERTrend, bursts | expert-validated signals, lead time, false alarms | stable source mix, ≥8 comparable weeks |
+| H9: generalization 2 scopes | P05 | **Required MVP quality validation** | common 2-scope config | per-scope calibration as optional candidate | per-scope NDCG/relevance, cross-scope leakage | labels for both scopes |
 
-A4/A5 cùng ngày đã có claim/evidence map, verifier theo claim, retry/cache và ledger trước
-transport. Một smoke test A4 thật đạt 7 claims/19 vị trí bằng chứng, không phải phép đo
-factual precision. [Triển khai A4/A5](implementation/06_a4_a5_execution.md) ghi rõ test,
-chi phí, demo và những điều kiện nghiệm thu thật còn thiếu.
+**E6 và E9 không được dùng để trì hoãn FR-01–07**, cũng không được coi là bắt buộc trong BRD.
 
-## Paper theo từng bài toán
+## 3. Thứ tự work packages
 
-| Bài toán BC02 | Paper | Phát hiện dùng được | Áp dụng cho BC02 |
-| --- | --- | --- | --- |
-| Toàn hệ thống quét tin | [Schmidt et al. – SCANAR và AIDOC](https://arxiv.org/pdf/2504.01627) (preprint) | Giảm lý thuyết khoảng 65% công đọc ở recall 95%; có bộ tin mà LLM giúp tăng mạnh hiệu quả | Mượn cách đo WSS@95 và Recall@50%/75%; xem Google News RSS là nguồn cần kiểm tra điều khoản |
-| Gộp tin đa ngôn ngữ | [Nikolaidis et al., 2026](https://aclanthology.org/2026.findings-emnlp.104/) | Dùng embedding cấp câu và community detection, thử 9 mô hình, chạy được trên máy phổ thông | So với ngưỡng cosine 0,88 đang đề xuất |
-| Xếp hạng khi không có truy vấn | [Vasilyev & Bohannon](https://arxiv.org/pdf/2402.10302) | Khoảng cách giữa các cụm tin tương quan với điểm quan trọng do LLM chấm, Kendall τ trung bình 0,35 | Thêm một tín hiệu xếp hạng không tốn LLM; chưa được kiểm chứng bằng nhãn người |
-| Phát hiện xu hướng | [Boutaleb et al. – BERTrend](https://arxiv.org/html/2411.05930v2) | Chia chủ đề thành nhiễu, tín hiệu yếu, tín hiệu mạnh; ngưỡng gộp 0,7 cân bằng nhất trên dữ liệu của bài | Làm nền cho trang Xu hướng; bài ghi rõ chưa có chỉ số chuẩn cho tín hiệu yếu |
-| Gán nhãn bằng LLM | [Upadhyay et al.](https://export.arxiv.org/pdf/2411.08275) | Nhãn LLM cho xếp hạng hệ thống tương quan cao với nhãn người, nhưng người chấm chặt hơn | Dùng LLM mở rộng bộ nhãn sau khi đã hiệu chỉnh bằng nhãn người |
-| Kiểm định số liệu | [Smucker et al.](https://ciir-publications.cs.umass.edu/pub/web/getpdf.php?id=885) | Khi ít đơn vị thử, các kiểm định kém đồng thuận hơn; bootstrap có xu hướng cho p nhỏ hơn | Dùng randomization test làm chính |
-| Trung thực của tóm tắt | [Qiu et al. – mFACT](https://arxiv.org/pdf/2305.13632) | Mô hình đa ngôn ngữ dễ sinh thông tin sai hơn ở ngôn ngữ ngoài tiếng Anh; có thử tiếng Việt | Chấm riêng tóm tắt tiếng Việt, không dùng điểm tiếng Anh thay thế |
-| Cách tóm tắt xuyên ngôn ngữ | [Ryu et al.](https://arxiv.org/pdf/2606.01252) (preprint) | Tóm tắt trực tiếp mạnh hơn khi mô hình lớn; mô hình nhỏ lợi hơn với pipeline | Thử cả tóm tắt trực tiếp, dịch trước và tóm tắt trước |
-| Quảng cáo trá hình | [Gui et al., 2025](https://aclanthology.org/2025.nllp-1.12.pdf) | F1 đạt tới 0,93 nhưng giảm hơn 10 điểm ở ca mơ hồ; thêm văn bản quy định không luôn tăng độ chính xác | Đo riêng ca mơ hồ; chỉ gắn cờ, không tự kết luận |
-| Nhiều scope | [Tunstall et al. – SetFit](https://arxiv.org/abs/2209.11055v1) | Phân loại với ít nhãn, đổi mô hình nền để dùng đa ngôn ngữ | So với LLM khi một scope mới chỉ có ít nhãn |
-| Trích xuất nội dung | [Bournonville et al., SIGIR 2025](https://dias.users.greyc.fr/publications/sigir2025.pdf) | Hiệu quả extractor đổi mạnh theo ngôn ngữ, tiếng Trung khó nhất | Chấm riêng theo ngôn ngữ, gồm tiếng Việt, Hàn, Nhật |
+1. **WP0 — Requirements & governance.** Khoá dataset/nguồn đã được duyệt; ghi nhận hai scope và dashboard là quyết định MVP đã chốt; giải quyết phần D1 về luồng nguồn và các D2–D6 chưa chốt. Định nghĩa 4 luồng trong báo cáo và trạng thái thực của từng connector.
+2. **WP1 / E1 — Collection coverage.** Cần làm sớm vì tất cả nguồn bật hiện cùng một stream; publish gate yêu cầu 3 streams. Benchmark yield nguồn được duyệt trước khi xét nhiều model.
+3. **WP2 / E2 — Extraction.** Đo source text và metadata gốc, đặc biệt publication dates, VI/ZH/KO/JA.
+4. **WP3 / E3 — Near duplicate vs same event vs independent corroboration.** Không lấy cosine score làm bằng chứng nhiều nguồn độc lập.
+5. **WP4 / E4,E7,E8 — Relevance & claim quality.** Filter cần recall; LLM cần citations chính xác và kiểm chứng độc lập, chỉ flag (không xóa) các tin quảng cáo trá hình/kiêng cữ có giá trị ngữ cảnh.
+6. **WP5 / E5 — Ranking.** So V0–V4, dùng đúng `as_of` thống nhất. Khi D3 chưa phê duyệt, không đổi weight.
+7. **WP6 — Delivery & dashboard.** Kiểm thử cả hai đầu ra MVP bắt buộc: Excel 2 sheet/email định kỳ/no-news **và** dashboard Streamlit cho hai scope, đều qua publish gate. D2/D5 trước SMTP thật.
+8. **WP7 / E6 — Optional trends.** Chỉ khi đủ lịch sử ổn định, đúng định nghĩa tín hiệu. **E9 cross-scope regression là bắt buộc trong MVP**, thực hiện cùng E4/E5 và khi kiểm thử dashboard.
+   
+Đây là thứ tự phụ thuộc kỹ thuật; E1 và E2 có thể xây bộ dữ liệu song song, nhưng không kết luận E3–E5 từ văn bản lỗi.
 
-## Định nghĩa phiên bản ranking
+## 4. Thiết kế dữ liệu thử
 
-[Cơ sở hình thành công thức và đề cương E5](ranking_rationale.md), bổ sung ngày
-06/11/2026, giải thích từ yêu cầu nghiệp vụ đến mô hình cộng, giả định của từng hàm,
-ý nghĩa đánh đổi của hệ số và các phép thử có thể bác bỏ. Đây là lập luận nghiên cứu,
-không phải kết quả xác nhận bộ số hiện có; không đổi runtime hoặc rubric. V1/V2 còn
-khác thang tổng trọng số dương nên cần mốc đối chứng cùng thang và phép bỏ từng hạng.
+- Dataset freeze: cùng `dataset_id`, source metadata and license, `content_hash`, `repo_commit`, config, `as_of_utc`, language/source/week split. Không commit raw copyrighted text.
+- Annotators: hai người chấm độc lập phần giao nhau, có adjudication và báo cáo agreement; business panel duyệt labels.
+- Stratification: 5 ngôn ngữ, 4 chiều, publisher tiers, quốc gia, tuần, cả tin bị filter loại.
+- Starting labels (đề xuất chưa phê duyệt): ≥300 news relevance, ≥300 event pairs, 30 extracted examples / language, 150 factual claims, 200 promotional samples.
+- Holdout: theo thời gian, không tune trên kỳ đánh giá; kiểm tra near-duplicate leakage.
+- Chi tiết mẫu và metric: xem [evaluation_protocol.md](evaluation_protocol.md).
 
-Các phiên bản này chạy trên cùng một danh sách tin đã lọc, để mọi khác biệt đến từ cách xếp hạng.
+## 5. Cách so sánh và ra quyết định
 
-| Phiên bản | Cách xếp | Vai trò |
-| --- | --- | --- |
-| V0 | Mới nhất lên trước | Mốc so sánh tối thiểu |
-| V1 | `F + S - P` theo công thức BC02 Mục 3.5 | Bám yêu cầu gốc |
-| V2 | `0.4R + 0.3F + 0.3S - P`, có phân tầng nguồn | Phiên bản đề xuất cho MVP |
-| V3 | Reciprocal Rank Fusion của các tín hiệu R, F, S | So với công thức có trọng số |
-| V4 | V2 hoặc V3, lấy bản tốt hơn, rồi thêm MMR λ = 0.7 và tối đa 2 tin mỗi chiều thông tin | Kiểm tra lợi ích của đa dạng hóa |
+Đánh giá trên **cùng frozen corpus** khi so method. Report performance per language/source/time, paired confidence intervals hoặc permutation/cluster bootstrap phù hợp đơn vị phụ thuộc, cost/latency và error analysis. Chỉ promote khi baseline thực tế tốt hơn có ý nghĩa vận hành, các trường hợp bất lợi chấp nhận được, tests pass và có người phê duyệt.
 
-BC02 chưa chốt trọng số của V1, nên V1 dùng trọng số bằng nhau ở bản đầu. Trọng số này được ghi vào cấu hình của lần chạy.
+Các tỷ lệ/weight hiện tại (`cosine_threshold=0.88`, `repost_jaccard=0.8`, `0.4R+0.3F+0.3S-P`, `min_observed_weeks=8`) đều là **starting configuration**; không phải tham số research-proven.
 
-## Ma trận thử nghiệm
+Đặc biệt: `backfill_weeks=6` nhưng `min_observed_weeks=8`. Khi ít hơn 8 kỳ lịch sử, không được xuất nhãn xu hướng tăng/giảm tin cậy; không tự hạ min_observed_weeks để demo.
 
-Tui đề xuất thu một bộ dữ liệu rộng trong 6 tuần, gọi là C0, rồi cố định bộ này. Mỗi thử nghiệm chỉ đổi một biến so với cấu hình gốc của MVP. Cách này tránh nổ số tổ hợp và cho biết chính xác biến nào tạo ra chênh lệch.
+## 6. Experiment card (bắt buộc)
 
-### Các biến cần thử
+```yaml
+id: E3
+fr: [FR-03, FR-06]
+papers: [P02, P09]
+hypothesis: "sentence-level graph giảm false merges so với cosine toàn văn"
+baseline: "bge-m3, cosine=0.88, exact/url/hash, Jaccard=0.8"
+candidate: "sentence graph + event time/entity checks"
+dataset_id: "TBD: hash/version of approved labeled pool"
+split: "chronological holdout; publisher-disjoint diagnostic"
+primary_metrics: [b_cubed_f1, false_event_merge_rate, independent_source_mae]
+language_slices: [vi, en, zh, ko, ja]
+policy_approval: "not needed for offline comparison; needed for new acquisition"
+run_manifest: "runs/E3/<run_id>/manifest.json"
+human_review_owner: "Khối Kinh doanh / QC"
+decision: undecided
+```
 
-| Biến | Mức thử | Câu hỏi nghiên cứu |
-| --- | --- | --- |
-| Nguồn | Từng luồng riêng; bỏ từng luồng; toàn bộ | Luồng nào thật sự tạo thêm tin giá trị? |
-| Ngôn ngữ | VI; VI + EN; thêm ZH; thêm KO; thêm JA | Thêm ngôn ngữ có đáng chi phí và độ nhiễu không? |
-| Từ khóa | Hẹp; mở rộng; rộng | Độ phủ tăng bao nhiêu khi nhiễu tăng? |
-| Thời gian | 1, 2, 4, 6 tuần | Cần lịch sử bao lâu để ranking và xu hướng ổn định? |
-| Văn bản vào mô hình | Tiêu đề; 1.000 ký tự; 2.000 ký tự; toàn văn | Có thể cắt văn bản để giảm chi phí không? |
-| Scope sản phẩm | Từng scope riêng; cả 2 scope cùng chạy | Cấu hình chung có giữ được chất lượng ở cả 2 scope không? |
+Không điền số đo giả. Khi có kết quả, tạo method decision record với decision = adopt/reject/undecided, data/code/prompt/metric artifacts, reviewer, phê duyệt và rollback plan.
 
-### Danh sách thử nghiệm
+## 7. Output nghiên cứu dự kiến
 
-| Mã | Câu hỏi | Kịch bản so sánh | Chỉ số chính |
-| --- | --- | --- | --- |
-| E1 | Scope nguồn nào hiệu quả nhất? | Các mức nguồn, ngôn ngữ, từ khóa ở bảng trên | Số tin 3 điểm tăng thêm, tỷ lệ nhiễu, chi phí mỗi tin hữu ích |
-| E2 | Extractor nào hợp từng ngôn ngữ? | Trafilatura, Readability, kết hợp hai công cụ × 5 ngôn ngữ | F1 so với văn bản chuẩn, tỷ lệ trích xuất rỗng |
-| E3 | Gộp tin thế nào cho đúng? | Cosine 0,80–0,92; community detection; embedding cả bài và cấp câu | B-Cubed F1, tỷ lệ gộp nhầm, tỷ lệ bỏ sót |
-| E4 | Lọc tin liên quan bằng gì? | Từ khóa; embedding; SetFit; LLM; LLM + embedding | WSS@95, Recall@50%, Recall@75%, chi phí |
-| E5 | Ranking nào tốt nhất? | V0–V4 ở bảng trên; thêm tín hiệu cụm D90–D50 | NDCG@10, Precision@5, tin 0 điểm ở top 5 |
-| E6 | Trang Xu hướng có đáng tin không? | Ngưỡng gộp 0,6–0,8; cửa sổ 4, 8, 12 tuần; có và không có chủ đề định sẵn | Tỷ lệ tín hiệu được chuyên gia xác nhận, số tuần phát hiện sớm |
-| E7 | Cách tóm tắt nào trung thực nhất? | Tóm tắt trực tiếp; dịch rồi tóm tắt; tóm tắt rồi dịch × ngôn ngữ nguồn | Tỷ lệ nhận định có trong bài gốc, lỗi thực thể, điểm hữu ích |
-| E8 | Gắn cờ seeding bằng gì? | Luật; LLM không rubric; LLM có rubric | Precision và recall của cờ, F1 trên ca mơ hồ |
-| E9 | Một cấu hình có chạy tốt cho cả 2 scope không? | Cấu hình chung; chỉnh riêng bằng 50 nhãn; chỉnh riêng bằng 100 nhãn | NDCG@10 từng scope, độ chính xác gán scope, thời gian cấu hình |
+- FR compliance report và MVP acceptance: **hai domain scopes + dashboard + Excel/email** (remaining source-stream D1, D2–D6 still tracked).
+- Báo cáo hiệu suất ingestion theo 4 stream, nguồn và ngôn ngữ.
+- Multilingual extraction benchmark & error heatmap.
+- Event grouping false merge/split report + independent-source audit.
+- Relevance ROC/PR curve và cost-vs-quality, ranking NDCG@10/P@5 table.
+- Vietnamese source-claim factuality report.
+- E6 weak signal research report chỉ khi đủ lịch sử và nguồn ổn định.
 
-Thử nghiệm nhiều kịch bản không có nghĩa là thử mọi tổ hợp. Sau khi có cấu hình tốt nhất cho từng biến, chỉ cần chạy lại 3–5 tổ hợp đầy đủ để kiểm tra tác động qua lại.
-
-## Kiểm tra bộ lọc kho local ngày 03/11/2026
-
-Theo phản ánh của người dùng, đọc kho SQLite `data/bc02.db`: có 101 bài thật,
-99 bài có metadata rỗng từ các lần thu cũ, chưa có bài thành `Article`.
-Phát hiện lỗi xác định được bằng nội dung: từ khóa “sau sinh” khớp trong “sau sinh nhật”;
-các bài sức khỏe tổng hợp hoặc NASA vẫn nằm trong kho cũ.
-
-Giả thuyết E4: tách từ khóa khám phá rộng khỏi từ khóa scope trực tiếp, yêu cầu dấu hiệu
-thị trường cùng đoạn và giữ một nhóm rà soát sẽ giảm nhiễu trước AI. Danh sách từ khóa
-phiên bản `scope-market-v1` nằm trong domain pack và `pipeline.yaml`; không đổi ngưỡng,
-trọng số ranking hoặc ngưỡng xu hướng. Loại bỏ cách dùng “nhu cầu” đơn lẻ vì có thể chỉ
-là nhu cầu canxi của người mẹ; dùng cụm mô tả nhu cầu dịch vụ/khách hàng/thị trường.
-
-Chạy preview trên 101 bài: 2 ứng viên, 2 cần rà soát, 97 ngoài luồng xử lý. Hai ứng viên
-là tin trung tâm ở cữ công tại Taebaek và Willow mua Swehl/Momtech; có 1 ứng viên scope
-ở cữ, 2 ứng viên scope chăm sóc sau sinh (scope có chồng lấn). Đây là số đếm đầu ra của
-luật, **không phải nhãn chuẩn hay số đo precision/recall**. Chưa được phép suy ra
-97 bài đều vô ích hoặc 2 bài là xu hướng tăng.
-
-Đã áp dụng cùng luật vào metadata của 101 bài trong kho local. Đối chiếu trước/sau:
-ID và hash toàn văn của mọi bài giữ nguyên, các bản ghi kỳ chạy giữ nguyên;
-chạy lại không có metadata thay đổi. Kiểm tra `make lint`, `make config`, `make test`
-(188 test offline) và `make dry-run` đạt; fixture E2E dùng DB test riêng, email vào outbox.
-Phạm vi áp dụng lần này là SQLite local; PostgreSQL khai báo trong `.env` bị timeout
-kết nối nên chưa kiểm chứng hoặc ghi kết quả lọc trên PostgreSQL.
-
-Cần người gán nhãn độc lập trên cả ba nhóm để đo E4/E9, ưu tiên ca khớp thoáng qua,
-nội dung y khoa, quảng cáo, tín hiệu nằm khác đoạn và từ ngữ mới chưa có trong từ điển.
-Test offline kiểm tra hồi quy VI/EN/ZH/KO/JA, từ khóa trùng nghĩa, không gọi mô hình
-cho bài bị giữ, không lẫn nguồn khác scope sau gộp và không xóa bài/đổi kỳ publish.
-
-## Dữ liệu và cách phân tích
-
-Bộ nhãn người là chuẩn cuối để chốt kết quả; nhãn LLM chỉ dùng để mở rộng và phải được hiệu chỉnh trước. Bộ nhãn ranking nên có 300 tin, chia đều 150 tin cho mỗi scope, để so sánh được giữa hai scope. Các cỡ mẫu dưới đây là đề xuất ban đầu.
-
-| Bộ dữ liệu | Cỡ mẫu đề xuất | Cách tạo | Dùng cho |
-| --- | --- | --- | --- |
-| C0 | Toàn bộ bài thu trong 6 tuần | Cố định, gắn mã phiên bản | Tất cả |
-| Nhãn ranking | 150 tin × 2 scope | Lấy mẫu phân tầng theo tuần, ngôn ngữ, nguồn; 2 người chấm, 40 tin mỗi scope chấm chung | E1, E4, E5, E9 |
-| Nhãn gán scope | 100 tin | Người gán một hoặc nhiều scope cho mỗi tin | E9 |
-| Văn bản chuẩn | 30 trang × 5 ngôn ngữ | Người kiểm tra nội dung chính | E2 |
-| Cụm tin chuẩn | 20 cụm, khoảng 300 cặp bài | Người xác nhận cùng hoặc khác sự kiện | E3 |
-| Nhãn tóm tắt | 50 tin × 3 ngôn ngữ nguồn | Người đối chiếu tóm tắt với bài gốc | E7 |
-| Nhãn seeding | 200 tin | Chọn thêm tin nghi ngờ; ghi nhận ca mơ hồ | E8 |
-| Đánh giá xu hướng | Top tín hiệu của từng kỳ | Chuyên gia kinh doanh đánh giá | E6 |
-
-### Quy tắc phân tích
-
-1. **Đơn vị so sánh:** dùng tuần × chiều thông tin × scope. Nếu cả 2 scope cùng dùng 4 chiều thông tin, sẽ có 48 đơn vị. Các đơn vị cùng tuần hoặc có scope chồng lấn không hoàn toàn độc lập, nên kết luận cần thận trọng.
-2. **Kiểm định:** so sánh ghép cặp bằng randomization test; báo cáo chênh lệch trung bình, khoảng tin cậy 95% và p.
-3. **So sánh nhiều phương án:** hiệu chỉnh Holm để giảm rủi ro kết luận sai do thử nhiều lần.
-4. **Tách dữ liệu theo thời gian:** 4 tuần đầu để chỉnh tham số, 2 tuần cuối để kiểm tra.
-5. **Lặp lại:** mỗi cấu hình có LLM chạy 3 lần; mô phỏng lọc chạy 15 lần với thứ tự ngẫu nhiên khác nhau.
-6. **Tránh tự chấm:** LLM dùng để xếp hạng không được là LLM chấm kết quả. Phương án có LLM phải được chốt bằng nhãn người.
-7. **Hiệu chỉnh nhãn LLM:** đối chiếu với 300 nhãn người trước khi dùng, vì nghiên cứu cho thấy người chấm chặt hơn LLM.
-8. **Đo đồng thuận:** báo cáo Krippendorff's Alpha trên phần chấm chung, trước khi kết luận về mô hình.
-9. **Lưu truy vết:** mỗi lần chạy ghi phiên bản C0, cấu hình, prompt, model, chi phí và thời gian.
-
-### Quy tắc chọn phương án
-
-Chọn phương án mới khi đạt đủ 3 điều kiện: tốt hơn cấu hình gốc trên 2 tuần kiểm tra, khoảng tin cậy không chứa 0, và không làm tăng tin 0 điểm ở top 5. Nếu chất lượng tương đương, ưu tiên phương án rẻ và dễ giải thích hơn.
-
-Riêng E5, hai tuần kiểm tra ban đầu chỉ dùng để báo kết quả mô tả. Dùng các
-tuần holdout đã định trước để xác nhận phương án đã khóa từ dev, với ít nhất
-sáu tuần có gain ở cả hai scope. Báo ΔNDCG@10 cùng CI 95% theo tuần và kiểm tra
-P@5, số tin nhãn 0 ở top 5 theo từng scope. Mốc NDCG@10 0,80 và P@5 80% là mục
-tiêu chất lượng của dự án. Hiệu quả đổi trọng số được đo bằng chênh lệch ghép
-cặp với baseline 4–3–3. Lưới E5 mặc định có 5.151 bộ R/F/S với bước 0,01.
-Chốt bước lưới trên dev trước khi mở holdout. Cách chuẩn bị pool nhãn nằm trong
-[giao thức chạy E5](ranking_rationale.md#61-chạy-e5-để-chọn-trọng-số-rfs).
-
-## Kế hoạch EDA kho thu thập
-
-EDA chỉ đọc kho để kiểm tra chất lượng dữ liệu, phễu theo nguồn, bộ lọc scope và độ phủ hai scope trước E2/E4. EDA chỉ tạo đề xuất, không tự đổi nguồn, luật lọc, ngưỡng hay trọng số. Chi tiết ở [eda_plan.md](eda_plan.md).
-
-## Thứ tự chạy
-
-Thử nghiệm nên chạy theo đúng thứ tự của pipeline, vì lỗi ở bước trước làm sai kết quả bước sau. E2–E5 khớp lộ trình 4 tuần của MVP; E1, E9 và E6 cần thêm dữ liệu nên chạy sau. EDA bước A–C (`eda_plan.md`) chạy trước E2 và E4 mỗi tuần.
-
-1. **E2 – Trích xuất:** chạy cùng tuần 1–2, vì văn bản sai sẽ ảnh hưởng mọi bước.
-2. **E3 – Gộp tin:** chạy tuần 2, chốt cách tính số nguồn độc lập.
-3. **E4 – Lọc tin:** chạy tuần 3, chốt danh sách tin đưa vào ranking.
-4. **E5 – Ranking:** chạy tuần 3–4 trên 300 nhãn người.
-5. **E7 và E8 – Tóm tắt, seeding:** chạy tuần 4 nếu đủ nhãn, nếu không thì sau MVP.
-6. **E1 – Scope nguồn:** chạy sau MVP khi đã có đủ 6 tuần dữ liệu.
-7. **E9 – Nhiều scope:** chạy khi đủ nhãn của 2 scope; lặp lại mỗi khi thêm scope mới.
-8. **E6 – Xu hướng:** chạy sau ít nhất 8–12 tuần dữ liệu.
-
-**Kết quả cần có để viết báo cáo:** heatmap phương pháp × ngôn ngữ, biểu đồ chất lượng – chi phí, và bảng đóng góp của từng nguồn.
-
-**Giới hạn:** các mẫu 6 tuần còn nhỏ, E6 chưa có chỉ số chuẩn, và các cỡ mẫu là đề xuất của tui chứ chưa tính công suất thống kê. Chatbot ngoài phạm vi MVP; đầu ra hiện gồm dashboard nội bộ và Excel hai sheet qua email, cùng đọc dữ liệu đã qua publish gate.
-
-## Nguồn tham khảo
-
-Tui đã mở các trang dưới đây vào ngày 02/11/2026. SCANAR và nghiên cứu tóm tắt đa ngôn ngữ của Ryu et al. là preprint.
-
-- [Schmidt et al. – Horizon Scans can be accelerated](https://arxiv.org/pdf/2504.01627)
-- [Nikolaidis et al. – Cross-lingual Clustering of News Stories](https://aclanthology.org/2026.findings-emnlp.104/)
-- [Vasilyev & Bohannon – How to Discern Important Urgent News?](https://arxiv.org/pdf/2402.10302)
-- [Boutaleb et al. – BERTrend](https://arxiv.org/html/2411.05930v2)
-- [Upadhyay et al. – A Large-Scale Study of Relevance Assessments with LLMs](https://export.arxiv.org/pdf/2411.08275)
-- [Smucker et al. – Agreement Among Statistical Significance Tests](https://ciir-publications.cs.umass.edu/pub/web/getpdf.php?id=885)
-- [Qiu et al. – Detecting and Mitigating Hallucinations in Multilingual Summarisation](https://arxiv.org/pdf/2305.13632)
-- [Ryu et al. – Understanding LLM Behavior in Multi-Target Cross-Lingual Summarization](https://arxiv.org/pdf/2606.01252)
-- [Gui et al. – Evaluating LLM-Generated Legal Explanations](https://aclanthology.org/2025.nllp-1.12.pdf)
-- [Tunstall et al. – Efficient Few-Shot Learning Without Prompts](https://arxiv.org/abs/2209.11055v1)
-- [Bournonville et al. – Multilingual Evaluation of Main Content Extractors](https://dias.users.greyc.fr/publications/sigir2025.pdf)
+Mọi kết quả chưa có test/log phải ghi **not evaluated**; không mô tả kết quả fixture là hiệu quả production.

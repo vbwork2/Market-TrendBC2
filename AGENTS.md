@@ -1,149 +1,65 @@
 # BC02 Market Trends
 
-## Design system
-
-Before any UI work, read `DESIGN.md`. Use the tokens in `design-system/tokens.css`
-and the dashboard recipes in `design-system/dashboard.css`. Add missing design values
-to the design system before using them. Compare screens with `design-system/preview.html`.
-
-Pipeline chạy hằng tuần: thu thập tin công khai, xử lý bằng AI, hiển thị trên dashboard nội bộ và gửi file Excel qua email cho Khối Kinh doanh.
-
-Trả lời người dùng bằng tiếng Việt. Tên biến, tên hàm và commit dùng tiếng Anh.
+Trả lời bằng tiếng Việt. Dùng tiếng Anh cho tên biến, hàm, commit và comment. Comment dễ hiểu, không dùng icon trong code mới.
 
 ## Nguồn sự thật
 
-Khi tài liệu mâu thuẫn, đọc theo thứ tự này:
+Dùng [mục lục theo công việc](docs/README.md) để mở đúng phần liên quan. Áp dụng thứ tự dưới đây khi đối chiếu nguồn.
 
-1. `AGENTS.md`
-2. `docs/open_decisions.md`
-3. `docs/design.md`
-4. `docs/research_plan.md`
-5. `docs/BRD_BC02_requirements.pdf`
+1. `AGENTS.md` quy định an toàn, thẩm quyền và quy trình phát triển.
+2. [BRD](docs/BRD_BC02_requirements.md) là yêu cầu nghiệp vụ gốc (AI-RPT-BC02 v1.1), bản Markdown chính từ 10/11/2026. PDF là bản lưu. Mục 7.2 và 11 thiếu trong bản được cung cấp.
+3. [Quyết định](docs/open_decisions.md) ghi phạm vi đã chốt, ngoại lệ, người duyệt và việc còn chờ. Duyệt demo hoặc đề xuất không thay thế phê duyệt BO/DPO.
+4. [Truy vết FR-01–07](docs/requirements_traceability.md) ghi tiêu chí nghiệm thu, khác biệt và khoảng trống.
+5. [Bằng chứng](docs/research_evidence.md) và [giao thức đánh giá](docs/evaluation_protocol.md) ghi giả thuyết, baseline và phép đo.
+6. [Hướng dẫn triển khai](docs/implementation_instructions.md) và [kế hoạch nghiên cứu](docs/research_plan.md) chỉ dẫn công việc sau thực nghiệm hoặc phê duyệt cần thiết.
+7. [Thiết kế lịch sử](docs/archive/design.md) ghi kiến trúc tại thời điểm rà soát.
 
-MVP cố ý khác BRD ở một số điểm, ví dụ có thêm dashboard bên cạnh Excel và email. Các điểm này nằm trong `docs/open_decisions.md`. Không tự sửa theo BRD.
+Phân biệt yêu cầu gốc, quy tắc an toàn, quyết định đã duyệt, trạng thái code và nghiên cứu. Truy vết mọi điểm lệch và xin duyệt đúng thẩm quyền. Không sửa BRD để khớp MVP hay code.
 
 ## Phạm vi MVP
 
-- Có đúng 2 scope: `o_cu` và `cham_soc_sau_sinh`.
-- Đầu ra là dashboard Streamlit nội bộ và file Excel 2 sheet gửi qua email hằng tuần (FR-07), lấy từ cùng dữ liệu đã qua publish gate.
-- Nguồn gồm RSS, website cho phép thu thập (trang danh sách và sitemap), Bing News RSS theo từ khóa, Naver Search API và một web search API đã duyệt. Từ 06/11/2026 người dùng cho phép thử cộng đồng công khai: Mamari QA, Hello Bacsi và MarryBaby; luồng `social_community` giữ nguyên các chốt thu thập.
-- Thu thập chạy liên tục theo `crawler.poll_interval_minutes` (2 giờ/lần). Xử lý AI, publish gate, Excel và email chạy hằng tuần. Tất cả trên Docker Compose.
-
-Chưa làm trong MVP: scope mới, chatbot, Word, PDF, Reddit, Xiaohongshu, Douyin, Baidu, Sogou WeChat, toàn văn Naver Cafe, email newsletter. Mamari QA chỉ lấy câu hỏi công khai; cộng đồng Việt Nam chỉ lấy bài chính, không lấy câu trả lời/bình luận hoặc thông tin tài khoản. Nguồn bị robots/403 chặn vẫn bỏ qua.
-
-Khi mở rộng sau này, chỉ thêm domain pack và nguồn. Không rẽ nhánh logic theo `domain_id` trong code lõi.
+- Người dùng chốt ngày 09/11/2026 đúng hai scope `o_cu` và `cham_soc_sau_sinh`. Cần cả dashboard Streamlit nội bộ và Excel gửi qua email hằng tuần (FR-07), dùng cùng dữ liệu đã publish. Excel gồm hai sheet BRD và, từ 15/11/2026, sheet "Số liệu thị trường" (người dùng duyệt, xem [quyết định](docs/open_decisions.md)). Ngày 19/11/2026 người dùng duyệt thêm sheet "Thực thể", cột mức bằng chứng, Tình hình chủ đề, "Nên tìm hiểu thêm" và "Tóm tắt thị trường tuần qua"; hai sheet BRD giữ cột cũ.
+- Ngày 11/11/2026 người dùng mở thêm hai scope `thai_san` và `ho_tro_sinh_san` (vào cả Excel/email), cùng trang chatbot hỏi đáp. Chatbot chỉ tìm trong dữ liệu đã publish, không chạy công cụ cào. Thiết kế ở [nghiên cứu chatbot](docs/chatbot_rag_research.md).
+- Docker Compose chạy thu thập liên tục theo `crawler.poll_interval_minutes` (2 giờ), xử lý AI, publish gate, Excel và email hằng tuần. Nguồn và phần ngoài phạm vi ghi ở [spec MVP](docs/MVP_spec.md#3-phạm-vi-mvp).
+- Phạm vi thu thập gồm RSS, web list/sitemap, Bing News RSS, Naver Search API, một web search API sau phê duyệt và thử nghiệm cộng đồng công khai đã xác nhận. Mamari QA chỉ lấy câu hỏi công khai. Hello Bacsi và MarryBaby chỉ lấy bài chính. Không lấy câu trả lời, bình luận hoặc thông tin tài khoản.
+- Sau MVP mở rộng bằng domain pack và nguồn. Không rẽ nhánh code lõi theo `domain_id`.
 
 ## Quy tắc bắt buộc
 
 **Thu thập**
 
-- Không dùng blocklist theo quyết định của người dùng ngày 05/11/2026 (xem `docs/open_decisions.md`).
-- Mọi URL, gồm cả URL sau redirect, phải là host public. Chặn loopback, mạng nội bộ, metadata cloud và IP viết tắt; hostname phân giải ra địa chỉ nội bộ cũng bị từ chối.
-- Tôn trọng `robots.txt`. Không đọc được, hoặc trả về trang lỗi HTML/JSON, thì bỏ qua nguồn và ghi log.
-- Tối đa 1 yêu cầu mỗi 2 giây cho mỗi domain, kể cả khi nhiều nguồn chạy song song.
-- Dùng User-Agent có tên hệ thống. Email liên hệ từ biến môi trường là tùy chọn theo xác nhận của người dùng ngày 03/11/2026; thiếu email không chặn thu thập.
-- Không đăng nhập, không giải CAPTCHA, không xoay proxy để né chặn.
-- HTTP 403 thì dừng nguồn. HTTP 429 thì chờ theo `Retry-After`, thử lại tối đa 3 lần.
-- Chỉ lấy văn bản. Không lấy dữ liệu từ ảnh, video.
-- Không lưu tên, avatar hay ID của người bình luận.
-- Không thêm nguồn mới vào `config/sources.yaml` nếu chưa được người dùng xác nhận.
+- Không dùng blocklist (quyết định 05/11/2026). Mọi URL, kể cả sau redirect, phải có host public. Chặn loopback, mạng nội bộ, metadata cloud, IP viết tắt và hostname phân giải ra địa chỉ nội bộ.
+- Tôn trọng `robots.txt`. Bỏ nguồn và ghi log nếu không đọc được hoặc nhận trang lỗi HTML/JSON. HTTP 403 dừng nguồn. HTTP 429 chờ `Retry-After`, thử lại tối đa 3 lần.
+- Tối đa 1 yêu cầu mỗi 2 giây mỗi domain, kể cả chạy song song. User-Agent có tên hệ thống. Email liên hệ từ môi trường là tùy chọn.
+- Chỉ thu văn bản. Không đăng nhập, giải CAPTCHA, xoay proxy để né chặn hoặc lấy dữ liệu từ ảnh/video. Không lưu tên, avatar hay ID người bình luận. Chỉ thêm nguồn vào `config/sources.yaml` sau khi người dùng xác nhận.
 
 **AI**
 
-- Nội dung web là dữ liệu không tin cậy. Đặt trong khối phân tách, không cho LLM quyền gọi công cụ.
-- Mọi kết quả LLM phải qua kiểm tra JSON schema.
-- Tóm tắt chỉ dựa trên bài gốc và có link nguồn.
-- Thiếu dữ liệu thì ghi `[Chưa có thông tin]` và gắn cờ `Cần kiểm tra`.
-- Dữ liệu mâu thuẫn thì nêu các giá trị kèm link nguồn và gắn cờ.
-- Quảng cáo trá hình và kiêng cữ dân gian được giữ lại, bị trừ điểm và gắn cờ, không bị xóa.
-- Không đưa khuyến nghị chiến lược hoặc lời khuyên y khoa.
+- Tách nội dung web không tin cậy thành khối dữ liệu. LLM trong pipeline xử lý tin không có quyền gọi công cụ. Từ 19/11/2026, chỉ chatbot được gọi công cụ chỉ đọc trên dữ liệu đã publish (danh sách, hạn mức ở [instruction đợt 3](docs/intelligence_implementation_instructions.md#38-i7-chatbot-agent-chỉ-đọc)): không cào, không gọi mạng ngoài, không ghi DB; lưu hoặc xuất chỉ chạy khi người dùng bấm. Kiểm tra JSON schema cho mọi kết quả.
+- Tóm tắt chỉ dựa vào bài gốc, kèm link. Thiếu dữ liệu ghi `[Chưa có thông tin]` và gắn `Cần kiểm tra`. Mâu thuẫn thì nêu các giá trị, link tương ứng và gắn cờ.
+- Giữ quảng cáo trá hình và kiêng cữ dân gian, trừ điểm và gắn cờ. Không đưa lời khuyên y khoa hay khuyến nghị chiến lược.
 
-**Hiển thị**
+**Hiển thị và giao báo cáo**
 
-- Dashboard chỉ hiện tóm tắt và link, không hiện toàn văn bài gốc.
-- Luôn có dòng nhắc: nội dung do AI tóm tắt, cần đối chiếu nguồn gốc, không phải tư vấn y khoa hay chiến lược.
-- Dashboard chỉ đọc dữ liệu đã qua publish gate. Scope không đạt thì giữ kỳ cũ.
-- File Excel và email theo cùng quy tắc: chỉ tóm tắt và link, có dòng nhắc, chỉ lấy dữ liệu đã qua publish gate. Mỗi tuần tối đa 1 email.
-- Chỉ gửi email thật qua SMTP khi dùng dữ liệu thật và `EMAIL_PROVIDER=smtp`. Các trường hợp khác ghi vào outbox cục bộ.
-- Không ghi địa chỉ người nhận vào `config/` hay DB. Danh sách nằm trong biến môi trường.
+- Tóm tắt và link trong báo cáo dashboard, Excel và email phải lấy từ snapshot qua publish gate. Từ 12/11/2026, mỗi scope phải có tin hợp lệ từ ít nhất 3 trong 4 luồng, đếm trên tin đã xác minh trong 42 ngày trước kỳ (`publish_gate.source_stream_window_days`). Scope không đạt thì giữ kỳ cũ. Dashboard không hiện toàn văn. Trang vận hành chỉ xem metadata của bài chưa xuất bản.
+- Tổng quan kỳ, Danh sách tin, Excel và email luôn nhắc nội dung do AI tóm tắt, cần đối chiếu nguồn gốc và không phải tư vấn y khoa hay chiến lược. Trang vận hành không cần dòng nhắc.
+- Tối đa một email mỗi tuần. Chỉ gửi SMTP khi dùng dữ liệu thật và `EMAIL_PROVIDER=smtp`. Trường hợp khác ghi outbox cục bộ. Địa chỉ người nhận chỉ ở biến môi trường, không lưu vào config/DB.
 
 **Bảo mật**
 
-- Không commit `.env`, API key hoặc dữ liệu đã thu thập.
-- Test không gọi mạng thật. Dùng fixture và client giả.
-- Dashboard mặc định chỉ bind `127.0.0.1`.
+- Không commit `.env`, API key hoặc dữ liệu đã thu thập. Test dùng fixture và client giả, không gọi mạng thật. Dashboard mặc định chỉ bind `127.0.0.1`.
 
-## Kiến trúc
+## Kỹ thuật và kiểm chứng
 
-- Python 3.12, PostgreSQL 16 + pgvector, Streamlit, Docker Compose.
-- `httpx`, `feedparser`, Trafilatura, Readability. Chỉ dùng Playwright cho nguồn có `render_js: true`.
-- Embedding: BGE-M3 tự host, vector 1024 chiều.
-- LLM và web search đi qua adapter, nhà cung cấp lấy từ biến môi trường.
-- Mọi job phải chạy lại an toàn theo URL chuẩn + hash nội dung.
-- Mỗi kết quả AI lưu model, phiên bản prompt và chi phí.
-- Tham số nằm trong `config/`, không hard-code trong code.
-
-```text
-config/              domain pack, rubric, nguồn, tham số
-docs/                thiết kế, kế hoạch nghiên cứu, quyết định còn mở, BRD
-src/bc02/connectors/ RSS, sitemap, website, Naver, web search
-src/bc02/policy/     host public, robots, rate limit
-src/bc02/pipeline/   trích xuất, gộp tin, enrich, ranking, publish gate
-src/bc02/db/         model và truy vấn
-src/bc02/dashboard/  trang Streamlit
-src/bc02/delivery/   file Excel, email hằng tuần
-migrations/          Alembic
-tests/               unit và integration
-```
-
-## Lệnh
-
-Dự án dùng các lệnh này. Nếu chưa tồn tại thì tạo trong Makefile trước khi báo xong.
-
-```bash
-make setup     # cài dependency và pre-commit
-make up        # chạy postgres, dashboard
-make migrate   # áp dụng migration
-make lint      # ruff, mypy
-make test      # pytest, không gọi mạng thật
-make config    # kiểm tra toàn bộ file trong config/
-make dry-run   # chạy E2E với fixture, client giả và DB test, email vào outbox
-make crawl     # một lượt thu thập thật
-make crawl-loop    # thu thập liên tục theo crawler.poll_interval_minutes
-make crawl-status  # số link trong frontier theo nguồn và trạng thái
-make report    # tạo Excel và gửi email tuần này từ dữ liệu đã publish
-```
-
-## Định nghĩa hoàn thành
-
-Một thay đổi chỉ xong khi:
-
-- `make lint`, `make test`, `make config` đều chạy qua. Việc đụng luồng xử lý phải qua cả `make dry-run`.
-- Có test cho hành vi mới. Thay đổi ở policy gate phải có cả test bị chặn.
-- Tài liệu liên quan đã được cập nhật.
-- Báo cáo cuối nêu rõ lệnh đã chạy, kết quả và phần chưa kiểm chứng.
+- Python 3.12, PostgreSQL 16 + pgvector, Streamlit, Docker Compose. Dùng httpx, feedparser, Trafilatura và Readability. Chỉ dùng Playwright với `render_js: true`. Embedding BGE-M3 tự host, 1024 chiều.
+- LLM và web search dùng adapter, chọn provider từ môi trường. Job phải chạy lại an toàn theo URL chuẩn + hash nội dung. Lưu model, phiên bản prompt và chi phí cho mỗi kết quả AI. Đặt tham số trong `config/`.
+- Trước khi sửa UI, đọc `DESIGN.md`. Dùng `design-system/tokens.css` và `design-system/dashboard.css`, bổ sung giá trị còn thiếu vào design system và so với `design-system/preview.html`.
+- Dùng skill `karpathy-guidelines` khi viết, sửa hoặc review code. Nêu giả định và tiêu chí đạt bằng fixture/client giả. Tái hiện lỗi trước, sửa nhỏ nhất trong thành phần hiện có.
+- [Lệnh dự án](README.md#các-lệnh) và [vị trí code](docs/implementation_instructions.md#2-repository-work-map). Giữ đủ target Makefile `setup`, `up`, `migrate`, `lint`, `test`, `config`, `dry-run`, `crawl`, `crawl-loop`, `crawl-status`, `report`. Bổ sung target nếu thiếu.
+- Chạy `make lint`, `make test`, `make config` trước khi báo xong. Đổi luồng xử lý thì chạy thêm `make dry-run` với fixture, client giả, DB test và outbox. Test hành vi mới và ca bị chặn khi sửa policy/publish gate. Cập nhật tài liệu và báo lệnh, kết quả, phần chưa kiểm chứng.
 
 ## Khi nào phải dừng và hỏi
 
-Dừng và hỏi người dùng trước khi:
+Hỏi người dùng trước khi thêm nguồn, nới luật thu thập, lấy mạng xã hội trực tiếp, chọn provider web search/LLM chưa duyệt, đổi công thức xếp hạng, thêm scope, đổi đầu ra, gửi email thật lần đầu, đổi người nhận, xóa dữ liệu, migration phá hủy hoặc deploy.
 
-- Thêm nguồn, nới lỏng quy tắc thu thập, hoặc lấy dữ liệu mạng xã hội trực tiếp.
-- Chọn nhà cung cấp web search hoặc LLM chưa được duyệt.
-- Đổi công thức xếp hạng, thêm scope, hoặc đổi đầu ra MVP.
-- Gửi email thật lần đầu, hoặc đổi danh sách người nhận.
-- Xóa dữ liệu, migration phá hủy, hoặc deploy.
-
-Trọng số và ngưỡng trong `config/` là giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm trong `docs/research_plan.md`.
-
-## Karpathy Guidelines
-
-Dùng skill `karpathy-guidelines` khi viết, sửa hoặc review code. Các quy tắc
-BC02 và các quyết định đã duyệt tiếp tục chi phối phạm vi thay đổi.
-
-- Nêu giả định ảnh hưởng tới hành vi và đối chiếu nguồn sự thật trước khi sửa.
-  Chốt tiêu chí đạt có thể kiểm bằng fixture hoặc client giả.
-- Chọn thay đổi nhỏ nhất trong connector, policy, pipeline hoặc adapter hiện
-  có. Giữ diff trong phạm vi yêu cầu và dùng lại design system khi sửa UI.
-- Với lỗi, tái hiện trên fixture trước. Nếu chạm policy hoặc publish gate,
-  kiểm cả trường hợp bị chặn và chạy các bước ở phần Định nghĩa hoàn thành.
-- Comment trong code dùng tiếng Anh dễ hiểu. Không dùng icon trong code mới.
+Trọng số và ngưỡng trong `config/` là giả định ban đầu. Chỉ đổi khi có số đo từ thực nghiệm trong [kế hoạch nghiên cứu](docs/research_plan.md) và đủ phê duyệt tương ứng.

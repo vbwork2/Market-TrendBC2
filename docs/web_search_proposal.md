@@ -1,10 +1,12 @@
 # Đề xuất luồng tìm kiếm cho BC02
 
+> **PROPOSE ARCHIVE — dated vendor proposal 03/11/2026.** Chưa chọn nhà cung cấp chính thức, giá/điều khoản trong tài liệu là thông tin lịch sử phải kiểm chứng lại trước khi sử dụng. Không tự triển khai API từ đây. Định hướng thực nghiệm thay thế: [research evidence](research_evidence.md) E1 + [implementation instructions](implementation_instructions.md) WP1; lộ trình và các quyết định ở [requirements traceability](requirements_traceability.md). Chưa xóa file để giữ provenance.
+
 > Bản đề xuất ngày 03/11/2026. Chưa chọn nhà cung cấp. Cần DPO đọc điều khoản và BO duyệt trước khi tích hợp, theo `AGENTS.md`.
 
 > Rà soát 06/11/2026: đề xuất Naver ở mục 1 chưa đủ căn cứ để lưu kết quả và xử lý AI theo
 > điều khoản Search hiện tại. Không coi Naver là chỉ còn thiếu key; xem
-> [bản rà soát nguồn cộng đồng](social_source_review_2026-11-06.md). Nội dung ngày 03/11 bên dưới
+> [bản rà soát nguồn cộng đồng](archive/social_source_review_2026-11-06.md). Nội dung ngày 03/11 bên dưới
 > giữ lại để đối chiếu lịch sử, không phải xác nhận quyền sử dụng hiện hành.
 
 ## Vì sao cần

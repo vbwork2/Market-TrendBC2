@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -14,9 +15,20 @@ from readability import Document
 from bc02.adapters.clients import Enrichment
 from bc02.config import Configuration, DomainPack
 
+APPENDED_TRACKING = re.compile(r"(?:&[\w.-]+=[^&/]*)+$")
+PATH_TRACKING_KEYS = frozenset(("ref", "fbclid", "gclid"))
+
 
 def canonicalize(url: str) -> str:
     value = urlsplit(url)
+    path = value.path
+    # Some RSS links append "&ref=rss" to the path without "?" (audit 24/11/2026).
+    appended = APPENDED_TRACKING.search(path) if not value.query else None
+    if appended and all(
+        key in PATH_TRACKING_KEYS or key.startswith("utm_")
+        for key, _ in parse_qsl(appended.group(0)[1:])
+    ):
+        path = path[: appended.start()]
     query = urlencode(
         sorted(
             (k, v)
@@ -24,7 +36,7 @@ def canonicalize(url: str) -> str:
             if not k.startswith("utm_") and k not in {"fbclid", "gclid"}
         )
     )
-    return urlunsplit((value.scheme.lower(), value.netloc.lower(), value.path or "/", query, ""))
+    return urlunsplit((value.scheme.lower(), value.netloc.lower(), path or "/", query, ""))
 
 
 def extract(content: str, kind: str, language: str, config: Configuration) -> str:
@@ -58,6 +70,7 @@ class DateParser(HTMLParser):
         self.values: list[str] = []
         self.modified: list[str] = []
         self.titles: list[str] = []
+        self.language = ""
         self.json_blocks: list[str] = []
         self._title = False
         self._json = False
@@ -65,7 +78,9 @@ class DateParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {key: value or "" for key, value in attrs}
-        if tag == "meta":
+        if tag == "html":
+            self.language = values.get("lang") or values.get("xml:lang", "")
+        elif tag == "meta":
             key = values.get("property") or values.get("name") or values.get("itemprop") or ""
             if key.lower() in PUBLISHED_META and values.get("content"):
                 self.values.append(values["content"])
@@ -138,6 +153,7 @@ def page_metadata(content: str) -> dict[str, Any]:
     modified = dates(parser.modified)
     return {
         "title": next((value.strip() for value in parser.titles if value.strip()), ""),
+        "language": parser.language.strip().lower().replace("_", "-").split("-", 1)[0],
         "published": published[0] if published else None,
         "modified": modified[0] if modified else None,
         "publication_conflict": len(set(published)) > 1,
@@ -202,6 +218,30 @@ def report_fields(result: Enrichment, reasons: Sequence[str] = ()) -> dict[str, 
     }
 
 
+def ranking_features(
+    relevance: int,
+    published: datetime | None,
+    publishers: int,
+    tier: str,
+    flags: list[str],
+    domain: DomainPack,
+    config: Configuration,
+    as_of: datetime,
+) -> tuple[float, float, float, float]:
+    """Normalized R, F, S and penalty P at a reference time; offline replays freeze as_of."""
+    settings = config.pipeline.ranking
+    if published is None:
+        freshness = float(settings["missing_date_freshness"])
+    else:
+        age = max(0, (as_of - published).total_seconds() / 86400)
+        freshness = 0.5 ** (age / domain.ranking.half_life_days)
+    sources = min(1, math.log1p(publishers) / math.log1p(settings["source_saturation"]))
+    penalty = float(settings["penalties"]["tier_c"]) if tier == "C" else 0.0
+    if "unreliable_source" in flags:
+        penalty += float(settings["penalties"]["unreliable_source"])
+    return relevance / 3, freshness, sources, penalty
+
+
 def rank(
     relevance: int,
     published: datetime | None,
@@ -210,21 +250,10 @@ def rank(
     flags: list[str],
     domain: DomainPack,
     config: Configuration,
+    as_of: datetime | None = None,
 ) -> float:
     weights = domain.ranking
-    settings = config.pipeline.ranking
-    if published is None:
-        freshness = float(settings["missing_date_freshness"])
-    else:
-        age = max(0, (datetime.now(UTC) - published).total_seconds() / 86400)
-        freshness = 0.5 ** (age / weights.half_life_days)
-    sources = min(1, math.log1p(publishers) / math.log1p(settings["source_saturation"]))
-    penalty = float(settings["penalties"]["tier_c"]) if tier == "C" else 0.0
-    if "unreliable_source" in flags:
-        penalty += float(settings["penalties"]["unreliable_source"])
-    return (
-        weights.relevance * relevance / 3
-        + weights.freshness * freshness
-        + weights.sources * sources
-        - penalty
+    r, f, s, p = ranking_features(
+        relevance, published, publishers, tier, flags, domain, config, as_of or datetime.now(UTC)
     )
+    return weights.relevance * r + weights.freshness * f + weights.sources * s - p

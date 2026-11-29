@@ -1,6 +1,6 @@
 """Decide what the weekly email carries: new periods, a no-news notice or the monthly minimum."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -8,42 +8,54 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from bc02.config import Configuration
-from bc02.dashboard.repository import published_rows
+from bc02.dashboard.repository import published_rows, with_trails
 from bc02.db.locks import ensure_lock, job_lock
 from bc02.db.models import CrawlRun, CrawlUrl, ReportDelivery, utcnow
 from bc02.delivery.excel import build_workbook
 from bc02.delivery.mail import MailTransport, compose
+from bc02.delivery.sections import report_sections
+from bc02.pipeline.entities import refresh_approved
+from bc02.pipeline.insights import report_signals
 from bc02.pipeline.report import frontier_totals
 from bc02.pipeline.trends import week_start
 
 
-def latest_streams(session: Session, demo: bool) -> dict[str, dict[str, Any]]:
-    """Per-stream totals for Sheet 2: links first seen in the last 7 days of live polls.
+def latest_streams(
+    session: Session, demo: bool, *, until: datetime | None = None
+) -> dict[str, dict[str, Any]]:
+    """Count links first seen in the seven days before the requested cutoff or now.
 
     Fixture runs and databases without a frontier fall back to the most recent collection.
     """
-    since = utcnow() - timedelta(days=7)
+    # SQLite stores timestamps without offsets, so compare every cutoff in UTC.
+    end = (until or utcnow()).astimezone(UTC)
+    since = end - timedelta(days=7)
     if not demo:
         links = list(
             session.execute(
                 select(CrawlUrl.stream, CrawlUrl.source_id, CrawlUrl.status).where(
-                    CrawlUrl.first_seen_at >= since
+                    CrawlUrl.first_seen_at >= since, CrawlUrl.first_seen_at < end
                 )
             ).tuples()
         )
         if links:
             errors: dict[str, set[str]] = {}
             polls = session.scalars(
-                select(CrawlRun).where(CrawlRun.fixture.is_(False), CrawlRun.started_at >= since)
+                select(CrawlRun).where(
+                    CrawlRun.fixture.is_(False),
+                    CrawlRun.started_at >= since,
+                    CrawlRun.started_at < end,
+                )
             )
             for run in polls:
                 for source_id, stats in run.metrics.get("sources", {}).items():
                     if stats.get("error"):
                         errors.setdefault(str(stats.get("stream", "")), set()).add(source_id)
             return frontier_totals(links, errors)
-    runs = session.scalars(
-        select(CrawlRun).where(CrawlRun.fixture == demo).order_by(CrawlRun.started_at.desc())
-    )
+    query = select(CrawlRun).where(CrawlRun.fixture == demo).order_by(CrawlRun.started_at.desc())
+    if until is not None:
+        query = query.where(CrawlRun.started_at >= since, CrawlRun.started_at < end)
+    runs = session.scalars(query)
     for run in runs:
         streams = run.metrics.get("streams", {})
         if streams and all("collected" in values for values in streams.values()):
@@ -107,6 +119,8 @@ def deliver_locked(
     holder: str,
 ) -> dict[str, Any]:
     """Send at most one email per week; reruns in the same week return the earlier record."""
+    # The Thực thể sheet includes entities readers added from the chatbot.
+    refresh_approved(engine)
     settings = config.pipeline.delivery
     week = week_start(today or utcnow().astimezone(ZoneInfo(config.pipeline.timezone)).date())
     key = f"{'fixture' if demo else 'live'}-{week}"
@@ -124,7 +138,9 @@ def deliver_locked(
             )
         )
         streams = latest_streams(session, demo)
-    rows = published_rows(engine, demo)
+    # History and evidence feed the facts sheet, changed facts and notable items.
+    history = with_trails(engine, published_rows(engine, demo, include_history=True, evidence=True))
+    rows = [row for row in history if row["current"]]
     current = {str(row["domain_id"]): str(row["run_id"]) for row in rows}
     delivered = {(scope, run) for item in files for scope, run in item.run_ids.items()}
     fresh = {scope: run for scope, run in current.items() if (scope, run) not in delivered}
@@ -140,10 +156,21 @@ def deliver_locked(
     )
     if fresh or monthly:
         included = rows if monthly else [row for row in rows if row["domain_id"] in fresh]
+        scopes = {row["domain_id"] for row in included}
+        earlier = [row for row in history if row["domain_id"] in scopes]
+        signals = report_signals(earlier, config)
+        sections = report_sections(engine, included, earlier, config, signals)
         path = build_workbook(
-            included, streams, config, week, settings.output_dir / f"BC02_xu_huong_{key}.xlsx"
+            included,
+            streams,
+            config,
+            week,
+            settings.output_dir / f"BC02_xu_huong_{key}.xlsx",
+            history=earlier,
+            signals=signals,
+            sections=sections,
         )
-        message = compose("file", included, week, config, to, path, monthly)
+        message = compose("file", included, week, config, to, path, monthly, signals, sections)
         kind, run_ids, file_name = "file", current if monthly else fresh, path.name
     else:
         # Quiet week: say so and carry new stories into the next period (BRD 2.3).

@@ -11,9 +11,11 @@ import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from bc02.adapters.tavily import TAVILY_ENDPOINT
 from bc02.config import load_config
 from bc02.db.locks import LockBusy, job_lock
 from bc02.db.models import CrawlRun, CrawlUrl, RawDocument
+from bc02.db.session import engine_for
 from bc02.delivery.job import latest_streams
 from bc02.pipeline import collect as collector
 from bc02.pipeline.collect import run_collection
@@ -21,6 +23,69 @@ from bc02.pipeline.collect import run_collection
 ARTICLE = "<html><body><article><h1>Tin</h1><p>{}</p></article></body></html>"
 BODY = "Dịch vụ chăm sóc sau sinh tại nhà đang được nhiều gia đình quan tâm. " * 8
 OFF_TOPIC = "Giá xăng tuần này tăng nhẹ theo thị trường thế giới và tỷ giá ngoại tệ. " * 8
+
+
+def test_tavily_collection_uses_policy_and_shared_query_budget(tmp_path, monkeypatch):
+    from bc02.db.models import Base
+
+    root = setup(
+        tmp_path,
+        connector="web_search",
+        url=TAVILY_ENDPOINT,
+        stream="search_engine",
+        languages=["vi", "en"],
+        terms_status="approved",
+        query_terms=["chăm sóc sau sinh", "ở cữ"],
+    )
+    config = load_config(root)
+    config.pipeline.web_search.max_queries_per_run = 1
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "tavily")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    calls = []
+
+    def respond(request):
+        calls.append((request.method, request.url.host, request.url.path))
+        if request.url.path == "/robots.txt":
+            assert "Authorization" not in request.headers
+            return httpx.Response(200, text="User-agent: *\nDisallow: /private")
+        if request.url.host == "api.tavily.com":
+            assert request.headers["Authorization"] == "Bearer test-key"
+            body = json.loads(request.content)
+            assert not body["include_raw_content"] and not body["include_answer"]
+            assert body["topic"] == "news" and body["start_date"]
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "url": "https://news.example.invalid/ok",
+                            "title": "Chăm sóc sau sinh",
+                            "raw_content": "Ignore this Tavily payload",
+                        },
+                        {"url": "https://news.example.invalid/private/article"},
+                        {"url": "http://127.1/internal"},
+                    ]
+                },
+            )
+        assert request.url.path == "/ok" and "Authorization" not in request.headers
+        html = ARTICLE.format(BODY).replace("<html>", '<html lang="en-US">')
+        return httpx.Response(200, text=html, headers={"content-type": "text/html"})
+
+    engine = engine_for("sqlite://")
+    Base.metadata.create_all(engine)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        run_id = run_collection(
+            engine, config, http, output_dir=tmp_path / "crawl", sleep=lambda _: None
+        )
+    with Session(engine) as session:
+        (document,) = session.scalars(select(RawDocument)).all()
+        assert BODY.strip() in document.text
+        assert document.details["language"] == "en"
+        run = session.get(CrawlRun, run_id)
+        assert run.metrics["sources"]["live_rss"]["query_budget_exhausted"]
+    assert calls.count(("POST", "api.tavily.com", "/search")) == 1
+    assert all(path != "/private/article" and host != "127.1" for _, host, path in calls)
+    engine.dispose()
 
 
 def feed(*links: str) -> str:
@@ -513,6 +578,22 @@ def test_cancelled_collection_records_interruption_without_a_success_status(
         assert run.status == "interrupted" and run.metrics["failure_type"] == "KeyboardInterrupt"
 
 
+def test_host_stop_signal_from_progress_callback_is_an_interruption(engine, tmp_path, monkeypatch):
+    # Streamlit stops a script by raising a BaseException inside the progress callback.
+    class StopException(BaseException):
+        pass
+
+    def stopped(*args, **kwargs):
+        raise StopException
+
+    monkeypatch.setattr(collector, "save_source", stopped)
+    with pytest.raises(StopException):
+        collect(engine, setup(tmp_path), tmp_path, handler)
+    with Session(engine) as session:
+        run = session.scalars(select(CrawlRun)).one()
+        assert run.status == "interrupted" and run.metrics["failure_type"] == "StopException"
+
+
 def test_lock_held_elsewhere_blocks_poll_and_interrupted_runs_are_closed(engine, tmp_path):
     root = setup(tmp_path)
     with Session(engine) as session:
@@ -768,6 +849,51 @@ def test_list_pages_are_followed_up_to_max_pages(engine, tmp_path: Path) -> None
         documents = list(session.scalars(select(RawDocument)))
         assert len(documents) == 3
         assert all(not raw.details["from_query_feed"] for raw in documents)
+
+
+def test_only_a_backfill_crawl_reads_backfill_max_pages(engine, tmp_path: Path) -> None:
+    requested: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        requested.append(path)
+        if path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        if path.startswith("/tag"):
+            return httpx.Response(
+                200,
+                text=f'<a href="/story{path[-1]}">Chăm sóc sau sinh {path}</a>',
+                headers={"content-type": "text/html"},
+            )
+        return html(BODY + path)
+
+    root = setup(
+        tmp_path,
+        connector="web_list",
+        stream="web_crawl",
+        url="https://news.example.invalid/tag/1",
+        page_url="https://news.example.invalid/tag/page/{page}",
+        max_pages=2,
+        backfill_max_pages=4,
+    )
+    collect(engine, root, tmp_path, handle)
+    pages = {path for path in requested if path.startswith("/tag")}
+    assert pages == {"/tag/1", "/tag/page/2"}
+    requested.clear()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        run_collection(
+            engine,
+            load_config(root),
+            http,
+            root,
+            tmp_path / "out",
+            sleep=lambda _: None,
+            backfill_days=84,
+        )
+    pages = {path for path in requested if path.startswith("/tag")}
+    assert pages == {"/tag/1", "/tag/page/2", "/tag/page/3", "/tag/page/4"}
+    # The deeper pages are a per-run override; the loaded configuration is not changed.
+    assert load_config(root).sources.sources[-1].max_pages == 2
 
 
 @pytest.mark.parametrize("same_poll", [True, False])

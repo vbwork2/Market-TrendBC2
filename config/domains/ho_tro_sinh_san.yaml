@@ -1,0 +1,63 @@
+domain_id: ho_tro_sinh_san
+name: Hỗ trợ sinh sản (IVF)
+status: active
+languages: [vi, en, zh, ko, ja]
+dimensions:
+  - dich_vu_moi
+  - nhu_cau_khach_hang
+  - san_pham_cong_nghe
+  - thi_truong_chuyen_mon
+# Người dùng duyệt thêm scope ngày 11/11/2026 (docs/scope_expansion_research.md).
+# Từ khóa khởi đầu. Khối Kinh doanh cần rà soát trước khi chạy thật.
+queries:
+  vi: ["hỗ trợ sinh sản", "thụ tinh ống nghiệm", "điều trị hiếm muộn"]
+  en: ["IVF clinic", "fertility treatment coverage", "egg freezing"]
+  zh: ["試管嬰兒 補助", "辅助生殖", "人工生殖 補助"]
+  ko: ["난임 지원", "시험관 시술 지원"]
+  ja: ["不妊治療 保険適用", "体外受精"]
+source_groups: [global_health, femtech_newsletters, market_reports, asia_news, search_apis, parent_communities]
+discovery_terms:
+  vi: ["hiếm muộn", "vô sinh", "thụ tinh ống nghiệm", "ivf", "hỗ trợ sinh sản", "trữ đông trứng", "chuyển phôi"]
+  en: ["ivf", "in vitro fertilization", "fertility", "infertility", "egg freezing", "assisted reproduction"]
+  zh: ["试管", "試管", "辅助生殖", "輔助生殖", "人工生殖", "不孕", "冻卵", "凍卵"]
+  ko: ["난임", "시험관", "체외수정", "불임"]
+  ja: ["不妊", "体外受精", "卵子凍結"]
+# Chủ đề cho trang Xu hướng. LLM chỉ được chọn trong danh sách này. Khối Kinh doanh rà soát.
+topics:
+  ky_thuat_dieu_tri: Kỹ thuật và phương pháp điều trị
+  co_so_chuoi: Cơ sở, chuỗi hỗ trợ sinh sản
+  gia_chi_phi: Giá, chi phí điều trị
+  chinh_sach_bao_hiem: Chính sách, bảo hiểm, trợ cấp
+  dau_tu_thi_truong: Đầu tư và thị trường
+  nhu_cau_khach_hang: Nhu cầu và trải nghiệm người bệnh
+  tru_dong_bao_ton: Trữ đông trứng, bảo tồn khả năng sinh sản
+# Cách dịch thống nhất thuật ngữ nguồn sang tiếng Việt. Khối Kinh doanh rà soát.
+glossary:
+  난임: hiếm muộn
+  시험관 시술: thụ tinh ống nghiệm (IVF)
+  체외수정: thụ tinh ống nghiệm (IVF)
+  不妊治療: điều trị hiếm muộn
+  体外受精: thụ tinh ống nghiệm (IVF)
+  卵子凍結: trữ đông trứng
+  試管嬰兒: thụ tinh ống nghiệm (IVF)
+  试管婴儿: thụ tinh ống nghiệm (IVF)
+  辅助生殖: hỗ trợ sinh sản
+  人工生殖: hỗ trợ sinh sản
+  # Runs 58568a5a and fe961804: Seoul stories kept 안심산후조리원 in Hangul (not_vietnamese).
+  # Same meanings as the cham_soc_sau_sinh pack.
+  산후조리원: trung tâm ở cữ
+  공공산후조리원: trung tâm ở cữ công lập
+relevance_rubric: rubrics/ho_tro_sinh_san_v1.md
+filter_terms:
+  vi: ["hiếm muộn", "vô sinh", "thụ tinh ống nghiệm", "ivf", "hỗ trợ sinh sản", "trữ đông trứng", "chuyển phôi"]
+  en: ["ivf", "in vitro fertilization", "fertility clinic", "fertility treatment", "infertility", "egg freezing", "assisted reproduction"]
+  zh: ["试管婴儿", "試管嬰兒", "辅助生殖", "輔助生殖", "人工生殖", "不孕", "冻卵", "凍卵"]
+  ko: ["난임", "시험관", "체외수정"]
+  ja: ["不妊治療", "体外受精", "卵子凍結"]
+# Sao chép trọng số đã duyệt của 2 scope cũ (10/11/2026). Giả định cho scope mới; đo lại ở E5.
+ranking:
+  relevance: 0.7
+  freshness: 0.15
+  sources: 0.15
+  half_life_days: 14
+schedule: "0 1 * * 1"

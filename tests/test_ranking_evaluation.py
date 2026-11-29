@@ -1,14 +1,29 @@
+import math
 from datetime import date, timedelta
+from functools import partial
+from itertools import permutations, product
 
 import pytest
 from pydantic import ValidationError
 
-from bc02.pipeline.ranking_evaluation import RankingItem, evaluate, measure
+from bc02.pipeline.ranking_evaluation import (
+    RankingItem,
+    measure,
+    measure_rrf,
+    metrics,
+    one_standard_error,
+    parse_candidates,
+)
+from bc02.pipeline.ranking_evaluation import (
+    evaluate as full_evaluate,
+)
 
 BASELINE = (0.4, 0.3, 0.3)
 FIRST_WEEK = date(2026, 10, 5)
 TEST_START = FIRST_WEEK + timedelta(weeks=1)
 SCOPES = {"o_cu", "cham_soc_sau_sinh"}
+# Few bootstrap replicates keep unit tests fast; the stability test sets its own count.
+evaluate = partial(full_evaluate, bootstrap_samples=5)
 
 
 def sample(weeks: int, reverse_holdout: bool = False) -> list[RankingItem]:
@@ -28,6 +43,41 @@ def sample(weeks: int, reverse_holdout: bool = False) -> list[RankingItem]:
         for scope in sorted(SCOPES)
         for i in range(10)
     ]
+
+
+def plain_err(grades: list[int]) -> float:
+    """ERR@10 of one fixed order, written directly from Chapelle et al. (CIKM 2009)."""
+    total, reach = 0.0, 1.0
+    for rank, grade in enumerate(grades[:10], start=1):
+        stop = (2**grade - 1) / 2**3
+        total += reach * stop / rank
+        reach *= 1 - stop
+    return total
+
+
+def graded(grades: list[int]) -> list[RankingItem]:
+    rows = sample(2)[: len(grades)]
+    return [row.model_copy(update={"grade": g}) for row, g in zip(rows, grades, strict=True)]
+
+
+def test_err_matches_hand_values_for_strict_orders():
+    items = graded([3, 0])
+    assert metrics(items, [2, 1]).err_at_10 == pytest.approx(7 / 8)
+    assert metrics(items, [1, 2]).err_at_10 == pytest.approx(7 / 16)
+    assert metrics(graded([0, 0]), [2, 1]).err_at_10 == 0
+
+
+def test_err_is_the_exact_mean_over_every_order_of_tied_scores():
+    # Blocks of 4, 5 and 3 tied items; the middle block straddles the cutoff at rank 10.
+    grades = [3, 1, 0, 1, 2, 3, 0, 2, 1, 3, 2, 0]
+    scores = [3.0] * 4 + [2.0] * 5 + [1.0] * 3
+    blocks = [grades[:4], grades[4:9], grades[9:]]
+    orders = [
+        [grade for block in choice for grade in block]
+        for choice in product(*(permutations(block) for block in blocks))
+    ]
+    expected = sum(plain_err(order) for order in orders) / len(orders)
+    assert metrics(graded(grades), scores).err_at_10 == pytest.approx(expected, abs=1e-12)
 
 
 def test_metrics_distinguish_high_grades_and_zero_gain():
@@ -124,3 +174,97 @@ def test_e5_rejects_incomplete_groups_and_ai_labels():
     fields = sample(1)[0].model_dump()
     with pytest.raises(ValidationError, match="human"):
         RankingItem.model_validate({**fields, "label_origin": "ai"})
+
+
+def test_llm_proxy_grades_are_descriptive_only_and_never_mixed_with_human():
+    proxy = [row.model_copy(update={"label_origin": "llm_proxy"}) for row in sample(7)]
+    result = evaluate(proxy, BASELINE, SCOPES, TEST_START)
+    human = evaluate(sample(7), BASELINE, SCOPES, TEST_START)
+    assert result["label_origin"] == "llm_proxy"
+    assert result["holdout_comparison"] == human["holdout_comparison"]
+    assert human["eligible_for_review"] is True
+    assert result["eligible_for_review"] is False
+    with pytest.raises(ValueError, match="one label origin"):
+        evaluate([*proxy[:20], *sample(7)[20:]], BASELINE, SCOPES, TEST_START)
+
+
+def test_rrf_fuses_signal_ranks_and_penalty_as_its_own_list():
+    base = sample(1)[0]
+    items = [
+        base.model_copy(
+            update={
+                "event_id": "a",
+                "relevance": 1,
+                "freshness": 0,
+                "sources": 0,
+                "penalty": 0.3,
+                "grade": 0,
+            }
+        ),
+        base.model_copy(
+            update={
+                "event_id": "b",
+                "relevance": 0.5,
+                "freshness": 0.5,
+                "sources": 0.5,
+                "penalty": 0,
+                "grade": 3,
+            }
+        ),
+    ]
+    # b leads three of four lists, so it ranks first although a has the top relevance.
+    assert measure_rrf(items, 60).ndcg_at_10 == 1
+    assert measure(items, (1, 0, 0)).ndcg_at_10 < 1
+
+
+def test_registered_candidates_and_rrf_are_reported_on_dev_and_holdout():
+    result = evaluate(
+        sample(3), BASELINE, SCOPES, TEST_START, candidates={"survey": (0.6, 0.2, 0.2)}
+    )
+    assert result["dev_diagnostics"]["survey"]["weights"] == (0.6, 0.2, 0.2)
+    assert result["dev_diagnostics"]["rrf"]["rrf_k"] == 60
+    assert {"survey", "rrf", "baseline", "dev_winner"} <= set(result["holdout_descriptive"])
+    assert parse_candidates(["v=0.5,0.25,0.25"]) == {"v": (0.5, 0.25, 0.25)}
+    with pytest.raises(ValueError, match="NAME=R,F,S"):
+        parse_candidates(["v=0.5,0.5"])
+
+
+def test_tied_scores_use_the_expected_metric_not_the_event_id_order():
+    base = sample(1)[0]
+    useful = base.model_copy(update={"event_id": "z", "grade": 3})
+    useless = base.model_copy(update={"event_id": "a", "grade": 0})
+    # Equal features, so both orders are equally likely: (1 + 1 / log2(3)) / 2.
+    expected = (1 + 1 / math.log2(3)) / 2
+    for pair in ([useful, useless], [useless, useful]):
+        result = measure(pair, BASELINE)
+        assert result.ndcg_at_10 == pytest.approx(expected)
+        assert (result.precision_at_5, result.zero_grade_at_5) == (0.2, 1)
+    renamed = [
+        useful.model_copy(update={"event_id": "a"}),
+        useless.model_copy(update={"event_id": "z"}),
+    ]
+    assert measure(renamed, BASELINE) == measure([useful, useless], BASELINE)
+
+
+def test_one_standard_error_rule_keeps_the_baseline_inside_the_noise_band():
+    scores = {BASELINE: 0.78, (0.5, 0.25, 0.25): 0.80, (0.95, 0.05, 0.0): 0.82}
+    band, chosen = one_standard_error(scores, BASELINE, 0.05)
+    assert chosen == BASELINE and len(band) == 3
+    band, chosen = one_standard_error(scores, BASELINE, 0.03)
+    assert chosen == (0.5, 0.25, 0.25) and BASELINE not in band
+    assert one_standard_error(scores, BASELINE, 0)[1] == (0.95, 0.05, 0.0)
+
+
+def test_report_lists_dev_best_selection_band_stability_and_swing():
+    result = full_evaluate(sample(3), BASELINE, SCOPES, TEST_START, bootstrap_samples=20)
+    assert result["dev_best"] in result["dev_tied_weights"]
+    band = result["dev_selection_set"]
+    assert band["count"] >= len(result["dev_tied_weights"])
+    assert band["relevance"][0] <= result["dev_winner"][0] <= band["relevance"][1]
+    stability = result["dev_stability"]
+    assert stability["bootstrap_samples"] == 20
+    assert sum(count for _, count in stability["top_picks"]) <= 20
+    ranges = result["signal_ranges"]["dev"]
+    assert ranges["relevance"] == 1 and ranges["penalty"] == 0
+    swing = result["dev_diagnostics"]["baseline"]["swing"]
+    assert swing == {"relevance": 0.4, "freshness": 0.3, "sources": 0.3, "penalty": 0}

@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from bc02.db.models import CrawlRun, RawDocument, utcnow
 from bc02.pipeline.topics import contains_normalized_term, normalize
 from bc02.policy.gate import PolicyDenied, check_url
 
-FILTER_VERSION = "scope-market-v1"
+FILTER_VERSION = "scope-market-v3"
 FILTER_LABELS = {
     "candidate": "Ứng viên thị trường",
     "review": "Cần rà soát",
@@ -27,10 +28,12 @@ REASON_LABELS = {
     "outside_scope": "Chưa thấy nội dung trực tiếp thuộc scope",
     "no_market_signal": "Có liên quan nhưng chưa thấy tín hiệu thị trường cùng ngữ cảnh",
     "market_candidate": "Có từ khóa scope và tín hiệu thị trường cùng đoạn; cần AI kiểm chứng",
+    "community_candidate": "Bài cộng đồng có từ khóa scope; cần AI chấm liên quan và kiểm chứng",
     "too_old": "Quá tuổi tin cho phép",
     "too_short": "Văn bản quá ngắn",
     "invalid_date": "Ngày đăng không hợp lệ, cần kiểm tra",
     "blocked_url": "URL bị policy chặn",
+    "invalid_url": "URL không hợp lệ hoặc không phải host public",
 }
 
 
@@ -56,6 +59,7 @@ def filter_signature(config: Configuration) -> str:
         "as_of": utcnow().date().isoformat(),
         "prefilter": config.pipeline.prefilter,
         "signals": config.pipeline.market_signals,
+        "scope_only_streams": config.pipeline.scope_only_streams,
         "domains": [
             {
                 "id": pack.domain_id,
@@ -77,11 +81,14 @@ def screen_document(
     config: Configuration,
     source_group: str | None = None,
     now: datetime | None = None,
+    stream: str | None = None,
 ) -> FilterResult:
     """Require direct scope and market vocabulary in one paragraph, independently per scope.
 
     This is a lexical shortlist, not a relevance verdict or a statistical trend. Documents
     without a signal stay in the raw archive for review, including advertising and folklore.
+    Posts from `scope_only_streams` need only the scope term: a community question is itself
+    a demand signal and rarely uses market vocabulary. The LLM still grades relevance.
     """
     now = now or utcnow()
     reasons = []
@@ -121,13 +128,16 @@ def screen_document(
                 for word in vocabulary
             )
         ]
+        scope_only = bool(scoped) and stream in config.pipeline.scope_only_streams
         status: Literal["candidate", "review", "excluded"] = (
-            "candidate" if signals else "review" if scoped else "excluded"
+            "candidate" if signals or scope_only else "review" if scoped else "excluded"
         )
         scopes[pack.domain_id] = ScopeAssessment(
             status=status,
             reason="market_candidate"
             if signals
+            else "community_candidate"
+            if scope_only
             else "no_market_signal"
             if scoped
             else "outside_scope",
@@ -160,7 +170,10 @@ def normalize_lines(text: str) -> str:
     return "\n".join(normalize(line) for line in text.splitlines())
 
 
-def screen_raw(raw: RawDocument, config: Configuration) -> FilterResult:
+def screen_raw(
+    raw: RawDocument, config: Configuration, now: datetime | None = None
+) -> FilterResult:
+    """`now` is the period reference time; a backfilled past period passes its own date."""
     source = next((source for source in config.sources.sources if source.id == raw.source_id), None)
     result = screen_document(
         str(raw.details.get("title") or ""),
@@ -168,12 +181,20 @@ def screen_raw(raw: RawDocument, config: Configuration) -> FilterResult:
         raw.details.get("published"),
         config,
         source.group if source else None,
+        now=now,
+        stream=source.stream if source else None,
     )
     try:
         check_url(raw.canonical_url)
     except PolicyDenied:
         result.status = "excluded"
         result.reasons = ["invalid_url"]
+        result.eligible_scopes = []
+        return result
+    path = unquote(urlsplit(raw.canonical_url).path).lower()
+    if any(re.search(pattern, path) for pattern in config.pipeline.listing_url_patterns):
+        result.status = "excluded"
+        result.reasons = ["listing_page"]
         result.eligible_scopes = []
     return result
 

@@ -349,6 +349,42 @@ sources:
     tier: B
     enabled: true
 
+  # Người dùng duyệt ngày 12/11/2026 để Ở cữ có luồng newsletter trong các kỳ quá khứ, cùng host
+  # đã duyệt (docs/archive/source_review_2026-11-12.md). Feed tổng chỉ giữ khoảng 1 ngày; mỗi
+  # feed chuyên mục giữ 50 bài, lùi tới tháng 8. Bài trùng với feed tổng được gộp theo URL.
+  - id: ibabynews_birth
+    name: 베이비뉴스 · 출산 (sinh nở)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N4.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: ibabynews_pregnancy
+    name: 베이비뉴스 · 임신 (mang thai)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N3.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
+  - id: ibabynews_theme_columns
+    name: 베이비뉴스 · 테마칼럼 (chuyên đề)
+    connector: rss
+    group: asia_news
+    stream: newsletter_website
+    url: https://www.ibabynews.com/rss/S2N13.xml
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+
   - id: docdocdoc
     name: 청년의사 (Korea Doctors' Weekly)
     connector: rss
@@ -640,6 +676,93 @@ sources:
     tier: B
     enabled: true
 
+  # Người dùng duyệt chạy thử ngày 10/11/2026 (docs/archive/source_review_2026-11-10.md).
+  # Bài /news/ của Baby News đã vào qua RSS; sitemap chỉ lấy /contents/ và /qa/.
+  - id: ibabynews_sitemap
+    name: Baby News (베이비뉴스) nội dung và hỏi đáp
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://www.ibabynews.com/sitemap-index.xml
+    include_paths: [/contents/, /qa/]
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+    terms_status: pending
+
+  - id: concung_cam_nang
+    name: Con Cưng thông tin bổ ích
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://concung.com/sitemap.xml
+    include_paths: [/thong-tin-bo-ich]
+    languages: [vi]
+    region: VN
+    # Blog of a retailer: product promotion is likely, so it ranks below independent media.
+    tier: C
+    enabled: true
+    terms_status: pending
+
+  - id: mombaby_articles
+    name: 媽媽寶寶 Mom & Baby bài viết
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://www.mombaby.com.tw/sitemap_articles.xml
+    include_paths: [/articles/]
+    languages: [zh]
+    region: TW
+    tier: B
+    enabled: true
+    terms_status: pending
+
+  # Người dùng yêu cầu bổ sung nguồn ngày 11/11/2026, ưu tiên 2 scope mới
+  # (docs/archive/source_review_2026-11-11.md). Đã dò robots.txt và sitemap qua PolicyClient cùng
+  # ngày. Tier tạm, chờ người quản lý gán.
+  # BioNews (Progress Educational Trust): sitemap không có tiêu đề; slug khớp IVF/fertility.
+  - id: bionews_sitemap
+    name: BioNews (Progress Educational Trust)
+    connector: sitemap
+    group: femtech_newsletters
+    stream: web_crawl
+    url: https://www.progress.org.uk/sitemap_index.xml
+    sitemap_children: [post-sitemap]
+    discovery_filter: scope_hints
+    languages: [en]
+    region: GB
+    tier: B
+    enabled: true
+    terms_status: pending
+    purpose: Fertility, IVF and reproductive policy news
+
+  - id: giadinh_skds_news_sitemap
+    name: Gia đình & Xã hội (Sức khỏe & Đời sống) news sitemap
+    connector: sitemap
+    group: global_health
+    stream: web_crawl
+    url: https://giadinh.suckhoedoisong.vn/google-news-sitemap.xml
+    discovery_filter: scope_hints
+    languages: [vi]
+    region: VN
+    tier: B
+    enabled: true
+    terms_status: pending
+
+  - id: healthchosun_news_sitemap
+    name: 헬스조선 (Health Chosun) news sitemap
+    connector: sitemap
+    group: asia_news
+    stream: web_crawl
+    url: https://health.chosun.com/googleNews_utf8.xml
+    discovery_filter: scope_hints
+    languages: [ko]
+    region: KR
+    tier: B
+    enabled: true
+    terms_status: pending
+
   # Bing News RSS keeps the broad queries and adds market-specific searches on the same feeds.
   # Link kết quả là link click của Bing; tham số url chứa bài gốc. Google News bị robots chặn.
   # Bing zh-CN chuyển về trang chủ nên tiếng Trung dùng zh-hant/TW.
@@ -659,6 +782,13 @@ sources:
       - trung tâm ở cữ khai trương
       - trung tâm hậu sản bảng giá
       - chăm sóc sau sinh tại nhà giá dịch vụ
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - dịch vụ thai sản
+      - gói sinh bệnh viện
+      - khám thai trọn gói
+      - hỗ trợ sinh sản
+      - thụ tinh ống nghiệm
+      - điều trị hiếm muộn
     unwrap_param: url
     languages: [vi]
     tier: C
@@ -679,6 +809,13 @@ sources:
       - confinement centre opens
       - postpartum retreat launches
       - postpartum care insurance coverage
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - maternity care services
+      - prenatal care services
+      - birth center opens
+      - IVF clinic
+      - fertility treatment coverage
+      - egg freezing
     unwrap_param: url
     languages: [en]
     tier: C
@@ -697,6 +834,12 @@ sources:
       - 산후조리원 이용료
       - 산후조리원 지원
       - 산후 건강관리 지원
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 분만 산부인과
+      - 임산부 지원
+      - 출산 지원금
+      - 난임 지원
+      - 시험관 시술 지원
     unwrap_param: url
     languages: [ko]
     tier: C
@@ -715,6 +858,12 @@ sources:
       - 産後ケア施設 開業
       - 産後ホテル 料金
       - 産後ケア 利用料 補助
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 出産費用
+      - 妊婦健診 助成
+      - 無痛分娩
+      - 不妊治療 保険適用
+      - 体外受精
     unwrap_param: url
     languages: [ja]
     tier: C
@@ -735,6 +884,13 @@ sources:
       - 月子中心 收費
       - 產後護理之家 補助
       - 產後照護 到府 服務收費
+      # 11/11/2026: từ khóa cho scope thai_san và ho_tro_sinh_san (người dùng duyệt).
+      - 產檢 補助
+      - 生產 費用 醫院
+      - 孕婦 補助
+      - 試管嬰兒 補助
+      - 辅助生殖
+      - 人工生殖 補助
     unwrap_param: url
     languages: [zh]
     tier: C
@@ -777,11 +933,14 @@ sources:
     allowed_hosts: [qa.mamari.jp]
     page_url: https://qa.mamari.jp/category/1?page={page}
     max_pages: 5
+    # Backfill only (12/11/2026): ~30 questions per page; page 100 reached 19/10/2026 and the
+    # list ended before page 120, so the board keeps about four weeks.
+    backfill_max_pages: 100
     discovery_filter: scope_hints
     terms_status: pending
     terms_url: https://qa.mamari.jp/terms
     purpose: Public question text only; no answers or commenter identities
-    community:
+    community: &mamari_questions
       mode: html
       article_path_pattern: '/question/[0-9]+/?'
       links_xpath: '//a[contains(concat(" ", normalize-space(@class), " "), " q-list-link ")]'
@@ -851,4 +1010,112 @@ sources:
     discovery_filter: scope_hints
     terms_status: pending
     purpose: Public postpartum posts; original dates retained even when too old
+    community: *public_parent_posts
+
+  # Người dùng duyệt chạy thử ngày 10/11/2026. Chỉ lấy bài chính; dòng tác giả (ID tài khoản),
+  # bình luận đẩy và chữ ký hệ thống bị xóa khỏi trang trước khi lấy văn bản.
+  - id: ptt_babymother
+    name: PTT BabyMother · tìm 月子
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [zh]
+    region: TW
+    tier: C
+    enabled: true
+    url: https://www.ptt.cc/bbs/BabyMother/search?q=%E6%9C%88%E5%AD%90
+    allowed_hosts: [www.ptt.cc]
+    page_url: https://www.ptt.cc/bbs/BabyMother/search?page={page}&q=%E6%9C%88%E5%AD%90
+    max_pages: 3
+    discovery_filter: scope_hints
+    terms_status: pending
+    terms_url: https://www.ptt.cc/bbs/SYSOP/index.html
+    purpose: Public opening posts about confinement care; no author IDs, replies or pushes
+    community:
+      mode: html
+      article_path_pattern: '/bbs/BabyMother/M\.[0-9]+\.A\.[0-9A-F]+\.html'
+      links_xpath: '//div[@class="r-ent"]/div[@class="title"]/a'
+      title_xpath: '//div[contains(@class,"article-metaline")][span[@class="article-meta-tag"]="標題"]/span[@class="article-meta-value"]'
+      body_xpath: '//div[@id="main-content"]'
+      date_xpath: '//div[contains(@class,"article-metaline")][span[@class="article-meta-tag"]="時間"]/span[@class="article-meta-value"]'
+      date_format: '%a %b %d %H:%M:%S %Y'
+      date_timezone: Asia/Taipei
+      exclude_xpaths:
+        - '//div[@id="main-content"]/div[contains(@class,"article-metaline")]'
+        - '//div[@id="main-content"]/div[contains(@class,"article-metaline-right")]'
+        - '//div[@id="main-content"]//div[contains(@class,"push")]'
+        - '//div[@id="main-content"]//span[contains(@class,"f2")]'
+  # Người dùng duyệt ngày 10/11/2026 để bù luồng cộng đồng của Ở cữ. Tìm theo nội dung
+  # 산후조리원 (trung tâm ở cữ) trên bảng tự do. Chỉ lấy tiêu đề, thân bài và ngày đăng;
+  # không lấy tên người viết, lượt xem hay bình luận.
+  - id: cook82_postpartum_center
+    name: 82cook · bảng tự do, tìm 산후조리원
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [ko]
+    region: KR
+    tier: C
+    enabled: true
+    url: https://www.82cook.com/entiz/enti.php?bn=15&searchType=search&search1=2&keys=%EC%82%B0%ED%9B%84%EC%A1%B0%EB%A6%AC%EC%9B%90
+    allowed_hosts: [www.82cook.com]
+    page_url: https://www.82cook.com/entiz/enti.php?bn=15&searchType=search&search1=2&keys=%EC%82%B0%ED%9B%84%EC%A1%B0%EB%A6%AC%EC%9B%90&page={page}
+    max_pages: 2
+    # Kết quả tìm theo nội dung; tiêu đề thường không chứa từ khóa scope.
+    discovery_filter: none
+    terms_status: pending
+    purpose: Public opening posts that mention postpartum care centers; no author names, views or replies
+    community:
+      mode: html
+      article_path_pattern: '/entiz/read\.php'
+      article_query_keys: [bn, num]
+      article_query_pattern: 'bn=15&num=[0-9]+'
+      links_xpath: '//td[contains(@class,"title")]/a'
+      title_xpath: '//h4[contains(@class,"title")]'
+      body_xpath: '//div[@id="articleBody"]'
+      date_xpath: 'substring(substring-after(normalize-space(//div[contains(@class,"readRight")]), "작성일 : "), 1, 19)'
+      date_format: '%Y-%m-%d %H:%M:%S'
+      date_timezone: Asia/Seoul
+
+  # Người dùng yêu cầu bổ sung nguồn ngày 11/11/2026 cho 2 scope mới, cùng host đã duyệt
+  # (docs/archive/source_review_2026-11-11.md). Danh mục 6 của Mamari là 妊活 (chuẩn bị mang
+  # thai, hiếm muộn); lúc dò, 1 trang có 9 câu khớp ho_tro_sinh_san và 12 câu khớp thai_san.
+  - id: mamari_ttc_questions
+    name: Mamari QA · Chuẩn bị mang thai (妊活)
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [ja]
+    region: JP
+    tier: C
+    enabled: true
+    url: https://qa.mamari.jp/category/6
+    allowed_hosts: [qa.mamari.jp]
+    page_url: https://qa.mamari.jp/category/6?page={page}
+    max_pages: 5
+    # Backfill only (12/11/2026): page 30 reached 01/10/2026 and page 40 reached 21/09/2026;
+    # 60 pages cover the 84-day backfill window.
+    backfill_max_pages: 60
+    discovery_filter: scope_hints
+    terms_status: pending
+    terms_url: https://qa.mamari.jp/terms
+    purpose: Public question text only; no answers or commenter identities
+    community: *mamari_questions
+
+  - id: hellobacsi_community_pregnancy
+    name: Hello Bacsi · Cộng đồng mang thai
+    connector: community
+    group: parent_communities
+    stream: social_community
+    languages: [vi]
+    region: VN
+    tier: C
+    enabled: true
+    url: https://hellobacsi.com/community/mang-thai/
+    allowed_hosts: [hellobacsi.com]
+    page_url: https://hellobacsi.com/community/mang-thai/?page={page}
+    max_pages: 5
+    discovery_filter: scope_hints
+    terms_status: pending
+    purpose: Public pregnancy posts; no profiles or comments
     community: *public_parent_posts

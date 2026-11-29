@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -47,8 +48,9 @@ logger = logging.getLogger(__name__)
 
 
 def assign_story(session: Session, raw_id: str, vector: list[float], config: Configuration) -> str:
-    """Join the first recent story above the merge threshold, or start a new one."""
+    """Join the most similar recent story above the merge threshold, or start a new one."""
     story_id = raw_id
+    best = config.pipeline.story_merge["cosine_threshold"]
     raw = session.get(RawDocument, raw_id)
     assert raw is not None
     run = session.get(CrawlRun, raw.run_id)
@@ -67,9 +69,12 @@ def assign_story(session: Session, raw_id: str, vector: list[float], config: Con
             created = created.replace(tzinfo=utcnow().tzinfo)
         if (utcnow() - created).days > config.pipeline.story_merge["window_days"]:
             continue
-        if cosine(vector, prior.embedding) >= config.pipeline.story_merge["cosine_threshold"]:
+        # The first match depended on row order: a verbatim syndicated copy could join an older
+        # same-topic story instead of its original (audit 24/11/2026).
+        similarity = cosine(vector, prior.embedding)
+        if similarity >= best:
+            best = similarity
             story_id = prior.story_id
-            break
     if session.get(Story, story_id) is None:
         session.add(Story(id=story_id))
         session.flush()
@@ -82,15 +87,35 @@ def select_diverse(
     run_id: str,
     vectors: dict[str, list[float]],
     config: Configuration,
+    as_of: datetime,
 ) -> None:
     # Select a bounded diversified list. Snapshot rows preserve older published periods.
-    rows = list(
-        session.scalars(
+    settings = config.pipeline.ranking
+    missing = config.pipeline.extraction["missing_value"]
+    oldest = as_of.date() - timedelta(days=settings["max_selected_age_days"])
+
+    def eligible(row: StoryDomain) -> bool:
+        # Low relevance or old stories must not fill the list just because slots are free.
+        # Undated stories stay eligible: they rank with freshness 0 and carry a review flag.
+        try:
+            recent = date.fromisoformat(row.published_date) >= oldest
+        except ValueError:
+            recent = True
+        return (
+            row.relevance >= settings["min_selected_relevance"]
+            and row.title.strip() not in ("", missing)
+            and recent
+        )
+
+    rows = [
+        row
+        for row in session.scalars(
             select(StoryDomain)
             .where(StoryDomain.domain_id == domain_id, StoryDomain.run_id == run_id)
             .order_by(StoryDomain.score.desc())
         )
-    )
+        if eligible(row)
+    ]
     counts: dict[str, int] = {}
     selected: list[StoryDomain] = []
     weight = config.pipeline.ranking["mmr_lambda"]
@@ -166,8 +191,22 @@ def publish_scope(
         )
     if not all(passed for *_, passed in results):
         return False
-    domain.published_run_id = run_id
+    # A backfilled past period passes the gate but must not replace a newer published one.
+    current = session.get(CrawlRun, domain.published_run_id) if domain.published_run_id else None
+    run = session.get(CrawlRun, run_id)
+    if (
+        current is None
+        or current.fixture
+        or run is None
+        or aware(current.started_at) <= aware(run.started_at)
+    ):
+        domain.published_run_id = run_id
     return True
+
+
+def aware(value: datetime) -> datetime:
+    # SQLite returns naive datetimes; stored values are UTC.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def run_fixture(
@@ -359,7 +398,15 @@ def run_fixture(
                         prompt_version=result.prompt_version,
                         cost=result.cost,
                         valid=True,
-                        result=result.model_dump(),
+                        result={
+                            **result.model_dump(),
+                            "article_ids": [
+                                item.id
+                                for item in [raw, *others][
+                                    : config.pipeline.llm.max_documents_per_story
+                                ]
+                            ],
+                        },
                     )
                 )
                 if result.relevance == 0:
@@ -398,7 +445,7 @@ def run_fixture(
                 )
             session.flush()
             vectors = {key: values[0].embedding for key, values in grouped.items()}
-            select_diverse(session, domain.id, run_id, vectors, config)
+            select_diverse(session, domain.id, run_id, vectors, config, aware(run.started_at))
             gate[domain.id] = []
             publication[domain.id] = publish_scope(
                 session,
@@ -416,6 +463,7 @@ def run_fixture(
             "sources": source_metrics,
             "streams": stream_totals(source_metrics),
             "publication": publication,
+            "published_at": utcnow().isoformat(),
             "gate": gate,
         }
         session.commit()

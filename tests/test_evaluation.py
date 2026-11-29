@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from bc02.adapters.openai import OpenAIClient
 from bc02.adapters.scoring import RubricLabeler
 from bc02.config import load_config
 from bc02.db.models import CrawlRun, RawDocument, SourceRow
+from bc02.pipeline import experiments
 from bc02.pipeline.evaluation import (
     apply_splits,
     import_reference_labels,
@@ -72,6 +74,9 @@ def seed(engine, config, count=2):
 def config_for(tmp_path):
     config = load_config()
     config.pipeline.evaluation.output_dir = tmp_path / "evaluation"
+    # Items are document x scope and the call budgets below assume the original two scopes;
+    # the evaluation code itself does not depend on the scope count.
+    config.domains = [p for p in config.domains if p.domain_id in {"o_cu", "cham_soc_sau_sinh"}]
     return config
 
 
@@ -141,6 +146,7 @@ def test_versioned_inputs_are_reproducible_and_do_not_export_full_text(engine, t
 
 
 def test_ai_cache_resumes_without_using_predictions_as_ground_truth(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "datetime", SimpleNamespace(now=lambda _zone: NOW))
     config = config_for(tmp_path)
     config.pipeline.evaluation.max_calls_per_run = 1
     seed(engine, config, count=1)
@@ -154,6 +160,7 @@ def test_ai_cache_resumes_without_using_predictions_as_ground_truth(engine, tmp_
     second = run_experiments(engine, config, dataset, fake_openai(config, monkeypatch, calls))
     assert read_report(second)["states"] == {"ai_cached": 1, "ai_scored": 1}
     third = run_experiments(engine, config, dataset, fake_openai(config, monkeypatch, calls))
+    assert len({first, second, third}) == 3
     assert read_report(third)["states"] == {"ai_cached": 2}
     assert read_report(third)["llm_calls"] == 0 and len(calls) == 2
     assert read_report(third)["human_reference_rows"] == 0

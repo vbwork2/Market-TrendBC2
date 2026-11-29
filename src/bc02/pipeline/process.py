@@ -2,10 +2,11 @@
 
 import logging
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -15,7 +16,9 @@ from bc02.adapters.clients import (
     LLMClient,
     enrich,
     live_clients,
+    translation_client,
 )
+from bc02.adapters.openai import ProviderConfigError
 from bc02.config import Configuration
 from bc02.db.locks import ensure_lock, job_lock
 from bc02.db.models import (
@@ -28,6 +31,7 @@ from bc02.db.models import (
     StoryDomain,
     utcnow,
 )
+from bc02.observability import observation
 from bc02.pipeline.filtering import screen_raw
 from bc02.pipeline.processing import independent_sources, rank, report_fields
 from bc02.pipeline.processing_state import (
@@ -35,8 +39,10 @@ from bc02.pipeline.processing_state import (
     cached_output,
     finished_input,
     input_signature,
+    triaged_out,
 )
 from bc02.pipeline.runner import assign_story, publish_scope, select_diverse
+from bc02.pipeline.translation import translate_published
 
 logger = logging.getLogger(__name__)
 
@@ -53,23 +59,79 @@ def parse_date(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=utcnow().tzinfo)
 
 
+def held_reason(audit: list[dict[str, Any]], exc: Exception) -> str:
+    """Last provider failure code of a held story, or the local check that rejected it."""
+    if "budget exhausted" in str(exc):
+        return "budget_exhausted"
+    calls = [item for item in audit if item.get("stage") != "triage"]
+    # An earlier attempt's code does not explain a draft that later passed the provider
+    # checks and was then rejected by local validation.
+    if calls and calls[-1].get("failure_code"):
+        return str(calls[-1]["failure_code"])
+    return "local_validation"
+
+
+def window_streams(
+    session: Session, domain_id: str, as_of: datetime, config: Configuration
+) -> set[str]:
+    """Streams of verified stories of a scope published within the gate window before as_of.
+
+    Stories come from any live processing run up to as_of, including held ones: a held run
+    still stored only verified stories. One thin week of community posts then no longer
+    holds the whole scope (user decision 2026-11-10).
+    """
+    oldest = as_of - timedelta(days=config.pipeline.publish_gate.source_stream_window_days)
+    links: set[str] = set()
+    for row, started in session.execute(
+        select(StoryDomain, CrawlRun.started_at)
+        .join(CrawlRun, CrawlRun.id == StoryDomain.run_id)
+        .where(StoryDomain.domain_id == domain_id, CrawlRun.fixture.is_(False))
+    ).all():
+        started = started if started.tzinfo else started.replace(tzinfo=UTC)
+        published = (
+            parse_date(row.published_date[:10]) if row.published_date[:1].isdigit() else None
+        )
+        if started <= as_of and published is not None and oldest <= published <= as_of:
+            links.update(row.links)
+    if not links:
+        return set()
+    return {
+        stream
+        for (stream,) in session.execute(
+            select(SourceRow.stream)
+            .join(RawDocument, RawDocument.source_id == SourceRow.id)
+            .where(RawDocument.canonical_url.in_(links))
+            .distinct()
+        )
+    }
+
+
 def run_processing(
     engine: Engine,
     config: Configuration,
     root: Path = Path("config"),
     llm: LLMClient | None = None,
     embedding: EmbeddingClient | None = None,
+    as_of: datetime | None = None,
 ) -> str:
+    """Process pending documents; `as_of` rebuilds a past period frozen at that time."""
     run_id = str(uuid4())
     if llm is None or embedding is None:
         real_llm, real_embedding = live_clients()
         llm, embedding = llm or real_llm, embedding or real_embedding
     audit_start = len(getattr(llm, "audit", []))
-    with job_lock(
-        engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
-    ) as holder:
+    with (
+        observation(
+            "pipeline.process",
+            feature="processing",
+            metadata={"run_id": run_id, "backfill": as_of is not None},
+        ) as batch,
+        job_lock(
+            engine, "processing", timedelta(minutes=config.pipeline.llm.lock_ttl_minutes)
+        ) as holder,
+    ):
         try:
-            return process_locked(engine, config, run_id, root, llm, embedding, holder)
+            status = process_locked(engine, config, run_id, root, llm, embedding, holder, as_of)
         except BaseException:
             with Session(engine) as session:
                 run = session.get(CrawlRun, run_id)
@@ -83,6 +145,81 @@ def run_processing(
                     }
                     session.commit()
             raise
+        batch.update(output={"publication_status": status})
+        translate_after_processing(engine, config, llm, run_id)
+        if as_of is None:
+            from bc02.adapters.openai import OpenAIClient
+            from bc02.assistant.summaries import after_publish
+
+            if isinstance(llm, OpenAIClient):
+                try:
+                    after_publish(engine, config, run_id)
+                except Exception:
+                    logger.warning("Report summary metrics could not be saved for %s", run_id)
+        if config.pipeline.dashboard.topic_workspace:
+            from bc02.chat.index import index_after_publish
+
+            ready = []
+            try:
+                ready = index_after_publish(engine, config, embedding, run_id)
+            except Exception:
+                logger.warning("Chat index status could not be saved for publication %s", run_id)
+            if config.pipeline.dashboard.personal_assistant and as_of is None:
+                from bc02.assistant.watch import recheck_after_publish
+                from bc02.chat.assistant import live_chat_model
+
+                for indexed_run in ready:
+                    try:
+                        recheck_after_publish(
+                            engine,
+                            config,
+                            live_chat_model,
+                            embedding,
+                            indexed_run,
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Watched questions could not be checked for publication %s",
+                            indexed_run,
+                        )
+        if as_of is None:
+            from bc02.pipeline.entities import save_suggestions
+
+            try:
+                with Session(engine) as session:
+                    publication = session.get(CrawlRun, run_id)
+                    published = bool(
+                        publication and any(publication.metrics.get("publication", {}).values())
+                    )
+                if published:
+                    today = utcnow().astimezone(ZoneInfo(config.pipeline.timezone)).date()
+                    save_suggestions(engine, config, embedding, run_id, today)
+            except Exception:
+                logger.warning(
+                    "Entity suggestions could not be prepared for publication %s", run_id
+                )
+        return run_id
+
+
+def translate_after_processing(
+    engine: Engine, config: Configuration, llm: LLMClient, run_id: str
+) -> None:
+    """Translate newly published foreign text; the outcome is recorded on the run."""
+    try:
+        # TRANSLATION_PROVIDER=gemini swaps only this step; the processing LLM is unchanged.
+        translator = translation_client(llm)
+        if translator is None:
+            return
+        summary = translate_published(engine, config, translator)
+    except Exception:
+        # Translation only changes the display layer, so it never fails a processed run.
+        logger.exception("Translation after processing failed")
+        summary = {"error": "translation_failed"}
+    with Session(engine) as session:
+        run = session.get(CrawlRun, run_id)
+        if run is not None:
+            run.metrics = {**run.metrics, "translation": summary}
+            session.commit()
 
 
 def process_locked(
@@ -93,7 +230,10 @@ def process_locked(
     llm: LLMClient | None,
     embedding: EmbeddingClient | None,
     holder: str,
+    as_of: datetime | None = None,
 ) -> str:
+    backfill = as_of is not None
+    reference = as_of or utcnow()
     if llm is None or embedding is None:
         real_llm, real_embedding = live_clients()
         llm = llm or real_llm
@@ -109,6 +249,10 @@ def process_locked(
             "embedding_model": getattr(embedding, "model", type(embedding).__name__),
         }
         run = CrawlRun(id=run_id, fixture=False, status="processing", config=snapshot)
+        if backfill:
+            # The dashboard and reports date a period by started_at, so a rebuilt past
+            # period carries its own reference time; the real run time goes in metrics.
+            run.started_at = reference
         session.add(run)
         session.commit()
         metrics: dict[str, Any] = {
@@ -124,8 +268,17 @@ def process_locked(
             "llm_cost": 0.0,
             "cached_enrichments": 0,
             "reused_articles": 0,
+            # Stories the short triage call graded 0; they never reach full enrichment.
+            "triage_rejected": 0,
+            "repaired": 0,
+            # Held stories by failure code; the gate still counts all of them as LLM errors.
+            "held_by_reason": {},
             # Raw documents entering processing per collection stream (BRD Sheet 2).
             "streams": {},
+            "backfill": backfill,
+            "executed_at": utcnow().isoformat(),
+            # Backfill skips documents published after the period or without a date.
+            "after_period": 0,
         }
         # Live raw documents that have not become articles yet, from any collection run.
         pending = list(
@@ -140,6 +293,11 @@ def process_locked(
         source_streams: dict[str, str] = {}
         vectors: dict[str, list[float]] = {}
         for raw in pending:
+            if backfill:
+                published_at = parse_date(raw.details.get("published"))
+                if published_at is None or published_at > reference:
+                    metrics["after_period"] += 1
+                    continue
             article = session.get(Article, raw.id)
             metrics["pending"] += int(article is None)
             source = session.get(SourceRow, raw.source_id)
@@ -147,8 +305,10 @@ def process_locked(
                 source.stream if source else missing, {"pending": 0, "too_old": 0, "articles": 0}
             )
             funnel["pending"] += int(article is None)
-            assessment = screen_raw(raw, config)
-            raw.details = {**raw.details, "relevance_filter": assessment.model_dump()}
+            assessment = screen_raw(raw, config, reference)
+            if not backfill:
+                # A past-period screen must not overwrite the current filter result.
+                raw.details = {**raw.details, "relevance_filter": assessment.model_dump()}
             if "too_old" in assessment.reasons:
                 metrics["too_old"] += 1
                 funnel["too_old"] += 1
@@ -224,6 +384,7 @@ def process_locked(
                 if not finished_input(
                     session, cached[story], domain.published_run_id, signatures[story]
                 )
+                and not triaged_out(session, story, pack.domain_id, signatures[story])
             ]
             # Prefer stories covered by more publishers, then the most recent ones.
             candidates.sort(
@@ -259,6 +420,8 @@ def process_locked(
             budget = settings.llm.max_input_chars - len(rubric) - PROMPT_OVERHEAD_CHARS
             streams: set[str] = set()
             errors = 0
+            screened = 0
+            triage = getattr(llm, "triage", None)
             for story_id in candidates:
                 docs = [
                     doc for doc in members[story_id] if pack.domain_id in eligible_scopes[doc.id]
@@ -278,6 +441,40 @@ def process_locked(
                         result = cached_output(cached_row)
                         metrics["cached_enrichments"] += 1
                     else:
+                        if callable(triage):
+                            try:
+                                verdict = triage(lead.text, pack, rubric)
+                            except ProviderConfigError:
+                                raise
+                            except ValueError:
+                                # A failed screen never drops a story; full enrichment decides.
+                                verdict = None
+                            cost = max(0.0, float(getattr(llm, "cost", cost_before)) - cost_before)
+                            metrics["llm_cost"] += cost
+                            if verdict is not None and verdict.relevance == 0:
+                                screened += 1
+                                metrics["triage_rejected"] += 1
+                                session.add(
+                                    EnrichmentRun(
+                                        id=str(uuid4()),
+                                        story_id=story_id,
+                                        domain_id=domain.id,
+                                        run_id=run_id,
+                                        model=str(getattr(llm, "model", type(llm).__name__)),
+                                        prompt_version=settings.llm.prompt_version,
+                                        cost=cost,
+                                        valid=False,
+                                        result={
+                                            "stage": "triage",
+                                            "triage": verdict.model_dump(),
+                                            "input_signature": signatures[story_id],
+                                            "audit": list(getattr(llm, "audit", []))[audit_start:],
+                                        },
+                                    )
+                                )
+                                session.commit()
+                                continue
+                            cost_before = float(getattr(llm, "cost", 0))
                         metrics["llm_attempts"] += 1
                         result = enrich(
                             llm,
@@ -290,9 +487,16 @@ def process_locked(
                     if not result.verified:
                         metrics["unverified"] += 1
                         raise ValueError("LLM output was not verified against the source")
+                except ProviderConfigError:
+                    # Wrong key, model or permission: stop the run (processing_failed) rather
+                    # than hold every story and record a misleading LLM error rate.
+                    raise
                 except ValueError as exc:
                     errors += 1
                     metrics["llm_errors"] += 1
+                    reason = held_reason(list(getattr(llm, "audit", []))[audit_start:], exc)
+                    held = metrics["held_by_reason"]
+                    held[reason] = held.get(reason, 0) + 1
                     logger.warning(
                         "Story %s held for %s (%s)", story_id, pack.domain_id, type(exc).__name__
                     )
@@ -308,6 +512,9 @@ def process_locked(
                             valid=False,
                             result={
                                 "error_type": type(exc).__name__,
+                                "failure_code": reason,
+                                # Messages are fixed application strings, never source text.
+                                "error_message": str(exc),
                                 "input_signature": signatures[story_id],
                                 "audit": list(getattr(llm, "audit", []))[audit_start:],
                             },
@@ -319,6 +526,7 @@ def process_locked(
                     session.commit()
                     continue
                 metrics["llm_cost"] += result.cost
+                metrics["repaired"] += int(result.repaired and cached_row is None)
                 session.add(
                     EnrichmentRun(
                         id=str(uuid4()),
@@ -332,6 +540,11 @@ def process_locked(
                         result={
                             "output": result.model_dump(),
                             "input_signature": signatures[story_id],
+                            "article_ids": (
+                                cached_row.result.get("article_ids", [])
+                                if cached_row is not None
+                                else [doc.id for doc in [lead, *related]]
+                            ),
                             "audit": list(getattr(llm, "audit", []))[audit_start:],
                         },
                     )
@@ -376,11 +589,18 @@ def process_locked(
                         dimension=result.dimension,
                         relevance=result.relevance,
                         score=rank(
-                            result.relevance, published, independent, tier, flags, pack, config
+                            result.relevance,
+                            published,
+                            independent,
+                            tier,
+                            flags,
+                            pack,
+                            config,
+                            reference,
                         ),
                         title=result.title,
                         summary=result.summary,
-                        country=result.country,
+                        country=settings.country_aliases.get(result.country, result.country),
                         language=str(lead.details.get("language", missing)),
                         tier=tier,
                         flags=flags,
@@ -393,7 +613,8 @@ def process_locked(
                     )
                 )
             session.flush()
-            select_diverse(session, domain.id, run_id, vectors, config)
+            select_diverse(session, domain.id, run_id, vectors, config, reference)
+            streams |= window_streams(session, domain.id, reference, config)
             gate[domain.id] = []
             ensure_lock(session, "processing", holder)
             publication[domain.id] = publish_scope(
@@ -402,14 +623,16 @@ def process_locked(
                 run_id,
                 streams,
                 errors,
-                len(candidates),
+                # Triage-screened stories never reached enrichment, so they are not attempts.
+                len(candidates) - screened,
                 config,
                 gate[domain.id],
             )
             if not publication[domain.id]:
                 logger.warning("Scope %s held; dashboard keeps the previous period", domain.id)
             session.commit()
-        run.status = "published" if publication and all(publication.values()) else "held"
+        status = "published" if publication and all(publication.values()) else "held"
+        run.status = status
         verification_errors = Counter(
             check["error_kind"]
             for item in list(getattr(llm, "audit", []))[job_audit_start:]
@@ -419,6 +642,7 @@ def process_locked(
         run.metrics = {
             **metrics,
             "publication": publication,
+            "published_at": utcnow().isoformat(),
             "gate": gate,
             "verification_errors": dict(verification_errors),
             "global_verification_rejections": sum(
@@ -426,5 +650,7 @@ def process_locked(
                 for item in list(getattr(llm, "audit", []))[job_audit_start:]
             ),
         }
+        if config.pipeline.dashboard.topic_workspace and any(publication.values()):
+            run.metrics = {**run.metrics, "chat_index": {"status": "pending", "attempts": 0}}
         session.commit()
-    return run_id
+    return status

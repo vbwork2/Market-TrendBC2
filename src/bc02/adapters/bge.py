@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from bc02.config import Configuration
+from bc02.observability import observation
 
 
 class BGEClient:
@@ -19,6 +20,12 @@ class BGEClient:
         self.http = http
 
     def embed(self, text: str) -> list[float]:
+        with observation("bge-m3.embed", kind="embedding", model=self.model) as embedding:
+            vector = self._embed(text)
+            embedding.update(output={"dimensions": len(vector)})
+            return vector
+
+    def _embed(self, text: str) -> list[float]:
         if self.http is None:
             with httpx.Client(timeout=120) as http:
                 response = http.post(self.url.rstrip("/") + "/embed", json={"inputs": text})
