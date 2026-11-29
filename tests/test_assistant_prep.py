@@ -125,7 +125,6 @@ def test_prep_ui_prefills_keeps_manual_items_and_blocks_strategy(engine):
     manual = {story_version(row): "Đã chọn" for row in rows[:2]}
     app.session_state["rows"] = rows
     app.session_state["test_url"] = str(engine.url)
-    app.session_state["chat_user"] = "fixture-owner"
     app.session_state["brief_items"] = manual.copy()
     app.run()
     assert not app.exception

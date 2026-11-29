@@ -283,6 +283,10 @@ def main() -> None:
             print(f"\nTrợ lý:\n{reply.text}\n")
             for source in reply.sources:
                 print("  " + source_line(source))
+            # Proposed buttons (follow, watch, register, report); the terminal never saves them.
+            for action in reply.actions:
+                place = f" · {action.country}" if action.country else ""
+                print(f"  [Nút đề xuất] {action.operation} {action.kind}: {action.label}{place}")
             print(
                 f"\n  [{reply.status} · {reply.intent} · {total:.1f}s ({timing}) · "
                 f"{reply.cost:.4f} USD · tổng {spent:.3f} USD]"

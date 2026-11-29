@@ -24,7 +24,7 @@ def open_app(engine, monkeypatch):
     return app.run()
 
 
-def test_each_page_has_one_title_and_the_sidebar_only_navigates(engine, monkeypatch):
+def test_each_page_has_one_title_and_sidebar_navigation_with_logout(engine, monkeypatch):
     app = open_app(engine, monkeypatch)
     for page in ("Giới thiệu", "Xử lý AI"):
         choose_page(app, page)
@@ -42,7 +42,8 @@ def test_each_page_has_one_title_and_the_sidebar_only_navigates(engine, monkeypa
         assert sidebar.radio(key="navigation").value == page
         assert not sidebar.segmented_control
         assert not app.segmented_control
-        assert not (sidebar.button or sidebar.text_input or sidebar.multiselect or sidebar.caption)
+        assert [button.label for button in sidebar.button] == ["Đăng xuất"]
+        assert not (sidebar.text_input or sidebar.multiselect or sidebar.caption)
 
 
 def test_ai_notice_only_on_pages_with_ai_summaries(engine, monkeypatch):

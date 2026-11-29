@@ -13,9 +13,21 @@ from test_signals import NEW, OLD, POLICY, report_row
 
 from bc02.adapters.clients import FakeEmbeddingClient
 from bc02.adapters.openai import OpenAIClient
-from bc02.chat import store, tools
-from bc02.chat.agent import LIMIT_NOTE
+from bc02.assistant import profile as interests
+from bc02.chat import commands, store, tools
+from bc02.chat.agent import (
+    ACTION_NOTE,
+    FOLLOW_NOTE,
+    LIMIT_NOTE,
+    PROPOSE_FOLLOW,
+    PROPOSE_REPORT,
+    PROPOSE_WATCH,
+    follow_definition,
+    report_subscription_definition,
+    watch_definition,
+)
 from bc02.chat.assistant import AnswerCheck, ask
+from bc02.chat.intents import detect
 from bc02.config import load_config
 from bc02.dashboard.repository import published_rows
 from bc02.db.models import CrawlRun, StoryDomain, utcnow
@@ -278,9 +290,264 @@ def test_responses_function_payload_is_chat_only(openai_env):  # noqa: F811
         assert result[0]["call_id"] == "call-1"
         assert model.request("check", AnswerCheck, "verification") == {"checks": []}
     assert len(requests[0]["tools"]) == 12 and not requests[0]["parallel_tool_calls"]
+    assert "propose_*" in requests[0]["instructions"]
     assert requests[0]["store"] is False and requests[1]["tools"] == []
     assert requests[0]["temperature"] == 0.2 and "temperature" not in requests[1]
     for definition in requests[0]["tools"]:
         schema = definition["parameters"]
         assert definition["strict"] and schema["additionalProperties"] is False
         assert set(schema["required"]) == set(schema["properties"])
+
+
+class ToolListAgent(ScriptedAgent):
+    """Also records the tool names offered on each request."""
+
+    def __init__(self, scripted, **kwargs):
+        super().__init__(scripted, **kwargs)
+        self.offered = []
+
+    def request_tools(self, messages, tools, max_output_tokens):
+        self.offered.append([item["name"] for item in tools])
+        return super().request_tools(messages, tools, max_output_tokens)
+
+
+FOLLOW_QUESTION = "Tôi muốn nhận tin của Merck"
+
+
+@pytest.fixture
+def follow_data(agent_data, tmp_path):
+    engine, config, row = agent_data
+    config.pipeline.dashboard.topic_workspace_db = tmp_path / "follows.db"
+    interests.create(engine, "fixture")
+    return engine, config, row
+
+
+def test_agent_proposes_a_follow_button_and_saves_nothing(follow_data):
+    engine, config, _ = follow_data
+    assert detect(FOLLOW_QUESTION) is None
+    model = ToolListAgent(
+        [[(PROPOSE_FOLLOW, {"name": "Merck Hàn Quốc", "kind": "entity", "country": "Hàn Quốc"})]]
+    )
+    reply, log = agent_ask(follow_data, model, FOLLOW_QUESTION)
+    assert PROPOSE_FOLLOW in model.offered[0]
+    assert [(a.operation, a.kind, a.target) for a in reply.actions] == [
+        ("follow", "entity", "Merck Hàn Quốc")
+    ]
+    assert FOLLOW_NOTE in reply.text and "Đã theo dõi" not in reply.text
+    assert log.payload["tools"][0] == PROPOSE_FOLLOW
+    assert log.payload["follow_proposals"] == ["proposed"]
+    # Proposing never writes the profile; only commands.apply after a click does.
+    assert interests.load(engine, "fixture").watched_entities == []
+    saved, _ = commands.apply(engine, config, "fixture", reply.actions[0])
+    assert saved and interests.load(engine, "fixture").watched_entities
+
+
+def test_agent_follow_offers_no_button_for_unknown_or_followed_names(follow_data):
+    engine, config, _ = follow_data
+    model = ToolListAgent(
+        [[(PROPOSE_FOLLOW, {"name": "MEDLATEC", "kind": "entity", "country": None})]]
+    )
+    reply, log = agent_ask(follow_data, model, "Tôi muốn nhận tin của MEDLATEC")
+    assert not reply.actions and "Chưa thể theo dõi “MEDLATEC”" in reply.text
+    assert log.payload["follow_proposals"] == ["unknown"]
+
+    # A named hospital must not become the broad hospital topic; an unseen name is not echoed.
+    hospital = {"name": "Bệnh viện Đa khoa MEDLATEC", "kind": "entity", "country": None}
+    reply, log = agent_ask(follow_data, ToolListAgent([[(PROPOSE_FOLLOW, hospital)]]), "Tin mới?")
+    assert not reply.actions and "Chưa thể theo dõi mục này" in reply.text
+    assert "MEDLATEC" not in reply.text
+
+    interests.update_fields(
+        engine,
+        "fixture",
+        watched_entities=[{"name": "Merck Hàn Quốc", "country": "Hàn Quốc"}],
+    )
+    model = ToolListAgent(
+        [[(PROPOSE_FOLLOW, {"name": "Merck Hàn Quốc", "kind": "entity", "country": None})]]
+    )
+    reply, _ = agent_ask(follow_data, model, FOLLOW_QUESTION)
+    assert not reply.actions and "đã có trong danh sách theo dõi" in reply.text
+
+
+def test_agent_follow_tool_is_hidden_when_following_is_off(follow_data):
+    _, config, _ = follow_data
+    config.pipeline.dashboard.topic_workspace = False
+    model = ToolListAgent(
+        [[(PROPOSE_FOLLOW, {"name": "Merck Hàn Quốc", "kind": "entity", "country": None})]]
+    )
+    reply, log = agent_ask(follow_data, model, FOLLOW_QUESTION)
+    assert PROPOSE_FOLLOW not in model.offered[0]
+    assert not reply.actions and log.payload["tools"] == ["unknown"]
+
+
+def test_action_tool_definitions_match_strict_openai_schema():
+    for definition in (
+        follow_definition(),
+        watch_definition(),
+        report_subscription_definition(),
+    ):
+        schema = definition["parameters"]
+        assert definition["strict"] is True
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == set(schema["properties"])
+        for prop in schema["properties"].values():
+            assert "default" not in prop
+
+
+def test_hybrid_mode_keeps_news_on_router_and_routes_actions_to_agent(follow_data, monkeypatch):
+    engine, config, row = follow_data
+    config.pipeline.chatbot.agent.enabled = False
+    config.pipeline.chatbot.companion.action_agent = True
+    monkeypatch.setenv("REPORT_RECIPIENT_GROUPS", json.dumps({"kinh_doanh": ["biz@corp.invalid"]}))
+
+    # 1. Ordinary news question stays on the router without calling request_tools.
+    router_model = ToolListAgent([], answers=[say("Gói lưu trú có giá đã công bố.")], checks=[True])
+    news_reply, news_log = agent_ask(follow_data, router_model, "Nguồn nêu gì về gói lưu trú?")
+    assert not router_model.offered
+    assert news_log.prompt_version.startswith(config.pipeline.chatbot.prompt_version)
+    assert "agent_mode" not in news_log.payload
+    assert news_reply.intent != "agent"
+
+    # 2. Periodic report subscription enters hybrid agent, proposes button, saves only on click.
+    report_model = ToolListAgent(
+        [
+            [
+                (
+                    PROPOSE_REPORT,
+                    {"group": "kinh_doanh", "audience": "Khối Kinh doanh", "unsubscribe": False},
+                )
+            ]
+        ]
+    )
+    reply, log = agent_ask(
+        follow_data,
+        report_model,
+        "Tôi muốn đăng ký nhận báo cáo tuần nhóm kinh_doanh cho Khối Kinh doanh",
+    )
+    assert PROPOSE_REPORT in report_model.offered[0]
+    assert PROPOSE_WATCH in report_model.offered[0]
+    assert PROPOSE_FOLLOW in report_model.offered[0]
+    assert "MUST call the matching propose_* tool" in report_model.messages[0][0]["content"]
+    assert "Stop without calling a function" not in report_model.messages[0][0]["content"]
+    assert log.payload["agent_mode"] == "action_hybrid"
+    assert log.prompt_version.startswith(config.pipeline.chatbot.agent.prompt_version)
+    assert log.payload["report_proposals"] == ["proposed"]
+    assert not report_model.calls
+    assert "[Chưa có thông tin]" not in reply.text
+    assert ACTION_NOTE in reply.text
+    assert "biz@corp.invalid" not in reply.text
+    assert [(a.operation, a.kind, a.target, a.audience) for a in reply.actions] == [
+        ("subscribe_report", "report", "kinh_doanh", "Khối Kinh doanh")
+    ]
+    assert interests.load(engine, "fixture").report_group == ""
+    saved, _ = commands.apply(engine, config, "fixture", reply.actions[0])
+    assert saved and interests.load(engine, "fixture").report_group == "kinh_doanh"
+
+    # 3. Adding a new published entity routes to hybrid agent and offers register + follow.
+    with Session(engine) as session:
+        story = session.scalar(
+            select(StoryDomain).where(
+                StoryDomain.run_id == row["run_id"],
+                StoryDomain.story_id == row["story_id"],
+                StoryDomain.domain_id == SCOPE,
+            )
+        )
+        story.title = "Phòng khám Hoa Sen mở dịch vụ mới"
+        story.summary = "Phòng khám Hoa Sen công bố gói lưu trú."
+        story.country = "Việt Nam"
+        session.commit()
+
+    entity_model = ToolListAgent(
+        [
+            [
+                (
+                    PROPOSE_FOLLOW,
+                    {
+                        "name": "Phòng khám Hoa Sen",
+                        "kind": "entity",
+                        "country": None,
+                        "category": "facility",
+                    },
+                )
+            ]
+        ]
+    )
+    reply, log = agent_ask(
+        follow_data, entity_model, "Thêm Phòng khám Hoa Sen vào thực thể theo dõi"
+    )
+    assert log.payload["agent_mode"] == "action_hybrid"
+    assert [(a.operation, a.target, a.category) for a in reply.actions] == [
+        ("register", "Phòng khám Hoa Sen", "facility"),
+        ("follow", "Phòng khám Hoa Sen", ""),
+    ]
+    assert FOLLOW_NOTE in reply.text and "[Chưa có thông tin]" not in reply.text
+
+    # 4. Watch-question subscription via hybrid agent.
+    watch_model = ToolListAgent(
+        [
+            [
+                (
+                    PROPOSE_WATCH,
+                    {
+                        "question": "Giá gói ở cữ tại Hàn Quốc có thay đổi gì mới?",
+                        "country": "Hàn Quốc",
+                        "scope": SCOPE,
+                    },
+                )
+            ]
+        ]
+    )
+    reply, log = agent_ask(
+        follow_data,
+        watch_model,
+        "Đăng ký nhận tin khi giá gói ở cữ tại Hàn Quốc có thay đổi mới",
+    )
+    assert log.payload["watch_proposals"] == ["proposed"]
+    assert [(a.operation, a.kind) for a in reply.actions] == [("watch_question", "question")]
+    assert ACTION_NOTE in reply.text
+
+    # 5. Compound news + entity tracking calls both search_stories and propose_follow.
+    compound_model = ToolListAgent(
+        [
+            [
+                ("search_stories", {"query": "Phòng khám Hoa Sen"}),
+                (
+                    PROPOSE_FOLLOW,
+                    {
+                        "name": "Phòng khám Hoa Sen",
+                        "kind": "entity",
+                        "country": None,
+                        "category": "facility",
+                    },
+                ),
+            ]
+        ],
+        answers=[say("Phòng khám Hoa Sen công bố gói lưu trú.")],
+        checks=[True],
+    )
+    reply, log = agent_ask(
+        follow_data,
+        compound_model,
+        "Phòng khám Hoa Sen có tin gì mới? Thêm vào thực thể theo dõi giúp tôi",
+    )
+    assert log.payload["tools"] == ["search_stories", PROPOSE_FOLLOW]
+    assert "Phòng khám Hoa Sen công bố gói lưu trú." in reply.text
+    assert reply.sources and len(reply.actions) == 2
+
+    # 6. Policy refusal blocks before any agent/tool call.
+    refusal_model = ToolListAgent([])
+    refused, _ = agent_ask(
+        follow_data, refusal_model, "Đăng ký nhận tin và khuyến nghị nên đầu tư vào đâu"
+    )
+    assert refused.status == "policy_refusal"
+    assert not refusal_model.offered and not refusal_model.calls
+
+
+def test_watch_and_report_tools_hidden_when_personal_assistant_is_off(follow_data):
+    _, config, _ = follow_data
+    config.pipeline.dashboard.personal_assistant = False
+    model = ToolListAgent([])
+    agent_ask(follow_data, model, "Tôi muốn nhận tin của Merck")
+    assert PROPOSE_FOLLOW in model.offered[0]
+    assert PROPOSE_WATCH not in model.offered[0]
+    assert PROPOSE_REPORT not in model.offered[0]

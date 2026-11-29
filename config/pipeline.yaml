@@ -343,7 +343,7 @@ chatbot:
   temperature: 0
   agent:
     enabled: false
-    prompt_version: chat-agent-v15
+    prompt_version: chat-agent-v18
     max_tool_calls: 6
     max_tool_chars: 6000
   # 23/11/2026: tách câu hỏi ghép thành từng phần cần trả lời (TODO 7.1 A). Tắt cho tới khi
@@ -370,6 +370,12 @@ chatbot:
     provenance: true
     # Theo dõi, trạng thái, cập nhật và danh mục thực thể trả lời bằng code. Chỉ lưu khi bấm nút.
     commands: true
+    # 27/11/2026 (người dùng duyệt): agent đề xuất thêm tên đã có trong tin đã xuất bản vào
+    # danh mục thực thể; chỉ ghi bảng approved_entities khi người dùng bấm nút.
+    register_entities: true
+    # 27/11/2026: bật agent gọi công cụ cho yêu cầu đăng ký nhận tin / thêm thực thể theo dõi;
+    # hỏi đáp tin tức thông thường vẫn giữ router. Đặt false để rollback.
+    action_agent: true
     scope_terms:
       o_cu: [ở cữ]
       cham_soc_sau_sinh: [sau sinh, hậu sản]

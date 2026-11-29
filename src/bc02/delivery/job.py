@@ -14,6 +14,7 @@ from bc02.db.models import CrawlRun, CrawlUrl, ReportDelivery, utcnow
 from bc02.delivery.excel import build_workbook
 from bc02.delivery.mail import MailTransport, compose
 from bc02.delivery.sections import report_sections
+from bc02.pipeline.entities import refresh_approved
 from bc02.pipeline.insights import report_signals
 from bc02.pipeline.report import frontier_totals
 from bc02.pipeline.trends import week_start
@@ -118,6 +119,8 @@ def deliver_locked(
     holder: str,
 ) -> dict[str, Any]:
     """Send at most one email per week; reruns in the same week return the earlier record."""
+    # The Thực thể sheet includes entities readers added from the chatbot.
+    refresh_approved(engine)
     settings = config.pipeline.delivery
     week = week_start(today or utcnow().astimezone(ZoneInfo(config.pipeline.timezone)).date())
     key = f"{'fixture' if demo else 'live'}-{week}"

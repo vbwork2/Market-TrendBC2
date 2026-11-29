@@ -56,6 +56,8 @@ def test_migration_has_business_and_frontier_tables(engine) -> None:
         "topic_summaries",
         "summary_reads",
         "market_summaries",
+        "approved_entities",
+        "dashboard_accounts",
     }
 
 

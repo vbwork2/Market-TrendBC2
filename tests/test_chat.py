@@ -726,7 +726,7 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
     from bc02.assistant.profile import Profile, save
     from bc02.dashboard import chat as page
 
-    save(published, "lan", Profile())
+    save(published, "admin", Profile())
     model = ScriptedModel()
     monkeypatch.setattr(page, "processing_blocker", lambda config: None)
     monkeypatch.setattr(page, "live_chat_model", lambda config: model)
@@ -739,17 +739,13 @@ def test_workspace_chat_keeps_one_composer_through_first_and_follow_up_questions
         block.key for block in app.get("flex_container")
     }
     app.chat_input[0].set_value(QUESTION).run()
-    assert not app.exception and not model.calls
-    assert app.session_state["chat_suggestion"] == QUESTION
-
-    next(button for button in app.button if button.label == "Tạo hoặc quản lý hồ sơ").click().run()
-    app.selectbox(key="profile-picker").select("lan").run()
+    assert not app.exception and model.calls
     assert app.query_params["page"] == "Hỏi đáp"
     assert not app.exception
     assert [message.name for message in app.chat_message] == ["user", "assistant"]
     assert app.chat_message[1].avatar.startswith("data:image/svg+xml")
     assert not app.chat_message[1].avatar.endswith("#chat-motion")
-    assert app.session_state["chat-conversation-lan"]["messages"][1]["payload"]["sources"]
+    assert app.session_state["chat-conversation-admin"]["messages"][1]["payload"]["sources"]
 
     app.chat_input[0].set_value("Có thêm nguồn nào không?").run()
     assert not app.exception and not app.sidebar.radio
@@ -784,18 +780,17 @@ def test_chat_page_shows_the_open_conversation_memory_and_index(
 ) -> None:
     monkeypatch.setenv("EMBEDDING_PROVIDER", "bge_m3")
     monkeypatch.setenv("BGE_M3_URL", "http://embedding.invalid")
-    store.remember(published, "lan", ["Theo dõi Hàn Quốc"], 20)
+    store.remember(published, "admin", ["Theo dõi Hàn Quốc"], 20)
     app = open_chat_page(published, monkeypatch)
-    app.text_input(key="chat_user").set_value("lan").run()
     assert not app.exception
     assert "chat-thread" in {block.key for block in app.get("flex_container")}
     app.toggle(key="chat-options-open").set_value(True).run()
     assert any("Chỉ mục" in e.label for e in app.expander)
     assert any(NOTICE in item.value for item in app.caption)
     assert not app.selectbox and not app.chat_message
-    assert any("Memory của lan · 1 mục" in e.label for e in app.expander)
+    assert any("Memory của admin · 1 mục" in e.label for e in app.expander)
     # The open conversation lives in the page session; a new conversation clears it.
-    app.session_state["chat-conversation-lan"] = {
+    app.session_state["chat-conversation-admin"] = {
         "session_id": "",
         "messages": [
             {"role": "user", "content": QUESTION, "payload": {}},

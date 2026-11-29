@@ -16,7 +16,7 @@ from bc02.assistant.profile import Profile
 from bc02.db.models import UserVisit
 from bc02.delivery.excel import NOTICE
 
-USER = "fixture-reader"
+USER = "admin"
 NOW = datetime(2026, 11, 19, 3, tzinfo=UTC)
 
 
@@ -154,7 +154,6 @@ def test_digest_shows_after_an_absence_once_and_hides_after_seen(
         session.add(UserVisit(user_name=USER, current_at=PUBLISHED - timedelta(days=2)))
         session.commit()
     app = open_overview(engine, monkeypatch, tmp_path, versions[0])
-    app.session_state["chat_user"] = USER
     app.run()
     assert not app.exception
     assert "Từ lần trước bạn xem" in [item.value for item in app.subheader]
@@ -173,11 +172,13 @@ def test_digest_shows_after_an_absence_once_and_hides_after_seen(
     app.checkbox(key="profile-delete-confirm").check().run()
     app.button(key="profile-delete").click().run()
     assert not app.exception and f"visit-{USER}" not in app.session_state
+    with Session(engine) as session:
+        assert session.get(UserVisit, USER) is None
     choose_page(app, "Tổng quan nhanh")
     assert not app.exception
     assert "Từ lần trước bạn xem" not in [item.value for item in app.subheader]
     with Session(engine) as session:
-        assert session.get(UserVisit, USER) is None
+        assert session.get(UserVisit, USER).previous_at is None
 
 
 def test_quick_overview_shows_hot_stories_in_source_order_and_only_published_fields():

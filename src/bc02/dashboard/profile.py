@@ -11,15 +11,14 @@ from bc02.assistant.profile import (
     EventKind,
     Profile,
     WatchedEntity,
-    create,
     delete_all,
     load,
     log_event,
-    profile_names,
     suggestions,
     update_fields,
 )
 from bc02.config import Configuration
+from bc02.dashboard import auth
 from bc02.dashboard.follows import Follows
 from bc02.delivery.mail import recipient_groups
 from bc02.pipeline.entities import load_entities
@@ -27,78 +26,17 @@ from bc02.pipeline.insights import FACT_KINDS, plain
 from bc02.pipeline.topic_profiles import Row, catalogue
 
 PROFILE_PAGE = "Hồ sơ"
-IDENTITY_NOTE = "Tên do bạn tự khai và hệ thống không xác thực danh tính."
+IDENTITY_NOTE = "Hồ sơ cá nhân được gắn với tài khoản đã đăng nhập."
 
 
 def current_user() -> str:
-    return str(st.session_state.get("chat_user") or "").strip()
-
-
-def name_field() -> str:
-    return st.text_input(
-        "Người dùng", key="chat_user", help=IDENTITY_NOTE, on_change=reset_delete_confirmation
-    ).strip()
-
-
-def switch_profile(user: str) -> None:
-    previous = current_user()
-    if previous != user:
-        drafts = st.session_state.setdefault("profile_drafts", {})
-        drafts[previous] = {}
-        for key in list(st.session_state):
-            if str(key).startswith(("brief_", "brief-prepared-", "prep_")):
-                drafts[previous][key] = st.session_state.pop(key)
-            elif key in {
-                "market_query",
-                "market_entity",
-                "topic_opened_change",
-                "topic_profile",
-                "update_mode",
-                "update_topics",
-                "update_date_picker",
-                "update_dates",
-                "update_detail",
-            }:
-                st.session_state.pop(key, None)
-        st.session_state.update(drafts.pop(user, {}))
-        if previous:
-            for key in ("chat_context", "chat_handoff", "chat_suggestion"):
-                st.session_state.pop(key, None)
-        reset_delete_confirmation()
-    st.session_state["chat_user"] = user
-
-
-def profile_picker(engine: Engine, key: str) -> str:
-    names = profile_names(engine)
-    user = current_user()
-    if user not in names:
-        user = ""
-    if st.session_state.get(key) != (user or None):
-        st.session_state[key] = user or None
-
-    def select_profile() -> None:
-        switch_profile(st.session_state[key] or "")
-
-    st.selectbox(
-        "Hồ sơ đang dùng",
-        names,
-        index=None,
-        key=key,
-        placeholder="Chọn hồ sơ",
-        help=IDENTITY_NOTE,
-        on_change=select_profile,
-    )
-    return user
+    return auth.authenticated_user()
 
 
 def workspace_follows(config: Configuration, database: str) -> Follows:
     return Follows(
         config.pipeline.dashboard.topic_workspace_db, sha256(database.encode()).hexdigest()
     )
-
-
-def reset_delete_confirmation() -> None:
-    st.session_state.pop("profile-delete-confirm", None)
 
 
 def reader_profile(engine: Engine | None) -> Profile | None:
@@ -142,56 +80,49 @@ def render_setup(navigate: Callable[[str], None]) -> None:
 
 
 def render_personal_info(engine: Engine, config: Configuration) -> None:
-    with st.form("account-information"):
-        full_name = st.text_input(
-            "Họ và tên", value=st.session_state.get("account_name", ""), max_chars=80
-        )
-        display = st.text_input(
-            "Tên hiển thị", value=st.session_state.get("account_display", ""), max_chars=80
-        )
-        st.caption("Thông tin này dùng chung cho các hồ sơ trong phiên hiện tại.")
-        if st.form_submit_button("Lưu thông tin"):
-            st.session_state.update(account_name=full_name.strip(), account_display=display.strip())
-            st.rerun()
-    st.subheader("Quản lý hồ sơ")
-    user = profile_picker(engine, "profile-picker")
-    with st.expander("Tạo hồ sơ mới", expanded=not user):
-        with st.form("create-profile", clear_on_submit=True, border=False):
-            name = st.text_input("Tên hồ sơ", max_chars=80)
-            if st.form_submit_button("Tạo hồ sơ", type="primary"):
-                try:
-                    created = create(engine, name)
-                except ValueError as exc:
-                    st.error(str(exc))
-                else:
-                    if created:
-                        switch_profile(name.strip())
-                        st.session_state["profile_notice"] = "Đã tạo hồ sơ."
-                        st.rerun()
-                    st.error("Tên hồ sơ đã tồn tại. Chọn hồ sơ đó trong danh sách.")
-    if not user or load(engine, user) is None:
+    user = current_user()
+    st.subheader("Tài khoản")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.text(f"Đang đăng nhập · {user}")
+        st.button("Đăng xuất", key="account-logout", on_click=auth.logout)
+    profile = load(engine, user)
+    if profile is None:
+        st.error("Không thể mở hồ sơ của tài khoản đang đăng nhập.")
         return
+    with st.form("account-information"):
+        full_name = st.text_input("Họ và tên", value=profile.full_name, max_chars=80)
+        display = st.text_input("Tên hiển thị", value=profile.display_name, max_chars=80)
+        if user == "demo":
+            st.caption("Mọi người dùng tài khoản demo đều thấy thông tin hồ sơ này.")
+        if st.form_submit_button("Lưu thông tin"):
+            full_name = full_name.strip()
+            display = display.strip()
+            update_fields(engine, user, full_name=full_name, display_name=display)
+            st.session_state.update(account_name=full_name, account_display=display)
+            st.session_state["profile_notice"] = "Đã lưu thông tin cá nhân."
+            st.rerun()
+    st.subheader("Dữ liệu hồ sơ")
     database = engine.url.render_as_string(hide_password=False)
     shared = workspace_follows(config, database)
     follows = shared.for_profile(user)
-    with st.expander("Xóa hồ sơ"):
-        st.caption("Xóa hồ sơ đang chọn, dữ liệu theo dõi và dữ liệu trợ lý gắn với hồ sơ.")
+    with st.expander("Xóa dữ liệu hồ sơ"):
+        st.caption(
+            "Xóa thông tin cá nhân, theo dõi và dữ liệu trợ lý của tài khoản này. "
+            "Tài khoản đăng nhập vẫn được giữ."
+        )
         confirmed = st.checkbox(
             "Tôi xác nhận xóa dữ liệu trợ lý cá nhân", key="profile-delete-confirm"
         )
         if st.button("Xóa dữ liệu", disabled=not confirmed, key="profile-delete"):
             follows.clear()
             delete_all(engine, user)
-            for key in (
-                f"visit-{user}",
-                f"digest-all-{user}",
-                f"digest-seen-{user}",
-                f"chat-conversation-{user}",
-            ):
-                st.session_state.pop(key, None)
-            switch_profile("")
-            st.session_state["profile_drafts"].pop(user, None)
-            st.session_state["profile_notice"] = "Đã xóa dữ liệu trợ lý cá nhân."
+            st.session_state.clear()
+            st.session_state.update(
+                authenticated_user=user,
+                active_page=PROFILE_PAGE,
+                profile_notice="Đã xóa dữ liệu hồ sơ.",
+            )
+            st.query_params["page"] = PROFILE_PAGE
             st.rerun()
 
 
@@ -199,7 +130,7 @@ def render_user_profile(engine: Engine, config: Configuration, rows: list[Row]) 
     user = current_user()
     profile = reader_profile(engine)
     if not profile:
-        st.info("Chọn hoặc tạo hồ sơ trong Thông tin cá nhân.")
+        st.info("Hồ sơ của tài khoản đang được khởi tạo. Tải lại trang để tiếp tục.")
         return
     shared = workspace_follows(config, engine.url.render_as_string(hide_password=False))
     interests, topics, entities = st.tabs(

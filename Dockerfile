@@ -9,7 +9,12 @@ COPY design-system ./design-system
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 # Build with --build-arg INSTALL_BROWSER=true to crawl sources that set render_js: true.
 ARG INSTALL_BROWSER=false
-RUN if [ "$INSTALL_BROWSER" = "true" ]; then         pip install --no-cache-dir "playwright>=1.48,<2" && python -m playwright install --with-deps chromium;     fi
+RUN if [ "$INSTALL_BROWSER" = "true" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends libatomic1 && \
+        pip install --no-cache-dir "playwright>=1.48,<2" && \
+        python -m playwright install --with-deps chromium && \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
 COPY config ./config
 COPY .streamlit ./.streamlit
 COPY migrations ./migrations

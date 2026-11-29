@@ -707,7 +707,7 @@ def main() -> None:
     elif args.command == "schedule":
         scheduler(weekly=True)
     elif args.command == "dashboard":
-        migrate(database_url())
+        migrate(fixture_database_url() if os.getenv("BC02_FIXTURE_DEMO") == "1" else database_url())
         app = Path(__file__).parent / "dashboard" / "app.py"
         # Container networking binds internally; Compose publishes only on host loopback.
         address = "0.0.0.0" if Path("/.dockerenv").exists() else "127.0.0.1"

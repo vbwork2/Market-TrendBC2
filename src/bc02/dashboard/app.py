@@ -20,8 +20,10 @@ from streamlit.delta_generator import DeltaGenerator
 
 from bc02 import config as configuration
 from bc02.adapters.clients import EmbeddingClient
+from bc02.assistant.profile import create as create_profile
 from bc02.chat.assistant import ChatModel
 from bc02.config import Configuration
+from bc02.dashboard import auth
 from bc02.dashboard.about import render_about
 from bc02.dashboard.admin_page import render_admin_sections
 from bc02.dashboard.artifact_workspace import (
@@ -30,6 +32,7 @@ from bc02.dashboard.artifact_workspace import (
     render_artifact_workspace,
     render_workspace_status,
 )
+from bc02.dashboard.auth import logout, require_login
 from bc02.dashboard.briefs import render_draft
 from bc02.dashboard.charts import bar_chart, scope_chart
 from bc02.dashboard.chat import render_chat
@@ -42,6 +45,7 @@ from bc02.dashboard.collection import (
 )
 from bc02.dashboard.data import DatabaseFlowData
 from bc02.dashboard.discourse import render_discourse
+from bc02.dashboard.entry import render_landing
 from bc02.dashboard.flow import (
     render_collection_stats,
     render_inventory,
@@ -64,7 +68,6 @@ from bc02.dashboard.profile import (
     render_personal_info,
     render_report_settings,
     render_user_profile,
-    switch_profile,
     workspace_follows,
 )
 from bc02.dashboard.reports import published_report, report_week_options
@@ -99,8 +102,9 @@ from bc02.dashboard.workspace import (
     resolve,
     stream_filter,
 )
-from bc02.db.session import database_url, engine_for
+from bc02.db.session import database_url, engine_for, fixture_database_url
 from bc02.delivery.excel import NOTICE
+from bc02.pipeline.entities import refresh_approved
 from bc02.pipeline.topic_profiles import catalogue, changes
 from bc02.pipeline.trends import week_range, week_start
 
@@ -136,7 +140,7 @@ WORKSPACE_PAGES = {
     "Chủ đề": "Tìm chủ đề, xem diễn biến, luồng thông tin và bằng chứng qua các kỳ.",
     "Số liệu thị trường": "Giá, quy mô, chính sách và dịch vụ đã kiểm chứng, so theo quốc gia.",
     "Bản tổng hợp": "Soạn bản nháp từ bằng chứng đã chọn và tải Markdown.",
-    PROFILE_PAGE: "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
+    PROFILE_PAGE: "Cập nhật thông tin, mối quan tâm, nội dung theo dõi và người nhận báo cáo.",
 }
 PAGE_SECTIONS = {
     "Theo dõi thị trường": (
@@ -523,6 +527,8 @@ def render_sidebar(
     personal_assistant: bool = False,
     start_page: str = "Giới thiệu",
     draw: bool = True,
+    *,
+    allow_admin: bool,
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Open any available page directly and keep existing entry links working.
 
@@ -544,10 +550,14 @@ def render_sidebar(
         if discourse_review:
             available.add(DISCOURSE_PAGE)
         available.add(TREND_PAGE)
+    if not allow_admin:
+        available.difference_update(ADMIN_PAGES)
+    if topic_workspace:
         return render_workspace_sidebar(available, start_page, draw)
     sections = {
-        section: tuple(page for page in pages if page in available)
+        section: kept
         for section, pages in PAGE_SECTIONS.items()
+        if (kept := tuple(page for page in pages if page in available))
     }
     page_sections = {page: section for section, pages in sections.items() for page in pages}
     initial = st.query_params.get("page", start_page)
@@ -753,7 +763,7 @@ def render_report(
     approved: bool = False,
 ) -> None:
     dashboard = config.pipeline.dashboard
-    if dashboard.topic_workspace and dashboard.personal_assistant:
+    if dashboard.topic_workspace and dashboard.personal_assistant and current_user() == "admin":
         profile = reader_profile(engine)
         if profile and profile.report_audience:
             st.text(f"Người đọc theo hồ sơ · {profile.report_audience}")
@@ -765,7 +775,7 @@ def render_report(
             if profile:
                 render_report_settings(engine, current_user(), profile)
             else:
-                st.button("Chọn hồ sơ", on_click=navigate_to, args=(PROFILE_PAGE,))
+                st.button("Mở thông tin cá nhân", on_click=navigate_to, args=(PROFILE_PAGE,))
     if not rows:
         empty_state(
             "Chưa có báo cáo để tải",
@@ -820,7 +830,8 @@ def render_report(
             on_click="ignore",
             use_container_width=True,
         )
-    render_delivery_status(engine, demo=demo, week=week, periods=bundle.periods)
+    if current_user() == "admin":
+        render_delivery_status(engine, demo=demo, week=week, periods=bundle.periods)
     st.subheader("Xem trước email tổng hợp")
     st.caption("Bản xem trước không gửi email hoặc ghi nhận lượt gửi.")
     with st.container(key="section-report-email", border=True):
@@ -850,15 +861,28 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         page_title="BC02 | Market Trends", layout="wide", initial_sidebar_state="auto"
     )
     apply_theme()
+    if not auth.authenticated_user() and not (
+        st.query_params.get("view") == "login"
+        or st.query_params.get("page")
+        or st.query_params.get("layout") == "native"
+    ):
+        render_landing()
+        return
+    demo = os.getenv("BC02_FIXTURE_DEMO") == "1"
+    resolve_database = fixture_database_url if demo else database_url
+    user = require_login(lambda: dashboard_engine(resolve_database()))
+    if not user:
+        return
     try:
         config = configuration.load_config()
     except (OSError, ValueError):
         st.error("Không thể đọc cấu hình BC02.")
-        st.stop()
+        st.button("Đăng xuất", key="error-logout", on_click=logout)
+        return
     product = config.pipeline.dashboard.topic_workspace
-    demo = os.getenv("BC02_FIXTURE_DEMO") == "1"
     if demo and not product:
         st.info("Bật workspace chủ đề để mở chế độ fixture.")
+        st.button("Đăng xuất", key="error-logout", on_click=logout)
         return
     review = product and config.pipeline.dashboard.discourse_review
     personal = product and config.pipeline.dashboard.personal_assistant
@@ -867,8 +891,15 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
     approved = product and st.query_params.get("layout") != "native"
     workspace_status = render_workspace_status() if approved else None
     page, pages, views = render_sidebar(
-        product, review, personal, QUICK_PAGE if quick else "Giới thiệu", draw=not approved
+        product,
+        review,
+        personal,
+        QUICK_PAGE if quick else "Giới thiệu",
+        draw=not approved,
+        allow_admin=user == "admin",
     )
+    if not approved and not personal:
+        st.sidebar.button("Đăng xuất", key="sidebar-logout", on_click=logout)
     # Keep the selected tab or report week while its widget is off-screen.
     for owner, key in (
         ("Cập nhật của tôi", "update_date_picker"),
@@ -894,7 +925,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
     if personal:
-        for key in ("chat_user", "update_kind", "market_scope", "market_kind", "market_country"):
+        for key in ("update_kind", "market_scope", "market_kind", "market_country"):
             if key in st.session_state:
                 st.session_state[key] = st.session_state[key]
     overview_filters = None if approved else render_header(page, pages, views)
@@ -905,14 +936,16 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         render_system()
         return
     try:
-        database = database_url()
-        if demo:
-            from bc02.db.session import fixture_database_url
-
-            database = fixture_database_url()
+        database = resolve_database()
         engine = dashboard_engine(database)
-        if personal and current_user() and reader_profile(engine) is None:
-            switch_profile("")
+        # Entities readers added from the chatbot join config/entities.yaml for this run.
+        refresh_approved(engine)
+        if personal:
+            create_profile(engine, user)
+            profile = reader_profile(engine)
+            if profile is not None:
+                st.session_state.setdefault("account_name", profile.full_name)
+                st.session_state.setdefault("account_display", profile.display_name)
         rows, periods = (
             reader_data(
                 database,
@@ -945,6 +978,7 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
             "Không thể mở dữ liệu. Kiểm tra cấu hình, kết nối DB "
             "và khởi động lại bằng run.cmd dashboard để áp dụng migration."
         )
+        st.button("Đăng xuất", key="error-logout", on_click=logout)
         st.stop()
     context = PageContext(config, demo, product, personal, engine, rows, periods, fixture_clients)
     if not approved:
@@ -954,7 +988,10 @@ def main(fixture_clients: tuple[ChatModel, EmbeddingClient] | None = None) -> No
         return
     # Streamlit actions follow the workspace page header.
     if native in ADMIN_PAGES:
-        render_admin_sections(engine, config, rows, demo=demo, review=review, active_page=native)
+        if user == "admin" and not demo:
+            render_admin_sections(
+                engine, config, rows, demo=demo, review=review, active_page=native
+            )
     else:
         render_page(native, context, None, approved=True)
 
@@ -1033,7 +1070,7 @@ def render_page(
             if current_user():
                 render_watches(engine, rows, navigate_to)
             else:
-                st.info("Chọn hồ sơ trong Thông tin cá nhân để xem câu hỏi đang theo dõi.")
+                st.info("Đăng nhập để xem câu hỏi đang theo dõi.")
         else:
             follows = workspace_follows(config, engine.url.render_as_string(hide_password=False))
 

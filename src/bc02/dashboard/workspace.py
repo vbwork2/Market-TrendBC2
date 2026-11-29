@@ -47,7 +47,7 @@ DESCRIPTIONS = {
     "Tin & nguồn": "Tìm, lọc và xếp hạng tin đã qua publish gate theo 4 luồng tin.",
     "Trợ lý": "Tra cứu tin và số liệu đã xuất bản, kèm nguồn đối chiếu.",
     "Báo cáo": "Email tổng hợp, Excel và bản tổng hợp từ các kỳ đã xuất bản.",
-    PROFILE_PAGE: "Chọn hồ sơ dùng trong Hỏi đáp và quản lý theo dõi, người nhận báo cáo.",
+    PROFILE_PAGE: "Cập nhật thông tin, mối quan tâm, nội dung theo dõi và người nhận báo cáo.",
     "Luồng thông tin": "Thu thập theo luồng nguồn, phễu lọc và kho bài đã lưu.",
     "Vận hành hệ thống": "Chạy pipeline, xử lý AI, kiểm tra xuất bản và cấu hình đang áp dụng.",
 }

@@ -4,7 +4,7 @@
 
 1. Mở **Tôi → Cập nhật**. Xem kỳ và giờ xuất bản của từng scope, rồi đi theo 3 bước trên trang: kiểm tra hoặc bấm chọn tại **Bạn đang theo dõi** (mở thẳng **Tôi → Hồ sơ** theo từng tab chủ đề hoặc thực thể), chuyển chế độ xem (**Chủ đề theo dõi**, **Thực thể theo dõi**, **Tất cả chủ đề** hoặc **Điều đáng chú ý**), rồi mở thẻ để đọc thay đổi mới. Khi một scope bị giữ, trang hiển thị kỳ đang dùng của scope đó.
 2. Chọn **Xem diễn biến** trên thẻ để mở dòng thời gian ngay trong **Tôi → Cập nhật** (có nút **Quay lại danh sách cập nhật**), hoặc bấm **Mở hồ sơ chủ đề đầy đủ** để sang trang **Chủ đề**, mở **Bằng chứng** rồi dùng **Mở bằng chứng** đối chiếu bài gốc. Trong hồ sơ chủ đề có thể chọn hai kỳ để xem mốc tin và phần thay đổi. Thời điểm bài đăng và thời điểm phát hiện có nhãn riêng.
-3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Trợ lý** dùng hồ sơ đang chọn cho cuộc trò chuyện và memory. Từ 26/11/2026, câu hỏi mặc định tìm trong toàn bộ tin đã xuất bản. Thanh tùy chọn bên phải không còn bộ lọc phạm vi, theo yêu cầu người dùng. Khi mở từ trang khác, phạm vi của trang đó (chủ đề, scope, quốc gia) hiện thành nhãn trên thanh đầu trang, kèm câu hỏi gợi ý để bấm gửi. Bấm **Cuộc trò chuyện mới** để quay về hỏi toàn hệ thống. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
+3. Chọn **Hỏi về chủ đề** hoặc **Hỏi về nội dung này**. Trang **Trợ lý** dùng hồ sơ của tài khoản đang đăng nhập cho cuộc trò chuyện và memory. Từ 26/11/2026, câu hỏi mặc định tìm trong toàn bộ tin đã xuất bản. Thanh tùy chọn bên phải không còn bộ lọc phạm vi, theo yêu cầu người dùng. Khi mở từ trang khác, phạm vi của trang đó (chủ đề, scope, quốc gia) hiện thành nhãn trên thanh đầu trang, kèm câu hỏi gợi ý để bấm gửi. Bấm **Cuộc trò chuyện mới** để quay về hỏi toàn hệ thống. Câu trả lời có thêm bảng số liệu đã kiểm chứng, câu hỏi tiếp và nút thử lại khi provider lỗi.
 4. Mở **Số liệu thị trường** để xem giá, quy mô, chính sách, dịch vụ đã kiểm chứng theo loại và quốc gia, ma trận độ phủ và link nguồn. Chọn một dòng để thêm vào bản tổng hợp hoặc hỏi tiếp. Trong hồ sơ chủ đề, tab **Luồng thông tin** cho biết nhóm nguồn nào đăng trước, tin đi qua những trang và ngôn ngữ nào. Vai trò nguồn cấu hình trong `config/discourse.yaml`. Chi tiết ở [giá trị sản phẩm đợt 2](product_value_v2.md).
 5. Chọn **Thêm vào bản tổng hợp** trên thẻ cập nhật hoặc mốc tin. Trong **Báo cáo → Bản tổng hợp**, đổi thứ tự, bỏ mục, thêm ghi chú riêng và tải Markdown UTF-8. Mục **Báo cáo** cùng trang có Excel bốn sheet, email xem trước, mục Điều đáng chú ý và phần Chủ đề và thay đổi trong kỳ.
 
@@ -22,9 +22,8 @@ có nút quay lại trang mẹ.
 **Trợ lý** mở thẳng cuộc trò chuyện trong giao diện của mockup. Ô nhập ở chân
 khung dùng cho cả câu đầu và các câu tiếp theo. Trong khi AI tìm và kiểm chứng,
 trang hiển thị bước đang chạy. Câu trả lời đã kiểm chứng hiện dần rồi hiển thị
-thẻ nguồn. Nếu bạn gửi trước khi chọn hồ sơ, câu hỏi
-chờ đến khi bạn chọn hoặc tạo hồ sơ trong **Tôi → Thông tin cá nhân**. Câu hỏi đã gửi từ ngăn chi
-tiết tin cũng được xử lý theo luồng này.
+thẻ nguồn. Dashboard yêu cầu đăng nhập trước khi mở workspace, nên câu hỏi luôn gắn với
+tài khoản `admin` hoặc `demo`. Câu hỏi đã gửi từ ngăn chi tiết tin cũng được xử lý theo luồng này.
 Bốn gợi ý mở đầu lấy nguyên văn các ca `a04`, `a12`, `a14` và `a05` trong bộ
 golden 49 câu. Lượt đánh giá ngày 12/11/2026 trả lời các ca này và dẫn đúng
 nguồn đã xuất bản. [Kết quả đánh giá chatbot](chatbot_rag_research.md)
@@ -60,14 +59,14 @@ Theo dõi dùng chung trong workspace ở `data/topic_workspace.db`. Bản nháp
 
 ## Hồ sơ (A1)
 
-Bật `dashboard.personal_assistant` cùng với `dashboard.topic_workspace` và áp dụng migration `0012` trước khi mở dashboard. Migration giữ các thiết lập hiện có và thêm hồ sơ mặc định cho tên đã có dữ liệu trợ lý hoặc chatbot. Link cũ `?page=Hồ sơ của tôi` mở **Tôi → Thông tin cá nhân**. Mỗi tên là một hồ sơ trong workspace và người dùng tự chọn hồ sơ cần dùng. Workspace hiện dùng tên tự khai và không có phân quyền theo hồ sơ.
+Bật `dashboard.personal_assistant` cùng với `dashboard.topic_workspace` và áp dụng migration đến `0014` trước khi mở dashboard. Link cũ `?page=Hồ sơ của tôi` mở **Tôi → Thông tin cá nhân**. Workspace chỉ nhận hai tài khoản cố định `admin` và `demo`; mật khẩu được kiểm tra bằng hash PBKDF2-SHA256 trong biến môi trường, không lưu mật khẩu rõ trong DB hay config.
 
-1. Dùng **Tạo hồ sơ mới** và **Hồ sơ đang dùng** để tạo và chuyển giữa các hồ sơ. Trong **Mối quan tâm**, chọn vai trò, scope, quốc gia, loại số liệu hoặc mức chi tiết rồi bấm **Lưu thay đổi**. Sau 5 sự kiện trong 30 ngày cùng scope, quốc gia hoặc loại số liệu ngoài hồ sơ, hệ thống hiện gợi ý để người dùng xác nhận.
+1. Đăng nhập bằng `admin` hoặc `demo`. Muốn đổi tài khoản, mở **Tôi → Thông tin cá nhân**, đăng xuất rồi đăng nhập lại. Không có nút tạo hoặc chuyển hồ sơ trong workspace. Trong **Mối quan tâm**, chọn vai trò, scope, quốc gia, loại số liệu hoặc mức chi tiết rồi bấm **Lưu thay đổi**. Sau 5 sự kiện trong 30 ngày cùng scope, quốc gia hoặc loại số liệu ngoài hồ sơ, hệ thống hiện gợi ý để người dùng xác nhận.
 2. Trong **Tôi → Hồ sơ**, mở **Chủ đề** để chọn chủ đề. Trong **Thực thể**, tìm theo tên, tên gọi khác hoặc quốc gia để thêm mục từ danh mục, hoặc bỏ theo dõi ở danh sách bên dưới. Tên thực thể khớp số liệu trong tin đã xuất bản theo tên hoặc alias đã biết. Có thể sao chép danh sách chủ đề chung vào từng hồ sơ. **Tôi → Cập nhật → Thực thể theo dõi** hiển thị tin khớp thực thể; Xem diễn biến mở mọi tin đã xuất bản về thực thể đó. **Số liệu thị trường** dùng mối quan tâm làm bộ lọc mặc định.
-3. Trong **Báo cáo → Cài đặt người nhận**, nhập tên hoặc vai trò người đọc và chọn một nhóm email đã được quản trị viên cấu hình. **Báo cáo** hiển thị thiết lập của hồ sơ đang dùng. Tác vụ hằng tuần gộp địa chỉ của các nhóm được chọn với danh sách `REPORT_RECIPIENTS`, bỏ trùng và ghi một lượt giao cho cả tuần. Địa chỉ của nhóm chỉ ở biến môi trường `REPORT_RECIPIENT_GROUPS`. Ví dụ cú pháp với địa chỉ mẫu `REPORT_RECIPIENT_GROUPS='{"kinh_doanh":["reader@example.invalid"]}'`. D5 áp dụng trước khi cấu hình địa chỉ thật và gửi SMTP.
-4. Mở **Tôi → Thông tin cá nhân → Xóa hồ sơ**, xác nhận rồi bấm **Xóa dữ liệu** để xóa hồ sơ đang dùng cùng dữ liệu theo dõi và trợ lý của hồ sơ đó. Nhật ký chi phí chatbot được bỏ tên hồ sơ và tiếp tục theo thời hạn lưu hiện hành. Hỏi đáp tiếp tục quản lý memory trong phần tùy chọn của trang.
+3. Với tài khoản `admin`, mở **Báo cáo → Cài đặt người nhận**, nhập tên hoặc vai trò người đọc và chọn nhóm email đã cấu hình. Tác vụ hằng tuần gộp địa chỉ của các nhóm được chọn với danh sách `REPORT_RECIPIENTS`, bỏ trùng và ghi một lượt giao cho cả tuần. Địa chỉ của nhóm chỉ ở biến môi trường `REPORT_RECIPIENT_GROUPS`. Ví dụ cú pháp với địa chỉ mẫu `REPORT_RECIPIENT_GROUPS='{"kinh_doanh":["reader@example.invalid"]}'`. D5 áp dụng trước khi cấu hình địa chỉ thật và gửi SMTP.
+4. Mở **Tôi → Thông tin cá nhân → Xóa dữ liệu hồ sơ**, xác nhận rồi bấm **Xóa dữ liệu** để xóa thông tin cá nhân, dữ liệu theo dõi và trợ lý của tài khoản hiện tại. Tài khoản đăng nhập vẫn tồn tại và nhận một hồ sơ rỗng. Nhật ký chi phí chatbot được bỏ tên hồ sơ và tiếp tục theo thời hạn lưu hiện hành. Hỏi đáp tiếp tục quản lý memory trong phần tùy chọn của trang.
 
-Chatbot dùng scope, quốc gia, loại số liệu, vai trò và mức chi tiết của hồ sơ làm ngữ cảnh. Đổi hồ sơ sẽ đổi cuộc trò chuyện, memory, câu hỏi đang theo dõi và bản nháp. Khi quay lại hồ sơ trong cùng phiên, bản nháp của hồ sơ đó hiện lại. Lịch dọn hằng ngày của scheduler áp dụng thời hạn cho các sự kiện và câu hỏi. [Sổ quyết định](open_decisions.md#quyết-định-đã-chốt)
+Chatbot dùng scope, quốc gia, loại số liệu, vai trò và mức chi tiết của tài khoản đang đăng nhập làm ngữ cảnh. Đăng xuất xóa trạng thái UI của phiên; dữ liệu đã lưu của tài khoản còn lại không bị thay đổi. Lịch dọn hằng ngày của scheduler áp dụng thời hạn cho các sự kiện và câu hỏi. [Sổ quyết định](open_decisions.md#quyết-định-đã-chốt)
 
 Để tắt tính năng, đặt `dashboard.personal_assistant: false` và `assistant.summary.enabled: false`, rồi khởi động lại. Giữ schema ở migration hiện hành để bảo toàn dữ liệu đã lưu.
 
@@ -742,6 +741,8 @@ Qua DB fixture SQLite, lệnh đọc được 5 bài thuộc snapshot fixture v�
 Chưa có kết quả đánh giá gộp tin có nhãn, đối chiếu chatbot trên golden set 49 câu và 30 câu pilot đã che PII, bộ 100 facts/60 mức bằng chứng/30 bản A3 do người dùng rà soát, hoặc chi phí provider thật. Hai chế độ chatbot phải chạy trên cùng tập câu hỏi, model và snapshot. Người rà soát đối chiếu từng nhận định với nguồn được trích, ghi số nhận định được hỗ trợ và số trích dẫn đúng. Giữ cờ agent ở trạng thái pilot cho đến khi cả hai tỷ lệ đạt điều kiện I7. [Điều kiện I7](intelligence_implementation_instructions.md#38-i7-chatbot-agent-chỉ-đọc), [theo dõi pilot](mvp_status.md#theo-dõi-hai-kỳ-pilot)
 
 
-### Chuyển hồ sơ trong Tôi
+### Tài khoản dùng thử
 
-Mở **Tôi → Thông tin cá nhân** để chọn, tạo hoặc xóa hồ sơ. Họ tên và tên hiển thị dùng chung trong phiên Streamlit. Mục **Hồ sơ** quản lý mối quan tâm, chủ đề và thực thể từ danh mục cấu hình. Khi đổi hồ sơ, Trợ lý mở hội thoại của hồ sơ đó trong phiên, mục Câu hỏi đọc danh sách theo dõi tương ứng và **Báo cáo → Cài đặt người nhận** nạp nhóm nhận đã lưu. Các kỳ báo cáo lấy từ snapshot đã xuất bản dùng chung.
+`admin` quản lý vận hành và cài đặt người nhận báo cáo. `demo` dùng các trang đọc, Trợ lý và tải báo cáo từ snapshot đã xuất bản. Mọi người dùng cùng tài khoản `demo` dùng chung thông tin cá nhân và danh sách theo dõi đã lưu của tài khoản đó.
+
+Mở **Tôi → Thông tin cá nhân** để cập nhật họ tên, tên hiển thị, xóa dữ liệu hồ sơ hoặc đăng xuất. Chọn tài khoản khác trên màn hình **Đăng nhập**. Dữ liệu hồ sơ cũ được giữ trong cơ sở dữ liệu theo quy trình hiện hành.

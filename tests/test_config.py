@@ -50,6 +50,16 @@ def test_existing_config() -> None:
     }
 
 
+def test_action_agent_flag_defaults_and_config(tmp_path: Path) -> None:
+    assert load_config().pipeline.chatbot.companion.action_agent is True
+    root = copy_config(tmp_path)
+    path = root / "pipeline.yaml"
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value["chatbot"]["companion"].pop("action_agent")
+    path.write_text(yaml.safe_dump(value, allow_unicode=True), encoding="utf-8")
+    assert load_config(root).pipeline.chatbot.companion.action_agent is False
+
+
 def test_assistant_defaults_and_legacy_config(tmp_path: Path) -> None:
     root = copy_config(tmp_path)
     pipeline = load_config(root).pipeline

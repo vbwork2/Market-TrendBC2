@@ -167,7 +167,7 @@ Vận hành hệ thống chia mỗi mục quản trị thành một tab riêng (
 Kho bài đã cào, Xử lý AI, Kiểm tra xuất bản, Giới thiệu) với tiêu đề `.aw-section-head` (18 px)
 trong từng tab.
 Trang Tôi hiển thị tên người dùng hiện tại ở tiêu đề trang, thanh đường dẫn và thẻ tài khoản
-dưới thanh bên (ưu tiên tên tài khoản, sau đó là hồ sơ đang chọn). Tab Cập nhật dùng bố cục
+dưới thanh bên (ưu tiên tên hiển thị, sau đó là họ tên và tên đăng nhập). Tab Cập nhật dùng bố cục
 Bento Pulse theo luồng 3 bước: khối hero cá nhân có 4 chỉ số (Mới chưa xem, Đang theo dõi,
 Khớp hồ sơ, Phạm vi dữ liệu) và dải trạng thái 4 scope; thanh 3 bước `upd-flow`; panel
 "Bạn đang theo dõi" (chủ đề và thực thể kèm số tin mới, nút chọn mở thẳng tab tương ứng
@@ -238,7 +238,9 @@ trang phía dưới. Thứ tự, nhãn và dữ liệu trên thẻ theo nghiệp
 | Workspace chủ đề | Thẻ thay đổi và mốc tin dùng chung viền, panel và metadata dạng chữ. Luồng thông tin và Số liệu thị trường tiếp tục cung cấp bảng dữ liệu và liên kết đối chiếu. |
 | Đề xuất theo dõi trong Trợ lý | Nút Streamlit mặc định nằm ngay dưới câu trả lời, mỗi nút một hành động có nhãn chữ; sau khi lưu, thông báo kết quả thay nút. Nguồn ngoài bài đang đọc ghi "Ngoài bài đang đọc" ở dòng chú thích của nguồn. |
 | Trợ lý và Tôi | Trợ lý có một ô nhập với nút gửi dạng biểu tượng. Nguồn và số liệu đối chiếu mở bên dưới từng câu trả lời. Tùy chọn của hội thoại nằm bên phải. Mục Tôi dưới Báo cáo gồm Cập nhật, Câu hỏi, Hồ sơ và Thông tin cá nhân. Thanh bên hiển thị tên người dùng. |
-| Hồ sơ | Bộ chọn hồ sơ đặt trên phần tạo mới và các tab Mối quan tâm, Theo dõi, Nhận báo cáo. Các tab dùng biểu mẫu, bộ chọn và bảng chỉnh sửa của Streamlit với token hiện có. Mục điều hướng Hồ sơ dùng nhãn chữ cả khi thu gọn. |
+| Trang giới thiệu | Nền giấy kem có hạt, viền mực và bóng đổ lệch theo tranh màu bột. Bốn thẻ chủ đề dẫn vào khu mô phỏng tính năng. Phần dữ liệu mô tả bốn luồng thu thập và điều kiện xuất bản. Phần Trợ lý có câu hỏi mẫu, hội thoại minh họa và liên kết đăng nhập vào Hỏi đáp. |
+| Đăng nhập | Panel hai cột dùng nền giấy và viền mực. Bìa hồ sơ, kính lúp và giấy ghi chú chuyển động ở bên trái. Form có tiêu đề serif và nút quay về trang giới thiệu. Dưới 760 px, panel xếp dọc. |
+| Hồ sơ | Mục Thông tin cá nhân hiển thị tài khoản hiện tại, biểu mẫu tên, nút Đăng xuất và thao tác xóa dữ liệu có xác nhận. Đổi tài khoản từ màn hình Đăng nhập. Các tab Mối quan tâm, Chủ đề và Thực thể dùng thành phần Streamlit. |
 | Bản tổng hợp | Trình sửa bản nháp dùng panel và các expander gốc. |
 
 ## Responsive và khả năng tiếp cận
@@ -278,3 +280,20 @@ quản lý vẫn chịu giới hạn của phiên bản framework đang cài.
   ngày 20/11/2026) dùng cho trang Hỏi đáp. Ba cột chuyển động ở lời chào, lúc
   tra cứu và khi hiện dần câu trả lời đã kiểm chứng. Thẻ trả lời hoàn chỉnh dùng
   biểu tượng tĩnh. Khi chọn giảm chuyển động, câu trả lời hiện đầy đủ sau khi hoàn tất.
+
+Trang giới thiệu và đăng nhập dùng nhóm token `--entry-*` trong `tokens.css`.
+Tiêu đề serif dùng Noto Serif 700, có cả nét đứng và nghiêng với bộ ký tự Latin
+và tiếng Việt. Các tệp WOFF2 đóng gói cùng ứng dụng theo giấy phép OFL.
+Tiêu đề, mô tả và nút mở vào lần lượt. Sau nhịp xuất hiện, bảng kẹp lơ lửng,
+kính lúp quét ngang, giấy ghi chú chao nhẹ và em bé đung đưa. Mỗi hình chạy
+một lượt ngắn rồi trở về vị trí ban đầu. Trên trình duyệt hỗ trợ
+`animation-timeline: view()`, hình chủ đề và bìa hồ sơ nghiêng nhẹ theo cuộn,
+các dòng trích dẫn và bảng minh họa mở từ trái sang phải. Hình nhích nhẹ khi rê
+chuột. Thiết lập giảm chuyển động hiển thị ngay trạng thái hoàn chỉnh.
+Tám element WebP nền trong suốt đóng gói trong
+[`entry-media`](design-system/entry-media) và được nhúng từ tệp cục bộ.
+Mở [trang xem trước](design-system/preview.html) để đối chiếu nhóm màu với palette dashboard.
+
+Bố cục tham khảo khối màu và tranh của Headspace, lưới bài dẫn bằng hình của
+The Pudding và cách mô phỏng tính năng của Notion. [Headspace](https://www.headspace.com/)
+· [The Pudding](https://pudding.cool/) · [Notion Product](https://www.notion.com/product)

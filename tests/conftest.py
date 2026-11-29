@@ -12,6 +12,14 @@ from sqlalchemy import Engine, create_engine
 from bc02.db.session import migrate
 
 
+@pytest.fixture(autouse=True)
+def dashboard_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    if request.module.__name__ != "test_dashboard_auth":
+        from bc02.dashboard import auth
+
+        monkeypatch.setattr(auth, "authenticated_user", lambda: "admin")
+
+
 @pytest.fixture
 def legacy_dashboard(monkeypatch: pytest.MonkeyPatch) -> None:
     from bc02 import config

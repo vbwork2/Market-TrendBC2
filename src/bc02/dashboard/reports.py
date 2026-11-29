@@ -16,6 +16,7 @@ from bc02.delivery.excel import build_workbook
 from bc02.delivery.job import latest_streams
 from bc02.delivery.mail import compose
 from bc02.delivery.sections import report_sections
+from bc02.pipeline.entities import refresh_approved
 from bc02.pipeline.insights import report_signals
 from bc02.pipeline.trends import week_start
 
@@ -77,6 +78,7 @@ def published_report(
     filename = f"BC02_xu_huong_{week}.xlsx"
     if demo:
         filename = "FIXTURE_" + filename
+    refresh_approved(engine)
     with Session(engine) as session:
         streams = latest_streams(session, demo=demo, until=until)
     # Same inputs as the weekly job: earlier snapshots of the included scopes up to this week.

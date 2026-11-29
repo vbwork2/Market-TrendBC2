@@ -275,13 +275,13 @@ def updates_hero_html(
         )
         preferred_note = "Thay đổi khớp mối quan tâm"
     else:
-        eyebrow = "Nhịp cập nhật thị trường · Chưa chọn hồ sơ"
+        eyebrow = "Nhịp cập nhật thị trường · Hồ sơ chưa sẵn sàng"
         heading = "Cá nhân hóa bảng tin theo thị trường & số liệu bạn theo dõi"
         subtitle = (
-            "Chọn hoặc tạo hồ sơ để ưu tiên scope, quốc gia, chủ đề và làm nổi bật tin phù hợp."
+            "Cập nhật mối quan tâm để ưu tiên scope, quốc gia, chủ đề và làm nổi bật tin phù hợp."
         )
         chips_html = ""
-        preferred_note = "Chưa chọn hồ sơ"
+        preferred_note = "Hồ sơ chưa sẵn sàng"
     scope_note = f"{held_scopes} scope giữ kỳ cũ" if held_scopes else "Cả 4 scope kỳ mới"
     strip_html = "".join(
         '<div class="upd-scope-pill">'
@@ -521,7 +521,7 @@ def render_updates(
                             args=(PROFILE_PAGE,),
                         )
                 else:
-                    st.caption("Chọn hồ sơ để theo dõi thực thể.")
+                    st.caption("Cập nhật hồ sơ để theo dõi thực thể.")
 
     options = [FEED_TOPICS, *([FEED_ENTITIES] if profile else []), FEED_ALL, FEED_SIGNALS]
     if st.session_state.get("update_mode") not in options:

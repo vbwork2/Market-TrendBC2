@@ -364,6 +364,12 @@ class ChatCompanionSettings(StrictModel):
     provenance: bool = False
     # Tracking and entity requests answered by code; saving needs a click.
     commands: bool = False
+    # 27/11/2026: the chat agent may offer to add a published name to the entity catalogue;
+    # the row is written only when the reader presses the button.
+    register_entities: bool = False
+    # 27/11/2026: route subscription, report-group, and entity-tracking requests to the tool
+    # agent while regular Q&A stays on the router.
+    action_agent: bool = False
     scope_terms: dict[str, list[str]] = Field(default_factory=dict)
     # Model-facing changes stay off until a paired run shows they help.
     focused_retrieval: bool = False

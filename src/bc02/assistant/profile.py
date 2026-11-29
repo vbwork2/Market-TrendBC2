@@ -1,5 +1,6 @@
 """Saved interests and suggestions from recent actions on published content."""
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -30,6 +31,8 @@ class WatchedEntity(StrictModel):
 
 
 class Profile(StrictModel):
+    full_name: str = ""
+    display_name: str = ""
     roles: list[str] = Field(default_factory=list)
     domains: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
@@ -87,6 +90,18 @@ def watched_names(row: Row, profile: Profile, catalog: EntityCatalog) -> list[st
         for fact in row.get("facts", [])
         if fact.get("entity") and (entity := catalog.canonical(fact["entity"], country))
     }
+    # 27/11/2026: a story that names the entity in its published title or summary also counts,
+    # so a followed name without verified figures still shows its news.
+    text = plain(f"{row.get('title', '')} {row.get('summary', '')}")
+
+    def named(item: WatchedEntity) -> bool:
+        entity = catalog.canonical(item.name, country)
+        aliases = (entity.name, *entity.aliases) if entity else (item.name,)
+        return any(
+            len(alias) >= 3 and re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", text)
+            for alias in map(plain, aliases)
+        )
+
     return [
         item.name
         for item in profile.watched_entities
@@ -97,6 +112,7 @@ def watched_names(row: Row, profile: Profile, catalog: EntityCatalog) -> list[st
                 (entity := catalog.canonical(item.name, country)) is not None
                 and entity.id in canonical
             )
+            or named(item)
         )
     ]
 

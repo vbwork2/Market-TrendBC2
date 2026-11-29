@@ -305,10 +305,53 @@ docker compose exec pipeline python -m alembic upgrade head
 ```
 
 `docker build` tạo một image với hai tag `project-pipeline:latest` và
-`project-dashboard:latest`. Build lại sau mỗi lần sửa
-`src/` hoặc `config/`. Không dùng `docker compose up --build`: Compose 5.5 build qua bake và
-dừng với lỗi `additional privileges requested: pass --allow=fs.read=Dockerfile`. `make build`,
-`make up` và `make up-full` làm đúng các bước trên.
+`project-dashboard:latest`. Build lại sau mỗi lần sửa `src/` hoặc `config/`. Không dùng
+`docker compose up --build`: Compose 5.5 build qua bake và dừng với lỗi
+`additional privileges requested: pass --allow=fs.read=Dockerfile`. `make build`, `make up`
+và `make up-full` làm đúng các bước trên.
+
+Nếu chạy nguồn có `render_js: true`, thêm `--build-arg INSTALL_BROWSER=true` vào
+lệnh `docker build`. Image sẽ cài Chromium và các thư viện hệ thống cần thiết.
+
+Trên máy chủ ARM64 như OCI Ampere A1, dùng thêm
+`-f compose.arm64.yml` ngay sau `-f compose.embedding.yml`. Build image ứng dụng
+trên máy chủ và đặt `BGE_M3_CONTAINER_URL=http://bge-m3:80` để dashboard và pipeline
+dùng BGE-M3 qua mạng Compose. Các cổng ứng dụng mặc định bind vào `127.0.0.1`.
+Proxy HTTPS cho dashboard đi qua cổng 8501 của máy chủ.
+
+Dashboard chỉ cho phép hai tài khoản cố định `admin` và `demo`. Mật khẩu dùng
+hash PBKDF2-SHA256 có salt riêng, lưu trong bảng `dashboard_accounts` của
+PostgreSQL. Dùng các lệnh sau để đặt hoặc đổi mật khẩu. Lệnh nhập ẩn, áp dụng
+migration và in số tài khoản đã ghi.
+
+```powershell
+docker compose exec dashboard python -m bc02.dashboard.auth set-password admin
+docker compose exec dashboard python -m bc02.dashboard.auth set-password demo
+```
+
+Khi chạy trực tiếp bằng Python trên Windows, dùng
+`.venv\Scripts\python.exe -m bc02.dashboard.auth set-password admin` và lặp lại cho
+`demo`. Để chuyển hai hash cũ có sẵn trong `.env` sang `DATABASE_URL` và giữ mật
+khẩu đang dùng, chạy `.venv\Scripts\python.exe -m bc02.dashboard.auth import-env`
+trên máy có `.env` cũ. Lệnh chỉ thêm tài khoản còn thiếu. Sau khi cập nhật và
+kiểm tra dashboard đọc PostgreSQL, có thể bỏ hai biến hash cũ khỏi `.env`.
+Nếu dùng dashboard fixture, chạy lệnh đặt mật khẩu với `--fixture` trước
+`set-password` để ghi thông tin đăng nhập riêng vào `TEST_DATABASE_URL`.
+
+Workflow GitHub trong repo chỉ chạy kiểm tra. Khi triển khai bản có đăng nhập
+lần đầu, đặt mật khẩu cho cả hai tài khoản trên PostgreSQL của môi trường đích
+trước khi mở quyền truy cập dashboard. Việc push hoặc merge nhánh chỉ cập nhật
+mã nguồn. Mật khẩu đang dùng được cập nhật bằng `set-password` trên đúng cơ sở
+dữ liệu của dashboard.
+
+URL gốc mở trang giới thiệu khi chưa đăng nhập. Chọn **Vào workspace** hoặc mở
+`?view=login` để đăng nhập. Liên kết `?page=...` mở thẳng form đăng nhập và giữ
+trang đích để workspace kiểm tra quyền sau khi xác thực.
+
+Muốn chuyển giữa `admin` và `demo`, mở **Hồ sơ → Thông tin cá nhân** rồi đăng xuất.
+Từ trang giới thiệu, mở lại form đăng nhập và chọn tài khoản. Khu vực vận hành và
+cài đặt người nhận báo cáo dành cho `admin`. Người dùng thử có thể đọc snapshot, hỏi Trợ lý và tải
+báo cáo bằng `demo`. Hồ sơ `demo` dùng chung cho mọi người có mật khẩu tài khoản này.
 
 PostgreSQL 16 có pgvector tại localhost:5432; dashboard tại
 http://127.0.0.1:8501. Dashboard container tự migrate trước khi mở, không nạp fixture.

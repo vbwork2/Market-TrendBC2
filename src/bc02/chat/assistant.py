@@ -73,7 +73,7 @@ from bc02.chat.guard import (
     sentence_problems,
 )
 from bc02.chat.index import coverage, digest, story_key, story_text
-from bc02.chat.intents import countries_in, detect
+from bc02.chat.intents import countries_in, detect, is_action_request
 from bc02.chat.retrieval import bm25, hybrid, ranked
 from bc02.chat.visuals import VisualSpec as PublishedVisualSpec
 from bc02.config import ChatbotSettings, Configuration, StrictModel
@@ -472,13 +472,14 @@ class Reply:
     actions: tuple[Any, ...] = ()
 
 
-def answer_version(chat: ChatbotSettings) -> str:
+def answer_version(chat: ChatbotSettings, *, agent: bool | None = None) -> str:
     """Prompt version logged with each answer; the plan suffix marks the planned prompts."""
-    base = chat.agent.prompt_version if chat.agent.enabled else chat.prompt_version
+    use_agent = chat.agent.enabled if agent is None else agent
+    base = chat.agent.prompt_version if use_agent else chat.prompt_version
     if chat.companion.focused_retrieval:
         base += "+focus-v9"
     # The figure lines join router answers only; the agent fetches its own records.
-    if chat.fact_supplement and not chat.agent.enabled:
+    if chat.fact_supplement and not use_agent:
         base += f"+{chat.fact_supplement_version}"
     if chat.plan.enabled:
         base += f"+{chat.plan.prompt_version}"
@@ -492,7 +493,7 @@ def answer_version(chat: ChatbotSettings) -> str:
         base += f"+{chat.companion.article_version}"
     # The agent writes without the brief layout, so only router answers carry its version.
     # With focused_retrieval the brief layout still applies to answers other than plain articles.
-    if chat.companion.brief_layout and not chat.agent.enabled:
+    if chat.companion.brief_layout and not use_agent:
         companion = chat.companion
         layout = companion.section_version if companion.section_layout else companion.brief_version
         base += f"+{layout}"
@@ -2890,6 +2891,7 @@ def _answer(
     routed_rows: Rows = []
     proposals: VisualProposals = []
     jobs: list[visuals.VisualJob] | None = None
+    used_agent = False
     moment = now or utcnow()
     seed = Route(
         intent="article", domain_ids=[], weeks=[], countries=[], search_query="", remember=[]
@@ -2988,13 +2990,14 @@ def _answer(
                 **log,
             },
             reply.model,
-            answer_version(chat),
+            answer_version(chat, agent=used_agent),
             reply.cost,
         )
         return reply
 
     if len(masked) > chat.max_question_chars:
         return finish(Reply(f"Câu hỏi dài quá {chat.max_question_chars} ký tự.", "rejected"))
+    command_fallback = False
     # Tracking and listing requests cost nothing, so they run before the daily budget.
     if (
         chat.companion.commands
@@ -3002,13 +3005,24 @@ def _answer(
         and not refusal_kind(masked, chat)
         and detect(masked)
     ):
-        from bc02.chat.commands import handle
+        from bc02.chat.commands import _names_nothing, handle
 
         if command := handle(engine, config, user.strip(), masked, archive(), resolved, focus):
-            # A command without its own scope keeps the conversation where it was.
-            if command.context != ChatContext():
-                resolved = command.context
-            return finish(command)
+            if (
+                command.intent == "track_request"
+                and not command.actions
+                and not command.choices
+                and "chưa xác định được" in command.text
+                and chat.companion.action_agent
+                and callable(getattr(model, "request_tools", None))
+                and not _names_nothing(masked)
+            ):
+                command_fallback = True
+            else:
+                # A command without its own scope keeps the conversation where it was.
+                if command.context != ChatContext():
+                    resolved = command.context
+                return finish(command)
     cost, answers = store.usage_today(engine, config.pipeline.timezone, now)
     if cost >= chat.max_cost_usd_per_day or answers >= chat.max_answers_per_day:
         return finish(Reply("Chatbot đã dùng hết hạn mức hôm nay. Thử lại vào ngày mai.", "budget"))
@@ -3338,10 +3352,21 @@ def _answer(
             followed_topics = tuple(sorted(reader_follows(engine, config, user.strip()).read()[0]))
         except OSError:
             followed_topics = ()
-    if chat.agent.enabled:
+    action_hybrid = (
+        not chat.agent.enabled
+        and chat.companion.action_agent
+        and chat.companion.commands
+        and config.pipeline.dashboard.topic_workspace
+        and not fixed_context
+        and callable(getattr(model, "request_tools", None))
+        and (command_fallback or is_action_request(masked))
+    )
+    if chat.agent.enabled or action_hybrid:
         from bc02.chat.agent import market_records, run_agent
         from bc02.chat.tools import PublishedCorpus
 
+        used_agent = True
+        log["agent_mode"] = "full" if chat.agent.enabled else "action_hybrid"
         if carried:
             scoped = unique_rows(fixed_context_rows(routed_rows, resolved, config))
         elif fixed_context:
@@ -3358,13 +3383,16 @@ def _answer(
                 package_scopes=package_scopes,
             )
         if not scoped:
-            return finish(
-                Reply(
-                    f"{MISSING} Chưa có dữ liệu đã xuất bản cho phạm vi này.",
-                    "empty",
-                    status="no_published_data",
+            if action_hybrid:
+                scoped = routed_rows
+            else:
+                return finish(
+                    Reply(
+                        f"{MISSING} Chưa có dữ liệu đã xuất bản cho phạm vi này.",
+                        "empty",
+                        status="no_published_data",
+                    )
                 )
-            )
         if package_scopes:
             scoped = package_rows(scoped, requested_parts)
         corpus = PublishedCorpus(
@@ -3383,6 +3411,43 @@ def _answer(
                     ),
                 }
             )
+        propose = None
+        propose_watch = None
+        propose_report = None
+        if chat.companion.commands and config.pipeline.dashboard.topic_workspace:
+            from bc02.chat.commands import (
+                propose_follow,
+                propose_report_subscription,
+                propose_watch_question,
+            )
+
+            def propose(
+                name: str, kind: str, country: str, category: str
+            ) -> tuple[list[Any], str, str]:
+                # Uses the same rows as a typed follow request; read only when the tool is used.
+                actions, note, status = propose_follow(
+                    engine, config, user.strip(), masked, name, kind, country, archive(), category
+                )
+                return [*actions], note, status
+
+            if config.pipeline.dashboard.personal_assistant:
+
+                def propose_watch(
+                    watch_text: str, country: str, scope: str
+                ) -> tuple[list[Any], str, str]:
+                    actions, note, status = propose_watch_question(
+                        engine, config, user.strip(), masked, watch_text, country, scope
+                    )
+                    return [*actions], note, status
+
+                def propose_report(
+                    group: str, audience: str, unsubscribe: bool
+                ) -> tuple[list[Any], str, str]:
+                    actions, note, status = propose_report_subscription(
+                        engine, config, user.strip(), masked, group, audience, unsubscribe
+                    )
+                    return [*actions], note, status
+
         try:
             reply = run_agent(
                 corpus,
@@ -3397,6 +3462,10 @@ def _answer(
                 budget,
                 prepare_visuals=prepare_visuals if chat.visuals.enabled else None,
                 proposals=proposals,
+                propose=None if fixed_context else propose,
+                propose_watch=None if fixed_context else propose_watch,
+                propose_report=None if fixed_context else propose_report,
+                action_triggered=action_hybrid or is_action_request(masked),
             )
         finally:
             if isinstance(model, OpenAIClient) and original is not None:

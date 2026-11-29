@@ -24,13 +24,19 @@ const listen = (target, type, callback, options = {}) =>
 // Native Streamlit content (chat, downloads, operations) drawn under this page header, if any.
 const NATIVE = data.native || null;
 const NATIVE_ROUTES = data.nativeRoutes || {};
+const canOperate = data.admin.length > 0;
+const restrictedRoute = page => !canOperate && ["quan-tri", "luong-loc"].includes(page);
+root.querySelectorAll(".nav[data-route]").forEach(link => {
+  link.hidden = restrictedRoute(link.dataset.route);
+});
 const accountButton = root.querySelector("#account-user");
-accountButton.hidden = !NATIVE_ROUTES["ho-so"];
+const hasProfile = Boolean(NATIVE_ROUTES["ho-so"]);
+accountButton.hidden = !data.profileName;
 root.querySelector(".side-foot").hidden = !accountButton.hidden;
 const accountLabel = (data.accountName || data.profileName || "").trim() || "Người dùng";
 const accountSub = data.profileName && accountLabel !== data.profileName
   ? `Hồ sơ · ${data.profileName}`
-  : (data.profileName ? "Đang hoạt động" : "Chọn hồ sơ");
+  : (data.profileName ? "Đang hoạt động" : "Chưa đăng nhập");
 const accountInitial = (accountLabel[0] || "N").toUpperCase();
 accountButton.replaceChildren();
 const avatarEl = document.createElement("span");
@@ -42,12 +48,12 @@ infoEl.className = "acc-info nl";
 const nameEl = document.createElement("strong");
 nameEl.textContent = accountLabel;
 const subEl = document.createElement("small");
-subEl.textContent = accountSub;
+subEl.textContent = hasProfile ? accountSub : "Đăng xuất";
 infoEl.append(nameEl, subEl);
 accountButton.append(avatarEl, infoEl);
-accountButton.setAttribute("aria-label", `Tài khoản: ${accountLabel}`);
-accountButton.title = `${accountLabel} · ${accountSub}`;
-listen(accountButton, "click", () => openNative("Hồ sơ"));
+accountButton.setAttribute("aria-label", hasProfile ? `Tài khoản: ${accountLabel}` : "Đăng xuất");
+accountButton.title = `${accountLabel} · ${subEl.textContent}`;
+listen(accountButton, "click", () => openNative(hasProfile ? "Hồ sơ" : "logout"));
 const docEl = document.documentElement;
 root.classList.toggle("native-host", !!NATIVE);
 let pendingTimer = 0;
@@ -446,8 +452,8 @@ const streamPills = s => (s.st || []).map(x => `<span class="pill plain sp"><i s
 function route() {
   if (NATIVE) return NATIVE.route;
   const h = location.hash.slice(1);
-  if (Object.hasOwn(PAGES, h)) return h;
-  return Object.hasOwn(PAGES, data.route) ? data.route : "tong-quan";
+  if (Object.hasOwn(PAGES, h) && !restrictedRoute(h)) return h;
+  return Object.hasOwn(PAGES, data.route) && !restrictedRoute(data.route) ? data.route : "tong-quan";
 }
 function render() {
   observers.splice(0).forEach(o => o.disconnect()); hideTip();
@@ -479,6 +485,7 @@ function setHash(page, push = true) {
 }
 // Pages drawn here change at once; pages with Streamlit content ask the server for them.
 function go(page, push = true) {
+  if (restrictedRoute(page)) return;
   const target = NATIVE_ROUTES[page];
   if (target && !(NATIVE && NATIVE.page === target)) {
     const details = target === "Báo cáo" && state.week >= 0 && state.week < WEEKS.length - 1
@@ -1465,8 +1472,12 @@ function openTopic(d, t) {
 }
 function openStory(id, w) {
   const s = S.find(x => x.id === id && x.w === w) || S.find(x => x.id === id); if (!s) return;
+  const streams = (s.st || []).map(stream => {
+    const label = esc(STREAM_NAME[stream] || stream);
+    return canOperate ? `<button class="link" data-stream="${esc(stream)}">${label}</button>` : label;
+  }).join(", ");
   openDrawer(s.t, `<span class="pill info">${esc(SCOPE_SHORT[s.d])}</span> ${esc(s.c)} · Tuần ${wRange(s.w)} · Đăng ${esc(s.p)}`, `
-    <div class="meta"><span class="pill ${s.n >= 2 ? "ok" : "plain"}">${esc(s.e)} · ${s.n} nguồn độc lập</span>${s.f ? '<span class="pill warn">Tiêu điểm</span>' : ""}<span>Luồng:</span>${(s.st || []).map(x => `<button class="link" data-stream="${x}">${esc(STREAM_NAME[x] || x)}</button>`).join(", ") || "chưa ghi nhận"}</div>
+    <div class="meta"><span class="pill ${s.n >= 2 ? "ok" : "plain"}">${esc(s.e)} · ${s.n} nguồn độc lập</span>${s.f ? '<span class="pill warn">Tiêu điểm</span>' : ""}<span>Luồng:</span>${streams || "chưa ghi nhận"}</div>
     <p style="margin:0">${esc(s.s)}</p>
     ${s.fx.length ? `<div><h4>Số liệu trích từ tin</h4><div class="tablebox"><table class="data" style="min-width:0"><thead><tr><th>Loại</th><th>Thực thể</th><th>Giá trị</th><th>Thời điểm</th></tr></thead><tbody>${s.fx.map(f => `<tr><td>${KIND_SHORT[f[0]] || esc(f[0])}</td><td>${esc(f[1])}</td><td>${f[2] === MISSING ? '<span class="pill warn">Chưa có thông tin</span>' : esc(f[2])}${f[3] && f[3] !== MISSING ? " · " + esc(f[3]) : ""}</td><td>${f[4] === MISSING ? "–" : esc(f[4])}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     <div><h4>Chủ đề (bấm để mở)</h4><div class="chips">${s.tp.map(t => `<button class="chip" data-topic="${esc(s.d)}|${esc(t)}">${esc(topicLabel(s.d, t))}</button>`).join("") || '<span class="disclaimer">Chưa gắn chủ đề</span>'}</div></div>

@@ -32,7 +32,6 @@ from bc02.chat import store
 from bc02.chat.assistant import ask
 from bc02.chat.context import ChatContext
 from bc02.config import AssistantSettings
-from bc02.dashboard.profile import workspace_follows
 from bc02.db.models import (
     ChatSession,
     SummaryRead,
@@ -45,10 +44,10 @@ from bc02.db.models import (
 from bc02.db.session import fixture_database_url
 from bc02.pipeline.entities import Entity, EntityCatalog
 from bc02.pipeline.runner import run_fixture
-from bc02.pipeline.topic_profiles import catalogue
 
 NOW = datetime(2026, 11, 18, 0, tzinfo=UTC)
 USER = "fixture-reader"
+ACCOUNT = "admin"
 PERIOD = "2026-11-16T00:00:00+00:00"
 PERSONAL_MODELS = (UserProfile, UserEvent, UserVisit, WatchedQuestion, SummaryRead)
 
@@ -234,16 +233,13 @@ def test_updates_and_market_use_profile_defaults(engine, monkeypatch, tmp_path):
     ]
     monkeypatch.setattr(dashboard, "reader_data", lambda *args: (rows, []))
     profile = Profile(countries=["Hàn Quốc"], fact_kinds=["price"])
-    save(engine, USER, profile)
+    save(engine, ACCOUNT, profile)
     assert [row["story_id"] for row in rows if matches(row, profile)] == ["kr-low", "kr-high"]
     app = native_layout(AppTest.from_function(dashboard_entrypoint, default_timeout=30))
     app.query_params["page"] = "Cập nhật của tôi"
     app.run()
-    assert not app.exception and "Phù hợp với bạn" not in [item.value for item in app.subheader]
-    assert app.segmented_control(key="update_mode").value == "Chủ đề theo dõi"
-    choose_page(app, "Hồ sơ")
-    app.selectbox(key="profile-picker").select(USER).run()
-    choose_page(app, "Cập nhật của tôi")
+    assert not app.exception
+    assert app.segmented_control(key="update_mode").value == "Tất cả chủ đề"
     assert not app.exception
     assert app.multiselect(key="update_country").value == ["Hàn Quốc"]
     assert app.multiselect(key="update_kind").value == ["price"]
@@ -262,7 +258,9 @@ def test_updates_and_market_use_profile_defaults(engine, monkeypatch, tmp_path):
     assert app.multiselect(key="market_kind").value == ["Giá và chi phí"]
     app.multiselect(key="market_country").set_value(["Đài Loan"]).run()
     choose_page(app, "Hồ sơ")
-    assert not app.exception and app.selectbox(key="profile-picker").value == USER
+    assert not app.exception
+    assert not [item for item in app.selectbox if item.key == "profile-picker"]
+    assert not [item for item in app.button if item.label == "Tạo hồ sơ"]
     choose_page(app, "Số liệu thị trường")
     assert app.multiselect(key="market_country").value == ["Đài Loan"]
 
@@ -273,7 +271,7 @@ def dashboard_entrypoint():
     main()
 
 
-def test_profile_setup_acceptance_and_delete_in_dashboard(engine, monkeypatch, tmp_path):
+def test_profile_edit_suggestions_and_delete_in_dashboard(engine, monkeypatch, tmp_path):
     config = configuration.load_config()
     config.pipeline.dashboard.personal_assistant = True
     config.pipeline.dashboard.topic_workspace_db = tmp_path / "follows.db"
@@ -281,126 +279,55 @@ def test_profile_setup_acceptance_and_delete_in_dashboard(engine, monkeypatch, t
     monkeypatch.setenv("BC02_FIXTURE_DEMO", "1")
     monkeypatch.setenv("TEST_DATABASE_URL", str(engine.url))
     app = native_app()
-    app.query_params["page"] = "Cập nhật của tôi"
+    app.query_params["page"] = "Hồ sơ"
     app.run()
-    next(button for button in app.button if button.label == "Thiết lập hồ sơ").click().run()
     assert not app.exception and active_view(app) == "Hồ sơ"
-    next(item for item in app.text_input if item.label == "Tên hồ sơ").set_value(USER)
-    next(button for button in app.button if button.label == "Tạo hồ sơ").click().run()
     app.segmented_control(key="mine-section-Hồ sơ").set_value("Hồ sơ").run()
     next(button for button in app.button if button.label == "Chỉnh sửa").click().run()
     next(item for item in app.multiselect if item.label == "Quốc gia").set_value(["Hàn Quốc"])
     next(button for button in app.button if button.label == "Lưu thay đổi").click().run()
-    assert load(engine, USER) == Profile(countries=["Hàn Quốc"])
+    assert load(engine, ACCOUNT) == Profile(countries=["Hàn Quốc"])
     for _ in range(5):
-        log_event(engine, USER, "open_story", "fixture", {"country": "Đài Loan"})
+        log_event(engine, ACCOUNT, "open_story", "fixture", {"country": "Đài Loan"})
     app.run()
-    assert load(engine, USER).countries == ["Hàn Quốc"]
+    assert load(engine, ACCOUNT).countries == ["Hàn Quốc"]
     next(
         button for button in app.button if button.label == "Thêm Đài Loan vào hồ sơ?"
     ).click().run()
-    assert load(engine, USER).countries == ["Hàn Quốc", "Đài Loan"]
+    assert load(engine, ACCOUNT).countries == ["Hàn Quốc", "Đài Loan"]
     app.segmented_control(key="mine-section-Hồ sơ").set_value("Thông tin cá nhân").run()
     assert app.button(key="profile-delete").disabled
     app.checkbox(key="profile-delete-confirm").check().run()
     app.button(key="profile-delete").click().run()
-    assert not app.exception and load(engine, USER) is None
+    assert not app.exception and load(engine, ACCOUNT) == Profile()
 
 
-def test_profile_switch_isolates_tracking_report_and_draft(engine, monkeypatch, tmp_path):
-    from bc02.assistant.watch import watch
-    from bc02.chat.assistant import Reply
-    from bc02.dashboard import chat
-
+def test_personal_information_is_scoped_and_switch_controls_are_removed(
+    engine, monkeypatch, tmp_path
+):
     config = configuration.load_config()
     config.pipeline.dashboard.personal_assistant = True
     config.pipeline.dashboard.topic_workspace_db = tmp_path / "follows.db"
     monkeypatch.setattr(configuration, "load_config", lambda: config)
-    monkeypatch.setenv("REPORT_RECIPIENT_GROUPS", '{"sales":["sales@example.invalid"]}')
     monkeypatch.delenv("BC02_FIXTURE_DEMO", raising=False)
     monkeypatch.setenv("DATABASE_URL", str(engine.url))
-    monkeypatch.setattr(chat, "processing_blocker", lambda config: None)
-    app = AppTest.from_file("../src/bc02/dashboard/app.py", default_timeout=30)
-    app.query_params["page"] = "Hồ sơ của tôi"
+    save(engine, "admin", Profile(countries=["Hàn Quốc"]))
+    save(engine, "demo", Profile(countries=["Đài Loan"]))
+
+    app = native_app()
+    app.query_params["page"] = "Hồ sơ"
     app.run()
     assert active_view(app) == "Hồ sơ"
-    for name in (USER, "other"):
-        next(item for item in app.text_input if item.label == "Tên hồ sơ").set_value(name)
-        next(button for button in app.button if button.label == "Tạo hồ sơ").click().run()
-        assert app.selectbox(key="profile-picker").value == name
-
-    app.selectbox(key="profile-picker").select(USER).run()
-    app.segmented_control(key="mine-section-Hồ sơ").set_value("Hồ sơ").run()
-    topic = next(iter(catalogue(config)))
-    next(item for item in app.multiselect if item.label == "Chủ đề").select(topic)
-    next(button for button in app.button if button.label == "Lưu chủ đề").click().run()
-    app.text_input(key=f"entity-search-{USER}").set_value("BHYT").run()
-    selector = app.selectbox(key=f"entity-add-{USER}")
-    assert len(selector.options) == 1
-    selector.select_index(0).run()
-    next(button for button in app.button if button.label == "Theo dõi thực thể").click().run()
-    assert load(engine, USER).watched_entities
-    app.query_params["page"] = "Báo cáo"
-    app.run()
-    next(item for item in app.text_input if item.label == "Người hoặc nhóm đọc báo cáo").set_value(
-        "Kinh doanh"
-    )
-    next(item for item in app.selectbox if item.label == "Nhóm email nhận báo cáo định kỳ").select(
-        "sales"
-    )
-    next(button for button in app.button if button.label == "Lưu người nhận").click().run()
-    app.session_state["brief_items"] = {("version",): "Tin đã chọn"}
-    app.session_state["chat_suggestion"] = "Câu hỏi của hồ sơ trước"
-    for name in (USER, "other"):
-        watch(
-            engine,
-            config,
-            name,
-            f"Câu hỏi {name}?",
-            Reply("", "facts", status="index_pending", context=ChatContext(domains=("o_cu",))),
-        )
-        app.session_state[f"chat-conversation-{name}"] = {
-            "messages": [{"role": "user", "content": f"Tin nhắn {name}", "payload": {}}],
-            "session_id": "",
-        }
-    for name in ("other", USER):
-        app.query_params["page"] = "Hồ sơ"
-        app.run()
-        app.segmented_control(key="mine-section-Hồ sơ").set_value("Thông tin cá nhân").run()
-        app.selectbox(key="profile-picker").select(name).run()
-        assert "chat_suggestion" not in app.session_state
-        if name != USER:
-            assert "brief_items" not in app.session_state
-        app.segmented_control(key="mine-section-Hồ sơ").set_value("Hồ sơ").run()
-        assert bool(next(item for item in app.multiselect if item.label == "Chủ đề").value) == (
-            name == USER
-        )
-        assert bool(
-            [item for item in app.button if (item.key or "").startswith("entity-remove-")]
-        ) == (name == USER)
-        app.segmented_control(key="mine-section-Hồ sơ").set_value("Câu hỏi").run()
-        assert [item.value for item in app.text if item.value.startswith("Câu hỏi ")] == [
-            f"Câu hỏi {name}?"
-        ]
-        app.query_params["page"] = "Trợ lý"
-        app.run()
-        assert [item.value for item in app.markdown if item.value.startswith("Tin nhắn")] == [
-            f"Tin nhắn {name}"
-        ]
-        app.query_params["page"] = "Báo cáo"
-        app.run()
-        assert next(
-            item for item in app.text_input if item.label == "Người hoặc nhóm đọc báo cáo"
-        ).value == ("Kinh doanh" if name == USER else "")
-        assert not app.exception
-    assert load(engine, USER).report_audience == "Kinh doanh"
-    assert load(engine, USER).report_group == "sales"
-    assert not load(engine, "other").report_group
-    follows = workspace_follows(config, engine.url.render_as_string(hide_password=False))
-    assert follows.for_profile(USER).read()[0] == {topic}
-    assert follows.for_profile("other").read()[0] == follows.read()[0] == set()
-    assert follows.followed_topics([USER, "other"]) == {topic}
-    assert app.session_state["brief_items"] == {("version",): "Tin đã chọn"}
+    assert not [item for item in app.selectbox if item.key == "profile-picker"]
+    assert not [item for item in app.button if item.label == "Tạo hồ sơ"]
+    next(item for item in app.text_input if item.label == "Họ và tên").set_value("Admin User")
+    next(item for item in app.text_input if item.label == "Tên hiển thị").set_value("Admin")
+    next(button for button in app.button if button.label == "Lưu thông tin").click().run()
+    assert load(engine, "admin").full_name == "Admin User"
+    assert app.button(key="account-logout")
+    assert load(engine, "admin").display_name == "Admin"
+    assert load(engine, "demo").display_name == ""
+    assert load(engine, "demo").countries == ["Đài Loan"]
 
 
 def test_update_flow_html_states():
@@ -433,7 +360,7 @@ def test_updates_entity_mode_and_inline_chronology(engine, monkeypatch, tmp_path
     monkeypatch.setattr(dashboard, "reader_data", lambda *args: (rows, []))
     save(
         engine,
-        USER,
+        ACCOUNT,
         Profile(
             countries=["Hàn Quốc"],
             watched_entities=[WatchedEntity(name=PRICE["entity"], country="Hàn Quốc")],
@@ -442,7 +369,6 @@ def test_updates_entity_mode_and_inline_chronology(engine, monkeypatch, tmp_path
     app = native_layout(AppTest.from_function(dashboard_entrypoint, default_timeout=30))
     app.query_params["page"] = "Hồ sơ"
     app.run()
-    app.selectbox(key="profile-picker").select(USER).run()
     choose_page(app, "Cập nhật của tôi")
     app.segmented_control(key="update_mode").set_value("Thực thể theo dõi").run()
     assert not app.exception

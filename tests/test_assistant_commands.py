@@ -13,8 +13,9 @@ from bc02.assistant.watch import pending
 from bc02.chat import commands
 from bc02.chat.assistant import ask
 from bc02.chat.context import ChatContext
-from bc02.chat.intents import detect
+from bc02.chat.intents import detect, is_action_request
 from bc02.config import load_config
+from bc02.pipeline import entities as entity_catalog
 from bc02.pipeline.topic_profiles import catalogue, story_version
 
 FIXTURE = Path(__file__).parent / "fixtures" / "assistant_golden" / "v1" / "commands.jsonl"
@@ -339,3 +340,278 @@ def test_ordinary_questions_about_monitoring_go_to_search(case) -> None:
 def test_a_question_without_any_target_is_left_to_search(engine, config) -> None:
     assert run(engine, config, "Theo dõi giúp tôi công ty Không Có Thật được không?") is None
     assert run(engine, config, "Theo dõi giúp tôi công ty Không Có Thật") is not None
+
+
+@pytest.fixture
+def approved_reset(monkeypatch):
+    # Approved entities live in a process-wide list; each test starts from the YAML file only.
+    monkeypatch.setattr(entity_catalog, "_approved", [])
+
+
+def clinic_rows():
+    """The golden rows plus one Vietnamese story naming a clinic that is not in the catalogue."""
+    result = rows()
+    extra = dict(next(row for row in result if row["current"]))
+    extra.update(
+        story_id="clinic-1",
+        country="Việt Nam",
+        title="Phòng khám Hoa Sen ra mắt gói thai sản",
+        summary="Phòng khám Hoa Sen giới thiệu gói khám thai trọn gói.",
+        facts=[],
+    )
+    return [*result, extra]
+
+
+def test_watched_entity_matches_a_name_in_the_title_without_figures(config) -> None:
+    row = clinic_rows()[-1]
+    profile = interests.Profile(
+        watched_entities=[interests.WatchedEntity(name="Phòng khám Hoa Sen", country="Việt Nam")]
+    )
+    catalog = entity_catalog.load_entities(config)
+    assert interests.watched_names(row, profile, catalog) == ["Phòng khám Hoa Sen"]
+    # Only whole words count: "Hoa Se" is not "Hoa Sen", and another country never matches.
+    for item in (
+        interests.WatchedEntity(name="Hoa Se", country=""),
+        interests.WatchedEntity(name="Phòng khám Hoa Sen", country="Nhật Bản"),
+    ):
+        other = interests.Profile(watched_entities=[item])
+        assert interests.watched_names(row, other, catalog) == []
+
+
+def test_agent_offers_to_register_a_published_name_and_saves_only_on_click(
+    engine, config, approved_reset
+) -> None:
+    interests.create(engine, USER)
+    question = "tui muốn đăng kí Phòng khám Hoa Sen vào thực thể"
+    actions, note, status = commands.propose_follow(
+        engine,
+        config,
+        USER,
+        question,
+        "Phòng khám Hoa Sen",
+        "entity",
+        "",
+        clinic_rows(),
+        "facility",
+    )
+    assert status == "register_proposed"
+    assert [(a.operation, a.target, a.country, a.category) for a in actions] == [
+        ("register", "Phòng khám Hoa Sen", "Việt Nam", "facility"),
+        ("follow", "Phòng khám Hoa Sen", "Việt Nam", ""),
+    ]
+    assert "1 tin đã xuất bản" in note and "Việt Nam" in note
+    # Nothing is written before the click.
+    assert entity_catalog.load_entities(config).canonical("Phòng khám Hoa Sen", "Việt Nam") is None
+    for _ in range(2):
+        saved, message = commands.apply(engine, config, USER, actions[0])
+        assert saved and message.startswith("Đã thêm")
+    entity = entity_catalog.load_entities(config).canonical("Phòng khám Hoa Sen", "Việt Nam")
+    assert entity is not None and entity.kind == "facility"
+    # Another process reads the same rows back from the database.
+    entity_catalog._approved.clear()
+    entity_catalog.refresh_approved(engine)
+    assert entity_catalog.load_entities(config).canonical("phong kham hoa sen", "Việt Nam")
+    # Once in the catalogue, the same request becomes a plain follow proposal.
+    actions, _, status = commands.propose_follow(
+        engine,
+        config,
+        USER,
+        question,
+        "Phòng khám Hoa Sen",
+        "entity",
+        "",
+        clinic_rows(),
+        "facility",
+    )
+    assert status == "proposed" and [a.operation for a in actions] == ["follow"]
+
+
+@pytest.mark.parametrize(
+    ("question", "name", "category"),
+    [
+        # The model named something the reader did not type.
+        ("Có gì mới không?", "Phòng khám Hoa Sen", "facility"),
+        # The reader typed it, but no published story names it.
+        ("Thêm Phòng khám Cúc Vàng vào thực thể", "Phòng khám Cúc Vàng", "facility"),
+        # A catalogue kind is required.
+        ("Thêm Phòng khám Hoa Sen vào thực thể", "Phòng khám Hoa Sen", ""),
+        # Excluded names stay out of the catalogue.
+        ("Thêm Trung tâm ở cữ vào thực thể", "Trung tâm ở cữ", "facility"),
+    ],
+)
+def test_register_needs_a_typed_published_name(
+    engine, config, approved_reset, question, name, category
+) -> None:
+    actions, _, status = commands.propose_follow(
+        engine, config, USER, question, name, "entity", "", clinic_rows(), category
+    )
+    assert status in {"unknown", "ambiguous"} and not actions
+
+
+def test_register_is_off_without_the_flag(engine, config, approved_reset) -> None:
+    config.pipeline.chatbot.companion.register_entities = False
+    actions, _, status = commands.propose_follow(
+        engine,
+        config,
+        USER,
+        "Thêm Phòng khám Hoa Sen vào thực thể",
+        "Phòng khám Hoa Sen",
+        "entity",
+        "",
+        clinic_rows(),
+        "facility",
+    )
+    assert status == "unknown" and not actions
+
+
+def test_an_approved_row_that_clashes_with_the_file_is_skipped(
+    engine, config, approved_reset
+) -> None:
+    with pytest.raises(ValueError):
+        entity_catalog.approve_entity(engine, config, "Trung tâm ở cữ", "facility", "Hàn Quốc")
+    entity_catalog._approved.append(
+        entity_catalog.Entity(
+            id="approved_clash", name="Merck Hàn Quốc", kind="company", country="Hàn Quốc"
+        )
+    )
+    catalog = entity_catalog.load_entities(config)
+    assert catalog.canonical("Merck Hàn Quốc", "Hàn Quốc").id == "merck_korea"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Tôi muốn đăng ký nhận báo cáo định kỳ nhóm kinh_doanh",
+        "Hủy nhận báo cáo tuần cho hồ sơ này",
+        "Thêm Phòng khám Hoa Sen vào thực thể theo dõi",
+        "đăng kí Merck vào danh mục thực thể",
+        "tôi muốn nhận tin của Merck",
+        "Đăng ký nhận tin về giá ở cữ ở Nhật",
+        "Phòng khám Hoa Sen có tin gì mới? Thêm vào thực thể theo dõi giúp tôi",
+    ],
+)
+def test_is_action_request_matches_subscription_and_entity_commands(question: str) -> None:
+    assert is_action_request(question)
+
+
+def test_is_action_request_skips_ordinary_questions() -> None:
+    for case in [*NEGATIVES, *(item for item in CASES if item["expected"] is None)]:
+        assert not is_action_request(case["question"]), case["question"]
+
+
+def test_propose_report_subscription_and_apply_never_expose_emails(
+    engine, config, monkeypatch
+) -> None:
+    monkeypatch.setenv(
+        "REPORT_RECIPIENT_GROUPS",
+        json.dumps(
+            {
+                "kinh_doanh": ["secret-biz@corp.invalid"],
+                "san_pham": ["secret-pm@corp.invalid"],
+            }
+        ),
+    )
+    actions, note, status = commands.propose_report_subscription(
+        engine, config, USER, "Đăng ký nhận báo cáo tuần", "kinh_doanh", "Khối Kinh doanh"
+    )
+    assert not actions and status == "no_profile" and "hồ sơ" in note
+
+    interests.create(engine, USER)
+    actions, note, status = commands.propose_report_subscription(
+        engine,
+        config,
+        USER,
+        "Đăng ký gửi báo cáo tới [email]",
+        "kinh_doanh",
+        "user@corp.invalid",
+    )
+    assert status == "proposed" and len(actions) == 1
+    assert (actions[0].operation, actions[0].target, actions[0].audience) == (
+        "subscribe_report",
+        "kinh_doanh",
+        "",
+    )
+    assert "không lưu địa chỉ email" in note and "outbox" in note
+    assert "secret-biz@corp.invalid" not in note and "user@corp.invalid" not in note
+    assert interests.load(engine, USER).report_group == ""
+
+    saved, msg = commands.apply(engine, config, USER, actions[0])
+    assert saved and "kinh_doanh" in msg
+    assert interests.load(engine, USER).report_group == "kinh_doanh"
+
+    again, msg, status = commands.propose_report_subscription(
+        engine, config, USER, "Đăng ký nhóm kinh_doanh", "kinh_doanh"
+    )
+    assert not again and status == "not_proposed" and "đã đăng ký" in msg
+
+    unsub, _, status = commands.propose_report_subscription(
+        engine, config, USER, "Hủy nhận báo cáo tuần", unsubscribe=True
+    )
+    assert status == "proposed" and unsub[0].operation == "unsubscribe_report"
+    saved, _ = commands.apply(engine, config, USER, unsub[0])
+    assert saved and interests.load(engine, USER).report_group == ""
+
+    multi, note, status = commands.propose_report_subscription(
+        engine, config, USER, "Tôi muốn đăng ký nhận báo cáo định kỳ"
+    )
+    assert status == "proposed" and {a.target for a in multi} == {"kinh_doanh", "san_pham"}
+    assert "secret-biz@corp.invalid" not in note and "secret-pm@corp.invalid" not in note
+
+
+def test_propose_report_subscription_handles_missing_or_bad_env(
+    engine, config, monkeypatch
+) -> None:
+    interests.create(engine, USER)
+    monkeypatch.delenv("REPORT_RECIPIENT_GROUPS", raising=False)
+    actions, note, status = commands.propose_report_subscription(
+        engine, config, USER, "Đăng ký nhận báo cáo tuần"
+    )
+    assert not actions and status == "no_groups" and "REPORT_RECIPIENT_GROUPS" in note
+
+    monkeypatch.setenv("REPORT_RECIPIENT_GROUPS", "{bad-json")
+    actions, _, status = commands.propose_report_subscription(
+        engine, config, USER, "Đăng ký nhận báo cáo tuần"
+    )
+    assert not actions and status == "config_error"
+
+
+def test_propose_watch_question_validates_and_saves_on_click(engine, config) -> None:
+    interests.create(engine, USER)
+    actions, note, status = commands.propose_watch_question(
+        engine,
+        config,
+        USER,
+        "Đăng ký nhận tin về giá ở cữ tại Hàn Quốc",
+        "Giá gói ở cữ tại Hàn Quốc có thay đổi gì mới",
+        "Hàn Quốc",
+        "o_cu",
+    )
+    assert status == "proposed" and len(actions) == 1
+    assert actions[0].operation == "watch_question"
+    assert pending(engine, USER) == []
+    assert "outbox" not in note and "mục Tôi" in note
+
+    saved, msg = commands.apply(engine, config, USER, actions[0])
+    assert saved and msg.startswith("Đã lưu câu hỏi chờ")
+    assert len(pending(engine, USER)) == 1
+
+    dup, _, status = commands.propose_watch_question(
+        engine,
+        config,
+        USER,
+        "Đăng ký nhận tin",
+        "Giá gói ở cữ tại Hàn Quốc có thay đổi gì mới?",
+        "Hàn Quốc",
+        "o_cu",
+    )
+    assert not dup and status == "not_proposed"
+
+    bad_refusal, _, status = commands.propose_watch_question(
+        engine, config, USER, "Theo dõi", "Có nên đầu tư trung tâm ở cữ không?"
+    )
+    assert not bad_refusal and status == "invalid"
+
+    bad_cmd, _, status = commands.propose_watch_question(
+        engine, config, USER, "Theo dõi", "Theo dõi giúp tôi Merck Hàn Quốc"
+    )
+    assert not bad_cmd and status == "invalid"

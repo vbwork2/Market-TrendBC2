@@ -1,0 +1,5 @@
+# Use this override after compose.embedding.yml on an ARM64 server.
+services:
+  bge-m3:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9.4
+    cpus: 2

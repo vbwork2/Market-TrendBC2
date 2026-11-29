@@ -1,5 +1,6 @@
 """Curated market entities and read-only suggestions from published facts."""
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from functools import cached_property
@@ -7,6 +8,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 from sqlalchemy import Engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from bc02.adapters.clients import EmbeddingClient
@@ -14,26 +16,28 @@ from bc02.chat.guard import mask_pii
 from bc02.chat.retrieval import cosine
 from bc02.config import Configuration, EntitySettings, StrictModel, read_yaml
 from bc02.dashboard.repository import published_rows
-from bc02.db.models import CrawlRun
+from bc02.db.models import ApprovedEntity, CrawlRun
 from bc02.pipeline.insights import MISSING, plain
 from bc02.pipeline.topic_profiles import Row, day
+
+EntityKind = Literal[
+    "program",
+    "public_facility",
+    "facility",
+    "private_group",
+    "agency",
+    "law",
+    "subsidy",
+    "company",
+    "brand",
+    "policy",
+]
 
 
 class Entity(StrictModel):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     name: str = Field(min_length=1)
-    kind: Literal[
-        "program",
-        "public_facility",
-        "facility",
-        "private_group",
-        "agency",
-        "law",
-        "subsidy",
-        "company",
-        "brand",
-        "policy",
-    ]
+    kind: EntityKind
     country: str = Field(min_length=1)
     aliases: list[str] = Field(default_factory=list)
 
@@ -78,11 +82,79 @@ class EntityCatalog(StrictModel):
         return plain(entity) in self.excluded
 
 
+# Entities readers approved from the chatbot (table approved_entities), shared by every caller
+# of load_entities() in this process. refresh_approved() reloads them from the database.
+_approved: list[Entity] = []
+
+
+def _merged(base: EntityCatalog, extra: list[Entity]) -> EntityCatalog:
+    """The curated file plus approved entities; an approved row that conflicts is skipped."""
+    entities = list(base.entities)
+    for entity in extra:
+        try:
+            EntityCatalog(version=base.version, exclude=base.exclude, entities=[*entities, entity])
+        except ValueError:
+            continue
+        entities.append(entity)
+    return EntityCatalog(version=base.version, exclude=base.exclude, entities=entities)
+
+
 def load_entities(config: Configuration) -> EntityCatalog:
     try:
-        return EntityCatalog.model_validate(read_yaml(config.entities_file))
+        base = EntityCatalog.model_validate(read_yaml(config.entities_file))
     except FileNotFoundError:
         return EntityCatalog(version="disabled", entities=[])
+    return _merged(base, _approved) if _approved else base
+
+
+def refresh_approved(engine: Engine) -> None:
+    """Reload approved entities; before the migration runs, the list stays as it was."""
+    global _approved
+    try:
+        with Session(engine) as session:
+            rows = session.scalars(select(ApprovedEntity).order_by(ApprovedEntity.created_at))
+            _approved = [
+                Entity.model_validate(
+                    {"id": row.id, "name": row.name, "kind": row.kind, "country": row.country}
+                )
+                for row in rows
+            ]
+    except SQLAlchemyError:
+        return
+
+
+def approved_id(name: str, country: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", f"{plain(name)} {plain(country)}").strip("_")
+    return f"approved_{slug}"[:80]
+
+
+def approve_entity(
+    engine: Engine, config: Configuration, name: str, kind: str, country: str
+) -> Entity:
+    """Add one reader-approved entity unless the catalogue already has it; returns the entry."""
+    refresh_approved(engine)
+    catalog = load_entities(config)
+    if existing := catalog.canonical(name, country):
+        return existing
+    entity = Entity.model_validate(
+        {"id": approved_id(name, country), "name": name.strip(), "kind": kind, "country": country}
+    )
+    if catalog.is_excluded(name) or not plain(entity.name):
+        raise ValueError("Tên này nằm trong danh sách loại trừ của danh mục.")
+    # Raises ValueError when the name clashes with an alias already in the catalogue.
+    EntityCatalog(
+        version=catalog.version, exclude=catalog.exclude, entities=[*catalog.entities, entity]
+    )
+    with Session(engine) as session:
+        if session.get(ApprovedEntity, entity.id) is None:
+            session.add(
+                ApprovedEntity(
+                    id=entity.id, name=entity.name, kind=entity.kind, country=entity.country
+                )
+            )
+            session.commit()
+    refresh_approved(engine)
+    return entity
 
 
 def entity_suggestions(

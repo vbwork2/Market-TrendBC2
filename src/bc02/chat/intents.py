@@ -85,6 +85,37 @@ ENTITY_INFO = re.compile(
 )
 COUNTRY_SHORT = {"Hàn": "Hàn Quốc", "Nhật": "Nhật Bản"}
 
+REPORT_SUBSCRIBE = (
+    r"\b(?:dang ky|dang ki|huy|bo|ngung|dung)\b.*\b"
+    r"(?:nhan (?:tin|ban tin|bao cao|cap nhat|thong bao|email|mail)|"
+    r"bao cao (?:dinh ky|tuan|hang tuan))\b",
+    rf"\b(?:muon|cho {SELF}|giup {SELF}|nho ban|hay)\b.*\b"
+    r"nhan (?:tin|ban tin|bao cao|cap nhat|thong tin moi)\b",
+    r"\b(?:gui|nhan) (?:bao cao|ban tin) (?:tuan|hang tuan|dinh ky)\b",
+    r"\bnhom email\b.*\b(?:bao cao|nhan tin)\b|\b(?:bao cao|nhan tin)\b.*\bnhom email\b",
+)
+ENTITY_ACTION = (
+    r"\b(?:them|dua|bo sung|luu|gan|dang ky|dang ki)\b.*"
+    r"\b(?:thuc the(?: theo doi)?|danh muc(?: thuc the)?|danh sach theo doi)\b",
+)
+GENERAL_ACTION = (
+    rf"\b(?:muon|nho ban|giup {SELF}|hay) (?:dang ky |dang ki )?"
+    r"(?:theo doi|bo theo doi|ngung theo doi|huy theo doi)\b",
+    rf"\b(?:theo doi|bao (?:cho )?{SELF})\b.*"
+    r"\b(?:thuc the|chu de|cong ty|benh vien|phong kham|trung tam|thuong hieu|"
+    r"chuong trinh|chinh sach)\b",
+)
+
+
+def is_action_request(question: str) -> bool:
+    """True when the reader asks to subscribe to news/reports or add/track entities."""
+    text = plain(question).strip(" .!?")
+    if any(re.search(pattern, text) for pattern in REPORT_SUBSCRIBE):
+        return True
+    if any(re.search(pattern, text) for pattern in ENTITY_ACTION):
+        return True
+    return not ASKS.search(text) and any(re.search(pattern, text) for pattern in GENERAL_ACTION)
+
 
 def detect(question: str) -> Intent | None:
     """Read an explicit request about following or listing; anything unclear goes to search."""

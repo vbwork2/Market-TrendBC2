@@ -20,6 +20,7 @@ from bc02.assistant.market_summary import clean, market_for_rows, open_questions
 from bc02.assistant.profile import Profile, load, watched_names
 from bc02.chat.context import ChatContext
 from bc02.config import Configuration
+from bc02.dashboard.auth import logout
 from bc02.dashboard.chat import set_chat_context, use_suggestion
 from bc02.dashboard.data import DatabaseFlowData
 from bc02.dashboard.follows import Follows
@@ -424,10 +425,11 @@ def workspace_data(
 ) -> tuple[Row, list[Row], Follows]:
     entities = load_entities(config)
     database = engine.url.render_as_string(hide_password=False)
-    identity = current_user() if config.pipeline.dashboard.personal_assistant else ""
+    user = current_user()
+    identity = user if config.pipeline.dashboard.personal_assistant else ""
     profile: Profile | None = load(engine, identity) if identity else None
-    follows = workspace_follows(config, database).for_profile(identity if profile else "")
-    admin = admin_views(config)
+    follows = workspace_follows(config, database).for_profile(user)
+    can_operate = user == "admin" and not demo
     summary_revision: tuple[int, datetime | None] = (0, None)
     if rows and config.pipeline.delivery.market_summary.enabled:
         with Session(engine) as session:
@@ -448,7 +450,7 @@ def workspace_data(
     )
     payload.update(
         {
-            "streams": stream_statistics(database, config, demo, engine),
+            "streams": stream_statistics(database, config, False, engine) if can_operate else {},
             "follows": [topic.replace("/", "|", 1) for topic in follows.read()[0]],
             "profile": (
                 {
@@ -466,7 +468,7 @@ def workspace_data(
                 if profile
                 else None
             ),
-            "admin": [] if demo else admin,
+            "admin": admin_views(config) if can_operate else [],
             "fixture": demo,
         }
     )
@@ -484,14 +486,16 @@ def render_artifact_workspace(
 ) -> str | None:
     """Draw the workspace for the page; return the native page to draw under it, if any."""
     payload, snapshots, follows = workspace_data(rows, periods, engine, config, demo)
-    profile_name = current_user() if config.pipeline.dashboard.personal_assistant else ""
+    user = current_user()
+    can_operate = bool(payload["admin"])
     account_name = str(
-        st.session_state.get("account_display")
-        or st.session_state.get("account_name")
-        or profile_name
-        or ""
+        st.session_state.get("account_display") or st.session_state.get("account_name") or user
     ).strip()
-    native = native_header(page, payload["admin"] or admin_views(config), account_name)
+    native = (
+        native_header(page, payload["admin"], account_name)
+        if (can_operate or page not in ADMIN_PAGES)
+        else None
+    )
     payload["native"] = native
     if page == "Báo cáo":
         options = report_week_options(rows)
@@ -504,9 +508,13 @@ def render_artifact_workspace(
         weekly = {(row["domain_id"], row["run_id"]) for row in snapshots if row["week"] == latest}
         payload["currentSummaryWeek"] = latest if current == weekly else ""
     payload["accountName"] = account_name
-    payload["profileName"] = profile_name
+    payload["profileName"] = user
     payload["nativeRoutes"] = {
-        **NATIVE_ROUTES,
+        **{
+            route: target
+            for route, target in NATIVE_ROUTES.items()
+            if can_operate or target not in ADMIN_PAGES
+        },
         **(
             {"ho-so": PROFILE_PAGE, "cua-toi": "Cập nhật của tôi"}
             if config.pipeline.dashboard.personal_assistant
@@ -525,10 +533,18 @@ def render_artifact_workspace(
 
     def open_view() -> None:
         # Handle the click before the script reads data for the destination page.
+        if not user or current_user() != user:
+            return
         action = st.session_state.get(WORKSPACE_KEY, {}).get("open_view")
         if isinstance(action, dict) and isinstance(target := action.get("page"), str):
             if target == "reload-snapshot":
                 st.session_state.pop("aw_snapshot_sent", None)
+            elif target == "logout":
+                logout()
+            elif not can_operate and (
+                target in ADMIN_PAGES or (target == "route" and action.get("route") == "luong-loc")
+            ):
+                return
             else:
                 if target == "Báo cáo" and action.get("week") in report_week_options(rows):
                     st.session_state["report_week"] = action["week"]

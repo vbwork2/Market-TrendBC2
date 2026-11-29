@@ -190,7 +190,7 @@ def test_workspace_sends_published_content_only_when_needed(engine, monkeypatch)
     assert message()["snapshot"] == updated["snapshot"]
 
 
-def test_chat_opens_inside_the_workspace_and_keeps_the_asked_question(engine, monkeypatch):
+def test_chat_opens_inside_the_workspace_with_the_signed_in_profile(engine, monkeypatch):
     from bc02.dashboard import chat
 
     run_fixture(engine, load_config())
@@ -200,12 +200,10 @@ def test_chat_opens_inside_the_workspace_and_keeps_the_asked_question(engine, mo
     assert not app.exception
     assert len(app.get("bidi_component")) == 1
     assert not app.sidebar.radio
-    # The question waits beside the profile picker until a profile is selected.
-    app.session_state["chat_suggestion"] = "Có gì mới?"
-    app.run()
-    assert any(button.label == "Tạo hoặc quản lý hồ sơ" for button in app.button)
-    assert any("Có gì mới?" in caption.value for caption in app.caption)
-    assert app.session_state["chat_suggestion"] == "Có gì mới?"
+    assert len(app.chat_input) == 1
+    app.toggle(key="chat-options-open").set_value(True).run()
+    assert any(button.label == "Quản lý hồ sơ" for button in app.button)
+    assert any(item.value == "Hồ sơ đang dùng · admin" for item in app.caption)
 
 
 def test_every_admin_page_opens_one_operations_page_with_all_sections(engine, monkeypatch):

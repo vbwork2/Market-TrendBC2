@@ -109,11 +109,23 @@ def test_wheel_manifest_includes_every_runtime_asset():
         "artifact-workspace.html",
         "artifact-workspace.css",
         "artifact-workspace.js",
+        "landing.html",
+        "entry-media",
     )
     for filename in assets_used:
         source = f"design-system/{filename}"
         assert Path(source).exists()
         assert assets[source] == f"bc02/dashboard/design_system/{filename}"
+
+
+def test_landing_embeds_packaged_webp_illustrations():
+    from bc02.dashboard.entry import landing_markup
+
+    html = landing_markup()
+    assert 'src="entry-media/' not in html
+    image_sources = re.findall(r'src="(data:image/webp;base64,[^"]+)"', html)
+    assert len(image_sources) == 14
+    assert len(set(image_sources)) == 8
 
 
 def test_brand_mark_is_inlined_without_fixed_size():

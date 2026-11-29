@@ -65,6 +65,28 @@
   --color-dark-chart-6: #FF2056;
   --color-dark-chart-7: #90A1B9;
 
+  /* Warm paper and ink sit alongside the colors from the illustrations. */
+  --entry-ink: #232940;
+  --entry-panel: #FFFEFB;
+  --entry-paper: #FFF7E8;
+  --entry-line: #E4DACE;
+  --entry-control-line: #77869A;
+  --entry-muted: #4D576B;
+  --entry-accent: #07685B;
+  --entry-accent-hover: #054D43;
+  --entry-mint: #DEEFE7;
+  --entry-peach: #FBE5DB;
+  --entry-lilac: #EAE8FB;
+  --entry-yellow: #FAEDBF;
+  --entry-outline: #454962;
+  --entry-print-shadow: 4px 5px 0 rgb(35 41 64 / 16%);
+  --entry-paper-grain: radial-gradient(circle, rgb(35 41 64 / 9%) .65px, transparent .9px);
+  --entry-editorial-font: "Noto Serif", Georgia, "Times New Roman", serif;
+  --entry-radius: 24px;
+  --entry-control-height: 46px;
+  --entry-motion: 650ms;
+  --entry-ease: cubic-bezier(.2, .7, .25, 1);
+
   /* Type */
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;

@@ -31,7 +31,7 @@ from bc02.config import ChatVisualSettings, Configuration
 from bc02.dashboard.charts import bar_chart
 from bc02.dashboard.chat_visuals import render_visual
 from bc02.dashboard.collection import processing_blocker
-from bc02.dashboard.profile import PROFILE_PAGE, current_user, name_field, profile_picker
+from bc02.dashboard.profile import PROFILE_PAGE, current_user
 from bc02.dashboard.theme import asset_data_url, empty_state
 from bc02.db.locks import LockBusy
 from bc02.delivery.excel import NOTICE
@@ -83,6 +83,9 @@ ACTION_LABELS = {
     ("unfollow", "topic"): "Bỏ theo dõi chủ đề",
     ("unfollow", "entity"): "Bỏ theo dõi thực thể",
     ("watch_question", "question"): "Lưu câu hỏi chờ",
+    ("register", "entity"): "Thêm vào danh mục thực thể",
+    ("subscribe_report", "report"): "Đăng ký nhận báo cáo",
+    ("unsubscribe_report", "report"): "Hủy nhận báo cáo",
 }
 OUTSIDE_ARTICLE = "Ngoài bài đang đọc"
 
@@ -166,7 +169,9 @@ def render_index(engine: Engine, config: Configuration) -> None:
         f"Chỉ mục gồm {size['story_docs']} tin và {size['chunks']} đoạn bài gốc của các kỳ đã "
         "qua publish gate. Cập nhật sau mỗi kỳ xuất bản mới."
     )
-    if st.button("Cập nhật chỉ mục", key="chat_index", use_container_width=True):
+    if current_user() == "admin" and st.button(
+        "Cập nhật chỉ mục", key="chat_index", use_container_width=True
+    ):
         with st.spinner("Đang tạo embedding cho tin đã xuất bản"):
             summary = build_index(engine, config, embedding_client())
         st.success(f"Đã thêm {summary['story_docs']} tin và {summary['chunks']} đoạn.")
@@ -201,7 +206,7 @@ def render_chat_topbar_status(
         st.session_state.get("account_display")
         or st.session_state.get("account_name")
         or user
-        or "Chưa chọn hồ sơ"
+        or "Chưa đăng nhập"
     ).strip()
     initial = (display[0] if display else "?").upper()
     names = {pack.domain_id: pack.name for pack in config.domains}
@@ -663,8 +668,6 @@ def render_chat(
         empty_state("Chatbot đang bị khóa", blocker)
         return
     user = current_user()
-    if not personal and user:
-        st.session_state["chat_user"] = user
     mark = asset_data_url("assistant-mark.svg")
     stats = index_size(engine, config.pipeline.chatbot.chunker_version)
     existing_context: ChatContext | None = (
@@ -708,9 +711,7 @@ def render_chat(
     if not user:
         if show_options:
             with options:
-                st.caption("Chọn hồ sơ để mở phạm vi tra cứu và câu hỏi đang theo dõi.")
-                if personal and navigate:
-                    st.button("Quản lý hồ sơ", on_click=navigate, args=(PROFILE_PAGE,))
+                st.caption("Đăng nhập để mở phạm vi tra cứu và câu hỏi đang theo dõi.")
                 render_index(engine, config)
         if submitted and submitted.strip():
             use_suggestion(submitted.strip())
@@ -719,18 +720,7 @@ def render_chat(
             render_welcome(stats["story_docs"])
             with st.container(key="chat-identity", border=True):
                 if waiting:
-                    action = "chọn hồ sơ" if personal else "nhập tên"
-                    st.caption(f"Câu hỏi sẽ gửi sau khi {action}: “{mask_pii(waiting)}”")
-                if personal:
-                    if not navigate:
-                        profile_picker(engine, "chat-profile-picker")
-                    elif st.button("Tạo hoặc quản lý hồ sơ", type="primary"):
-                        if waiting:
-                            st.session_state["return_to_pending_chat"] = True
-                        navigate(PROFILE_PAGE)
-                        st.rerun()
-                else:
-                    name_field()
+                    st.caption(f"Câu hỏi sẽ gửi sau khi đăng nhập: “{mask_pii(waiting)}”")
             if not waiting:
                 starters = list(SUGGESTIONS)
                 if workspace:
@@ -765,8 +755,6 @@ def render_chat(
                         args=(PROFILE_PAGE,),
                         use_container_width=True,
                     )
-            else:
-                name_field()
             render_memory(engine, user, days)
             st.markdown("##### Chỉ mục & Quy tắc phiên")
             with st.expander("Chỉ mục tin đã xuất bản"):
